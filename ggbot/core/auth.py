@@ -39,8 +39,9 @@ class Permissions:
         self.owners = [str(x).strip() for x in (p.get("owners") or []) if str(x).strip()]
         if not self.owners:
             logger.warning(
-                "未配置 permissions.owners：L5 不可用、高门槛工具不可达；"
-                "部署时请在服务器上填 owners，并把 actors 里对应成员置 L5"
+                "未配置 permissions.owners：不会自动引导 owner 到 L5；"
+                "若 actors 里也没有手动设置 L5，高门槛工具不可达。"
+                "部署时请在服务器上填 owners，或确认 actors 已有人置 L5"
             )
         self._bootstrap()
 

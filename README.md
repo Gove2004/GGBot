@@ -63,7 +63,7 @@ Copy-Item db\config.example.json db\config.json
 | `memory.reconcile` | 否 | 写入前的取代判定开关（默认 true）；关掉则退回余弦去重直写 |
 | `vision.base_url` / `api_key` / `model` | 否 | 任意支持图片输入的 OpenAI 兼容多模态模型；留空沿用 `llm` 三项（同厂商直接可用），`enabled=false` 时图片只保留 `[图片]` 占位 |
 | `web.token` | 建议 | 面板登录令牌；公网部署请改成强随机字符串 |
-| `permissions.default_level` / `owners` | 否 | 未登记发送者的默认等级（默认 1）；`owners` 里的 openid 首次启动补成 5 级，为空时启动只打 WARN、不阻断 |
+| `permissions.default_level` / `owners` | 否 | 未登记发送者的默认等级（默认 1）；`owners` 里的 openid 首次启动补成 5 级；为空时启动只打 WARN、不阻断，也不会自动引导 owner 到 L5 |
 | `storage.public_base_url` | 否 | 仅超过 10MB 的本地媒体回退签名链接时需要 |
 
 LLM 与 embedding 都不绑定厂商：DeepSeek、OpenAI、通义、SiliconFlow、自建网关等只要兼容 OpenAI 接口，改这三项即可。`llm.request.thinking` 是 DeepSeek 扩展，不支持的厂商留空（不发该字段）。
@@ -103,7 +103,7 @@ bash start_mac.command
 sudo bash deploy/install_service.sh
 ```
 
-**服务器上单独填权限**：`db/config.example.json` 的 `permissions.owners` 只是空占位。首次部署必须在服务器上把机器人主人的 openid 填进 `db/config.json → permissions.owners`，并在 `actors` 表把对应成员置 L5；不要从本机拷 `db/`——openid 是平台侧身份，拷过去可能对不上。`owners` 为空时启动只打 WARN，但 L5 与高门槛工具都不可达；`default_level` 默认 1，陌生人在未提级前拿不到 search / fetch / emoji / memory 这些 L2 工具。
+**服务器上单独填权限**：`db/config.example.json` 的 `permissions.owners` 只是空占位。首次部署必须在服务器上把机器人主人的 openid 填进 `db/config.json → permissions.owners`，或在 `actors` 表里手动把对应成员置 L5；不要从本机拷 `db/`——openid 是平台侧身份，拷过去可能对不上。`owners` 为空时启动只打 WARN，不会自动引导 owner 到 L5；若 actors 也没手动设置，L5 与高门槛工具才不可达。`default_level` 默认 1，陌生人在未提级前拿不到 search / fetch / emoji / memory 这些 L2 工具。
 
 这一步按本机项目目录渲染 `deploy/ggbot.service` 后写进 systemd（`Restart=on-failure`，掉线自动拉起）、enable（开机自启）、停掉仍在跑的 `main.py`（只停工作目录在本项目下的那些，同机别的同名进程不碰），并**删除 crontab 里的 `@reboot ... start.sh`**——两条启动路径并存时会抢 `db/.bot.lock` 单实例锁，谁后起谁进不去。此后日常只管 `systemctl status|restart ggbot`。项目不在 `/root/GGBot` 也不用手改 unit：两个部署脚本都先把模板里写死的 `/root/GGBot` 换成脚本自己 `cd` 出来的项目根，因此 `/etc` 里那份是**模板渲染后的结果**，`DEPLOY_SSH_PATH` 指的目录和 unit 里的目录天然一致。
 
@@ -537,7 +537,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」：载
 
 - **对话里管理（L5）**：归属者直接说“把小明设成特权”“让阿泽能画图”“拉黑小林”即可，`admin_manage` 会把口语映射成等级（0 禁止 / 1 受限 / 2 普通 / 3 特权 / 4 心腹 / 5 归属），并接受昵称、8 位 id 或完整 openid；重名返回候选不猜，不确定时先 `list` 看人、`help` 看六级能力与说法示例。工具内部再次校验 L5，且不能授予高于自己的等级、不能改动同级/更高成员（自己除外）；`revoke` 等同设为 0。等级 6 是永久锁，不在对话里开放。
 - **Web「权限」页**：左侧/上方是最近发言者与已登记成员（下拉直接改 0–5，立即生效并写入 `actors` 表），下方是全部 Tool 的门槛下拉（1–6，第 6 档显示成契约里的 `locked_name`）；两页共用后端那份 `levels`，改成员等级与改工具门槛都会记一条 `Web 权限设置` 日志。
-- **`db/config.json → permissions`**：`default_level`（未登记发送者的默认等级，默认 1：陌生人只能聊天，L2 的 search / fetch / emoji / memory 要显式提级）、`owners`（启动时把这些 openid 补成 5 级；已存在记录不覆盖，面板改过就听面板的）。`owners` 为空时启动打一条 WARN：L5 不可用、高门槛工具不可达；这只警告，不阻断启动。
+- **`db/config.json → permissions`**：`default_level`（未登记发送者的默认等级，默认 1：陌生人只能聊天，L2 的 search / fetch / emoji / memory 要显式提级）、`owners`（启动时把这些 openid 补成 5 级；已存在记录不覆盖，面板改过就听面板的）。`owners` 为空时启动打一条 WARN：不会自动引导 owner 到 L5，若 actors 里也没有手动设置 L5，高门槛工具不可达；这只警告，不阻断启动。
 - 成员等级存在 SQLite `actors` 表（openid / 昵称 / 等级 / 备注）：`--reset-chat` 保留等级；`--reset-db` 删库重建，只有 `permissions.owners` 会在下次启动时重新补成 5 级，其余成员需在面板重新设置。
 - 越权调用会打 WARNING 日志：`工具 generate_image 拒绝: 需要 L4，当前 小明/54019C24(L2)`（会话列同时标出群聊/私聊），便于排查。
 

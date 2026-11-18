@@ -101,7 +101,8 @@ document.addEventListener("click", async (event) => {
       deleteMemory(id);
       break;
     case "memory-purge":
-      purgeMemory(el.dataset.subject, el.dataset.kind, el.dataset.session);
+      purgeMemory(el.dataset.subject, el.dataset.kind, el.dataset.session,
+                  el.dataset.global === "1");
       break;
     case "memory-sweep":
       sweepMemory();

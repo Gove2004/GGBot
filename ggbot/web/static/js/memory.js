@@ -150,13 +150,15 @@ function memScopeLabel(subject, session, kind) {
   return subject ? `关于 ${subject}${where}` : `未归属的${kindLabel(kind)}${where}`;
 }
 
-// 组尾一行：整组清理的入口，只在这一组里有条目时才出现
-function groupFoot(label, count, subject, kind, session) {
+// 组尾一行：整组清理的入口，只在这一组里有条目时才出现。
+// globalOnly 只属于主类别的「没有 session」组；extraKinds 的「这一类」仍是全部作用域。
+function groupFoot(label, count, subject, kind, session, globalOnly) {
   return `<tr class="mem-group">
     <td colspan="6">
       <span class="muted small">${esc(label)} · ${count} 条</span>
       <button class="btn ghost small" data-action="memory-purge"
-        data-subject="${esc(subject || "")}" data-kind="${esc(kind)}" data-session="${esc(session || "")}">清掉这一组</button>
+        data-subject="${esc(subject || "")}" data-kind="${esc(kind)}" data-session="${esc(session || "")}"
+        data-global="${globalOnly ? "1" : "0"}">清掉这一组</button>
     </td>
   </tr>`;
 }
@@ -183,16 +185,18 @@ function paintMemories(items, total, isSearch) {
     for (const g of named) {
       html.push(g.rows.map(memRow).join(""),
                 groupFoot(memScopeLabel(g.subject, g.session, main), g.rows.length,
-                          g.subject, main, g.session));
+                          g.subject, main, g.session, !g.session));
     }
     const loose = scopes.filter((g) => !g.subject);
     for (const g of loose) {
       html.push(g.rows.map(memRow).join(""),
-                groupFoot(memScopeLabel("", g.session, main), g.rows.length, "", main, g.session));
+                groupFoot(memScopeLabel("", g.session, main), g.rows.length, "", main,
+                          g.session, !g.session));
     }
     extraKinds.forEach((k) => {
       const rows = rowsOf(k);
-      if (rows.length) html.push(rows.map(memRow).join(""), groupFoot(kindLabel(k), rows.length, "", k, ""));
+      if (rows.length) html.push(rows.map(memRow).join(""),
+                                 groupFoot(kindLabel(k), rows.length, "", k, "", false));
     });
   }
   body.innerHTML = html.join("");
@@ -282,14 +286,16 @@ async function deleteMemory(id) {
   } catch (err) { toast(err.message, "error"); }
 }
 
-async function purgeMemory(subject, kind, session) {
+async function purgeMemory(subject, kind, session, globalOnly) {
   const who = subject ? `关于「${subject}」的档案` : kindLabel(kind) || "这一类";
   const params = new URLSearchParams();
   if (subject) params.set("subject", subject);
   if (kind) params.set("kind", kind);
-  if (session) params.set("session_id", session);
+  if (globalOnly) params.set("global_only", "1");
+  else if (session) params.set("session_id", session);
+  const scope = globalOnly ? "全局作用域" : session ? `「${labelFromKey(session)}」` : "全部作用域";
   const ok = await confirmAction("清掉这一组",
-    `删除${session ? labelFromKey(session) : "全部作用域"}里${who}的全部记忆，删除后无法恢复，确定继续？`, "删除");
+    `删除${scope}里${who}的全部记忆，删除后无法恢复，确定继续？`, "删除");
   if (!ok) return;
   try {
     const r = await api(`/api/memories?${params}`, { method: "DELETE" });

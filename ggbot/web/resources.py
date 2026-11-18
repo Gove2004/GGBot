@@ -306,14 +306,22 @@ async def memory_sweep(request: Request):
 
 @router.delete("/api/memories")
 async def memory_delete_group(request: Request, subject: str | None = None,
-                              kind: str | None = None, session_id: str | None = None):
-    """整组清理：按「谁 / 哪类 / 哪个会话」删。三个条件全空时什么都不删（清空整库走 reset）。"""
+                              kind: str | None = None, session_id: str | None = None,
+                              global_only: bool = False):
+    """整组清理：按「谁 / 哪类 / 哪个会话」删。
+
+    global_only=True 表示只删没有 session 的全局档案；它和 session_id 互斥。
+    三个条件全空时什么都不删（清空整库走 reset）。
+    """
     p = panel_of(request)
+    if global_only and session_id:
+        raise HTTPException(status_code=400, detail="global_only 不能和 session_id 一起用")
     if not any((subject, kind, session_id)):
         raise HTTPException(status_code=400, detail="需要 subject / kind / session_id 至少一个条件")
     if kind is not None and kind not in KIND_LABELS:
         raise HTTPException(status_code=400, detail=f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
-    removed = p.storage.delete_memories_by(session_id or None, subject or None, kind or None)
+    removed = p.storage.delete_memories_by(session_id or None, subject or None, kind or None,
+                                           global_only=global_only)
     return {"ok": True, "removed": removed}
 
 

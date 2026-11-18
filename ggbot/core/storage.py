@@ -158,11 +158,18 @@ def _task_filter(session_id: str | None, status: str | None,
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), tuple(params)
 
 
-def _memory_filter(session_id: str | None, subject: str | None, kind: str | None) -> tuple[str, tuple]:
-    """记忆查询/删除的共用条件片段（面板、CLI、批量清理都走这一份）。"""
+def _memory_filter(session_id: str | None, subject: str | None, kind: str | None,
+                   global_only: bool = False) -> tuple[str, tuple]:
+    """记忆查询/删除的共用条件片段（面板、CLI、批量清理都走这一份）。
+
+    global_only=True 表示「只要没有 session 的全局档案」，写成 session_id IS NULL；
+    不能用空字符串代替——空 session_id 在这套接口里等于「不加会话条件」。
+    """
     clauses: list[str] = []
     params: list = []
-    if session_id:
+    if global_only:
+        clauses.append("session_id IS NULL")
+    elif session_id:
         clauses.append("session_id=?")
         params.append(session_id)
     if kind:
@@ -1032,9 +1039,12 @@ class Storage:
             c.execute("DELETE FROM memories WHERE id=?", (memory_id,))
 
     def delete_memories_by(self, session_id: str | None = None, subject: str | None = None,
-                           kind: str | None = None) -> int:
-        """按作用域整组删除（面板「清掉这一组」）。三个条件全空时删 0 条——清空整库只走 reset。"""
-        where, params = _memory_filter(session_id, subject, kind)
+                           kind: str | None = None, global_only: bool = False) -> int:
+        """按作用域整组删除（面板「清掉这一组」）。
+
+        global_only=True 只删 session_id IS NULL 的全局条目；三个条件全空时删 0 条——
+        清空整库只走 reset。"""
+        where, params = _memory_filter(session_id, subject, kind, global_only=global_only)
         if not where:
             return 0
         with self._lock, self._conn() as c:
