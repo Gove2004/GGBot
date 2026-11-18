@@ -7,11 +7,16 @@
 
 from __future__ import annotations
 
+import logging
+
 LEVEL_NAMES = {0: "禁止", 1: "受限", 2: "普通", 3: "特权", 4: "心腹", 5: "归属"}
 LEVEL_MAX = 5
 LEVEL_LOCKED = 6
 LEVEL_LOCKED_NAME = "永久锁"  # 门槛到这一档的叫法：面板的下拉、日志、校验提示都说这个词
-DEFAULT_LEVEL = 2
+DEFAULT_LEVEL = 1
+"""未登记发送者的默认等级：陌生人默认只能聊天，L2 的 search/fetch/emoji/memory 要显式提级。"""
+
+logger = logging.getLogger(__name__)
 
 
 def clamp_level(value, lo: int = 0, hi: int = LEVEL_MAX) -> int:
@@ -32,6 +37,11 @@ class Permissions:
         p = p if isinstance(p, dict) else {}
         self.default_level = clamp_level(p.get("default_level", DEFAULT_LEVEL))
         self.owners = [str(x).strip() for x in (p.get("owners") or []) if str(x).strip()]
+        if not self.owners:
+            logger.warning(
+                "未配置 permissions.owners：L5 不可用、高门槛工具不可达；"
+                "部署时请在服务器上填 owners，并把 actors 里对应成员置 L5"
+            )
         self._bootstrap()
 
     def _bootstrap(self) -> None:

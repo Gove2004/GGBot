@@ -97,15 +97,13 @@ async def _ds_recent(p, q: _Q) -> dict:
     return {"recent": await asyncio.to_thread(p.storage.recent_messages_global, RECENT_LIMIT)}
 
 
-async def _ds_logs(p, q: _Q) -> dict:
+def _logs_snapshot(log_file, level: str, session: str, needle: str, n: int) -> dict:
+    """在后台线程里读日志并解析：5MB 文件读 + 正则逐行匹配不能占着事件循环。"""
     from ggbot.util.logging_setup import tail_log
 
-    level = q.text("level") or "DEBUG"
-    session, needle = q.text("session"), q.text("q")
-    n = q.num("lines", LOG_LINES_DEFAULT, 1, LOG_LINES_MAX)
     # 会话/内容筛选要先筛后截：先取最近 n 行再筛，等于只能在这么宽的窗口里搜，
     # 窗口外的日志永远筛不出来（等级门槛在 tail_log 里已经先筛过）
-    raw = tail_log(p.cfg.log_file, None if (session or needle) else n, level)
+    raw = tail_log(log_file, None if (session or needle) else n, level)
     ses, want = session.lower(), needle.lower()
     logs = []
     for line in raw:
@@ -121,13 +119,21 @@ async def _ds_logs(p, q: _Q) -> dict:
         if want and want not in content.lower():
             continue
         logs.append({"ts": ts[:23], "level": lv, "session": sess, "content": content})
-    total = len(logs)
+    return {"rows": logs[-n:], "total": len(logs)}
+
+
+async def _ds_logs(p, q: _Q) -> dict:
+    level = q.text("level") or "DEBUG"
+    session, needle = q.text("session"), q.text("q")
+    n = q.num("lines", LOG_LINES_DEFAULT, 1, LOG_LINES_MAX)
+    snap = await asyncio.to_thread(_logs_snapshot, p.cfg.log_file, level, session, needle, n)
     try:
         log_name = p.cfg.log_file.relative_to(
             p.cfg.log_file.parent.parent.parent).as_posix()
     except ValueError:
         log_name = p.cfg.log_file.name
-    return {"logs": {"level": level, "file": log_name, "logs": logs[-n:], "total": total}}
+    return {"logs": {"level": level, "file": log_name, "logs": snap["rows"],
+                     "total": snap["total"]}}
 
 
 async def _ds_tasks(p, q: _Q) -> dict:
@@ -139,7 +145,7 @@ async def _ds_tasks(p, q: _Q) -> dict:
     offset = q.num("offset", 0, 0)
     rows = await asyncio.to_thread(
         p.storage.list_tasks, sid, st, q.num("limit", 200, 1, 500), offset, needle)
-    total = p.storage.count_tasks(sid, st, needle)
+    total = await asyncio.to_thread(p.storage.count_tasks, sid, st, needle)
     now = int(time.time())
     stats = await asyncio.to_thread(p.storage.task_stats, now, _day_start_ts(now))
     for r in rows:
@@ -182,7 +188,7 @@ async def _ds_memories(p, q: _Q) -> dict:
             p.storage.list_memories, sid, q.num("limit", 200, 1, 500), q.num("offset", 0, 0),
             subject, kind)
         out["items"] = await asyncio.to_thread(p.memory.panel_rows, rows)
-        out["total"] = p.storage.count_memories(sid, subject, kind)
+        out["total"] = await asyncio.to_thread(p.storage.count_memories, sid, subject, kind)
     return {"memories": out}
 
 

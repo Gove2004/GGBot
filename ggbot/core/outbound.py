@@ -71,7 +71,7 @@ class Outbound:
             note_sent(ctx)
             logger.info("发送: %s", clip(seg, 200), extra=extra)
             if sid:
-                self.storage.add_message(sid, "assistant", "bot", seg)
+                await asyncio.to_thread(self.storage.add_message, sid, "assistant", "bot", seg)
             if gap and i < len(segments) - 1:
                 await asyncio.sleep(gap)
         # 送达与否只看有没有异常/降级行（同一信息只打一行），成功不再补确认行
@@ -90,21 +90,41 @@ class Outbound:
         try:
             await self.bot.send_text(ctx["target"], wire, ctx["scene"], ctx.get("msg_id"), seq,
                                      ctx.get("event_id"), display=seg, **kwargs)
-            self.outbox.record(ctx, kind="正文", ok=True, via="passive" if passive else "proactive")
+            await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=True,
+                                    via="passive" if passive else "proactive")
         except Exception as e:  # noqa: BLE001
             if not passive:
-                self.outbox.record(ctx, kind="正文", ok=False, via="proactive", detail=str(e))
+                await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=False,
+                                        via="proactive", detail=str(e))
                 raise
-            self.outbox.record(ctx, kind="正文", ok=False, via="passive", detail=str(e))
+            await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=False,
+                                    via="passive", detail=str(e))
             # 被动回复失败（msg_id 过期等）→ 降级主动发送，确保送达；
-            # 主动通道不带引用，避免已失效的消息 ID 再触发一次失败
+            # 主动通道不带引用，避免已失效的消息 ID 再触发一次失败。
+            # 降级也是主动消息：先问闸门，被拦下就记失败、把这一轮交回上层，不能硬发。
+            blocked = self.outbox.gate.block_reason(ctx["session_id"])
+            ctx["passive"] = False
+            ctx["msg_id"] = None
+            # event_id 是被动回复的一次性凭据：msg_id 已被平台拒掉后继续带着它，
+            # 后续富媒体/文本路径可能再撞一次同样的 40034027。msg_seq 回到主动
+            # 通道的默认序号，避免 sends 账本里留下一个没有 msg_id 的被动序号。
+            ctx["event_id"] = None
+            ctx["msg_seq"] = 1
+            if blocked:
+                await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=False,
+                                        via="fallback", detail=blocked)
+                logger.warning("被动失败且主动被拦（%s），本条放弃", blocked, extra=extra)
+                raise RuntimeError(f"被动回复失败，降级主动被拦：{blocked}") from e
             logger.warning("被动回复失败，降级主动发送: %s", e, extra=extra)
             try:
-                await self.bot.send_text(ctx["target"], wire, ctx["scene"], None, seq, display=seg)
+                # 降级是全新一条主动消息，(msg_id=None) 必须配主动序号 1，不能沿用
+                # 进入 _send_one 时拿到的被动局部 seq（可能是 2、3）。
+                await self.bot.send_text(ctx["target"], wire, ctx["scene"], None, 1, display=seg)
             except Exception as e2:  # noqa: BLE001
-                self.outbox.record(ctx, kind="正文", ok=False, via="fallback", detail=str(e2))
+                await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=False,
+                                        via="fallback", detail=str(e2))
                 raise
-            self.outbox.record(ctx, kind="正文", ok=True, via="fallback")
+            await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=True, via="fallback")
 
     def _parse_quote(self, content: str, ctx: dict) -> tuple[str, dict | None]:
         """解析开头的 [引用 关键词]：回查本会话消息并生成 QQ message_reference。"""
@@ -134,7 +154,9 @@ class Outbound:
         sid = ctx.get("session_id")
 
         def repl(m: re.Match) -> str:
-            openid = self.storage.find_sender_openid(m.group(1), sid)
-            return f'<qqbot-at-user id="{openid}" />' if openid else m.group(0)
+            openid = self.storage.find_sender_openid(m.group("name"), sid, m.group("tag"))
+            # 查不到（退群、短 id 对不上、同名歧义）时只回退昵称，不能把
+            # #8位id 原样漏进正文——那是内部身份，不是用户可见的文本。
+            return f'<qqbot-at-user id="{openid}" />' if openid else f"@{m.group('name')}"
 
         return AT_NAME_RE.sub(repl, content)

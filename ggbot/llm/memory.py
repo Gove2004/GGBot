@@ -6,7 +6,7 @@
 
 写入不再只是追加：一批新事实先找出库里的相关旧条目（向量近邻 + 同一个人的档案），
 整批一次交给 LLM 判「新增 / 改写某条 / 不写 / 顺带作废哪几条」，判不了才退回余弦去重直写。
-遗忘扫描（sweep）做四件事：到期删、事件淡出、每人档案与整库的超上限淘汰、近似重复合并。
+遗忘扫描（sweep）做四件事：到期删、事件淡出、单份档案与整库的超上限淘汰、近似重复合并。
 
 - 嵌入走云端 OpenAI 兼容接口（POST /embeddings），无本地模型依赖；向量存 SQLite（float32 BLOB）
 - 未配置 embedding 时自动降级为关键词检索与纯去重直写，不影响机器人启动
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -69,27 +70,69 @@ def bigrams(text: str) -> set[str]:
     return {s[i : i + 2] for i in range(len(s) - 1)}
 
 
-def _as_ts(value) -> datetime | None:
-    """库里的时间字符串 → datetime；空值或畸形按「没有这个时间」处理。"""
-    s = str(value or "").strip()
+_TS_RE = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})"
+    r"(?: (?P<time>\d{2}:\d{2})"
+    r"(?::(?P<sec>\d{2})(?:\.(?P<frac>\d{1,6}))?)?)?$"
+)
+
+
+def _parse_ts(value) -> datetime | None:
+    """认 3 种写法：带秒、不带秒、只有日期；认不出返回 None。
+
+    以前用 `s[:width]` 去匹配前缀，"2026-11-20 10" 会被当成日期、"08:30:5" 会被
+    当成 08:30:00——半截时间静默变成另一个时刻，比报错更难查。这里先整串校验，
+    多一个字符、少一位秒都直接判非法。
+    """
+    s = str(value or "").strip().replace("T", " ")
     if not s:
         return None
+    m = _TS_RE.fullmatch(s)
+    if not m:
+        return None
     try:
-        return datetime.strptime(s[:19], TS_FMT)
+        if m.group("time") is None:
+            return datetime.strptime(s, "%Y-%m-%d")
+        if m.group("sec") is None:
+            return datetime.strptime(s, "%Y-%m-%d %H:%M")
+        if m.group("frac") is None:
+            return datetime.strptime(s, TS_FMT)
+        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S.%f")
     except ValueError:
         return None
+
+
+def _as_ts(value) -> datetime | None:
+    """库里的时间字符串 → datetime；空值或畸形按「没有这个时间」处理。
+
+    只有日期的旧写法按当天最后一秒算，与 normalize_expires 的写入口径保持一致，
+    否则 `2026-11-20` 会被读成当天 00:00，刚写进去就已经过期。
+    """
+    s = str(value or "").strip().replace("T", " ")
+    if not s:
+        return None
+    dt = _parse_ts(s)
+    if dt is not None and len(s) <= 10:
+        dt = dt.replace(hour=23, minute=59, second=59)
+    return dt
 
 
 def normalize_expires(value) -> str | None:
     """到期时间归一：只给日期按当天最后一秒算，空值归 None（不过期）。
 
     写入路径（工具/面板/CLI/归档）都过这里，否则 `2026-11-20` 这种只有日期的写法
-    `_as_ts` 认不出来，到期会变成"永不到期"。
+    `_as_ts` 认不出来，到期会变成"永不到期"。认不出来的写法直接抛 ValueError：
+    写入侧宁可让调用方看到错误，也不能收下一条永远不会到期的记忆。
     """
     s = str(value or "").strip().replace("T", " ")
     if not s:
         return None
-    return (s + " 23:59:59")[:19] if len(s) == 10 else s
+    dt = _parse_ts(s)
+    if dt is None:
+        raise ValueError(f"到期时间认不出来：{s}（要 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]）")
+    if len(s) <= 10:
+        dt = dt.replace(hour=23, minute=59, second=59)
+    return dt.strftime(TS_FMT)
 
 
 def is_expired(row: dict, now: datetime | None = None) -> bool:
@@ -134,7 +177,7 @@ class MemoryStore:
             from openai import OpenAI
 
             self.client = OpenAI(
-                api_key=emb["api_key"], base_url=self.base_url, timeout=60, max_retries=0
+                api_key=emb["api_key"], base_url=self.base_url, timeout=10, max_retries=0
             )
         else:
             logger.info("embedding 未启用，长期记忆使用关键词检索")
@@ -157,8 +200,10 @@ class MemoryStore:
         return out
 
     def _request(self, texts: list[str]) -> list[np.ndarray]:
+        """嵌入请求：最多两次。检索线程也不能被一次服务抖动拖到分钟级——
+        聊天回合那边的 5 秒超时到了只会让线程继续占着，重试越多，堆积越久。"""
         last_err: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 resp = self.client.embeddings.create(model=self.model, input=texts)
                 rows = sorted(resp.data, key=lambda d: d.index)
@@ -168,8 +213,8 @@ class MemoryStore:
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 logger.warning("embedding 调用失败（第 %d 次）: %s", attempt + 1, e)
-                if attempt < 2:
-                    time.sleep(1.0 * (attempt + 1))
+                if attempt < 1:
+                    time.sleep(0.5)
         raise RuntimeError(f"Embedding API 调用失败: {last_err}")
 
     @staticmethod
@@ -261,23 +306,33 @@ class MemoryStore:
     def _nearest(self, vec: np.ndarray, kind: str, subject: str | None,
                  session_id: str | None, min_score: float,
                  rows: list[dict] | None = None) -> tuple[dict, float] | None:
-        """同类同归属里最相似的一条（写入去重用）。"""
+        """同类同归属里最相似的一条（写入去重用）。
+
+        subject 必须和 session_id 一起比：两个群都有“小明”时，只比展示名会把 A 群
+        的新说法改到 B 群那条上。无 subject 也无 session 的条目没有身份可比，不参与去重。
+        """
+        if subject is None and session_id is None:
+            return None
         qn = float(np.linalg.norm(vec))
         best: tuple[dict, float] | None = None
         pool = rows if rows is not None else self.storage.get_all_memories()
+        need = max(min_score, DEDUP_SCORE) if kind == "profile" else min_score
         for m in pool:
             if (m.get("type") or "profile") != kind:
+                continue
+            if (m.get("session_id") or None) != (session_id or None):
                 continue
             if subject is not None:
                 if (m.get("subject") or None) != subject:
                     continue
-            elif (m.get("session_id") or None) != (session_id or None):
+            elif m.get("subject"):
+                # 无主事件不能改到某个人的档案上
                 continue
             blob = m.get("embedding")
             if not blob:
                 continue
             sim = self._score(vec, qn, np.frombuffer(blob, dtype=np.float32))
-            if sim >= min_score and (best is None or sim > best[1]):
+            if sim >= need and (best is None or sim > best[1]):
                 best = (m, sim)
         return best
 
@@ -397,7 +452,12 @@ class MemoryStore:
             if not content:
                 continue
             kind = kind_of(f.get("kind"))
-            expires = normalize_expires(f.get("expires_at"))
+            try:
+                expires = normalize_expires(f.get("expires_at"))
+            except ValueError as e:
+                # 模型顺手编的日期不该拖垮整批写入：丢掉这个到期时间，其余照常落库
+                logger.warning("记忆到期时间不合规，按不过期处理: %s", e)
+                expires = None
             if not expires and f.get("expires_in_days"):
                 expires = (datetime.now() + timedelta(days=int(f["expires_in_days"]))).strftime(TS_FMT)
             prepared.append({
@@ -436,7 +496,13 @@ class MemoryStore:
                 dropped += 1
                 continue
             if action == "update" and target_id:
-                self.update(target_id, content, f["importance"])
+                # 改写必须把新事实的归属与到期一起带过去：只换正文会留下旧条目的
+                # subject/到期，改完仍按旧截止日期被清掉，或继续挂在别人名下。
+                # 但“新事实没提到期”不等于“取消到期”：只有真的给了新日期才覆盖，
+                # 否则保留旧截止时间，避免补充内容把还有效的约束提前清掉。
+                extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
+                self.update(target_id, content, f["importance"], subject=f["subject"],
+                            **extra)
                 updated += 1
                 continue
             vec = vecs[i] if vecs else None
@@ -444,7 +510,9 @@ class MemoryStore:
                 dup = self._nearest(vec.astype(np.float32), f["kind"], f["subject"],
                                    f["session_id"], DEDUP_SCORE, rows)
                 if dup is not None:
-                    self.update(dup[0]["id"], content, f["importance"])
+                    extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
+                    self.update(dup[0]["id"], content, f["importance"], subject=f["subject"],
+                                **extra)
                     updated += 1
                     continue
             self.storage.add_memory(f["session_id"], content, f["kind"], f["importance"],
@@ -495,7 +563,7 @@ class MemoryStore:
     # ---------- 遗忘 ----------
 
     def _to_delete(self, rows: list[dict], cfg: dict, now: datetime) -> tuple[list[str], list[str], list[str]]:
-        """该删的三批：到期、事件淡出、超上限（每人档案 + 整库）。"""
+        """该删的三批：到期、事件淡出、超上限（每份档案 + 整库）。"""
         forget = cfg["forget_after_days"]
         expired, faded = [], []
         for r in rows:
@@ -510,12 +578,15 @@ class MemoryStore:
         alive = [r for r in rows if r["id"] not in gone]
 
         over: list[str] = []
-        groups: dict[str, list[dict]] = {}
+        # 配额按「档案」算，不按展示名算：两个群各有一个「小明」时，只按 subject
+        # 聚合会让两边的档案互相挤占，低分那组可能被整组淘汰。key 必须带上 session_id，
+        # 与 _merge_scope 的「跨群不合并」保持同一口径。
+        groups: dict[tuple[str, str], list[dict]] = {}
         for r in alive:
             subject = r.get("subject") or ""
             if (r.get("type") or "profile") == "profile" and subject:
-                groups.setdefault(subject, []).append(r)
-        for subject, group in groups.items():
+                groups.setdefault((subject, r.get("session_id") or ""), []).append(r)
+        for _key, group in groups.items():
             if len(group) > cfg["max_per_subject"]:
                 group.sort(key=lambda r: (retention(r, forget, now), r.get("ts") or ""))
                 over.extend(r["id"] for r in group[: len(group) - cfg["max_per_subject"]])
@@ -525,37 +596,69 @@ class MemoryStore:
             over.extend(r["id"] for r in alive[: len(alive) - cfg["max_memories"]])
         return expired, faded, over
 
+    @staticmethod
+    def _merge_scope(row: dict) -> tuple:
+        """合并只在同一条语义范围内做：同一个人（同一会话），或同一会话里的无主条目。
+
+        subject 是模型提取的展示名，不是稳定身份：两个群各有一个“小明”，只按
+        (kind, subject) 分组仍会把两人合掉。scope 里必须再带上 session_id。
+        subject 来自 CLI/旧数据、没有 session 时按“全局档案”单独成组；既无 subject
+        又无 session 的无主条目没有可比的身份，直接按行隔离，不参与全库合并。
+        """
+        kind = row.get("type") or "profile"
+        subject = str(row.get("subject") or "").strip()
+        sid = row.get("session_id") or ""
+        if subject:
+            return (kind, "subject", subject, sid)
+        if sid:
+            return (kind, "session", sid)
+        return (kind, "row", str(row.get("id") or id(row)))
+
     def _merge(self, threshold: float | None, rows: list[dict], cfg: dict,
                now: datetime) -> list[str]:
-        """近似重复合并：余弦过阈值的算同一条，留保留分高的那条（同分留新的）。"""
+        """近似重复合并：余弦过阈值的算同一条，留保留分高的那条（同分留新的）。
+
+        比较只在 `_merge_scope` 分出的组内进行：跨人的相似句子不合并，避免把
+        "小明的猫" 和 "小红的猫" 抹成一条。
+        """
         if not self.enabled:
             return []
         vec_rows = [r for r in rows if r.get("embedding")]
         if len(vec_rows) < 2:
             return []
         thr = threshold if threshold is not None else _tidy_threshold(len(rows))
-        mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in vec_rows])
-        norms = np.linalg.norm(mat, axis=1)
-        mat = mat / np.where(norms < 1e-9, 1.0, norms)[:, None]
-        dropped: set[int] = set()
-        for i in range(len(vec_rows)):
-            if i in dropped:
+        groups: dict[tuple, list[dict]] = {}
+        for r in vec_rows:
+            groups.setdefault(self._merge_scope(r), []).append(r)
+        dropped: set[str] = set()
+        for group in groups.values():
+            if len(group) < 2:
                 continue
-            sims = mat[i + 1 :] @ mat[i]
-            for offset in np.flatnonzero(sims >= thr):
-                j = int(offset) + i + 1
-                if j in dropped:
+            mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in group])
+            norms = np.linalg.norm(mat, axis=1)
+            mat = mat / np.where(norms < 1e-9, 1.0, norms)[:, None]
+            gone: set[int] = set()
+            cut = max(thr, DEDUP_SCORE) if (group[0].get("type") or "profile") == "profile" else thr
+            for i in range(len(group)):
+                if i in gone:
                     continue
-                a, b = vec_rows[i], vec_rows[j]
-                keep_a = (retention(a, cfg["forget_after_days"], now), a.get("ts") or "") >= \
-                    (retention(b, cfg["forget_after_days"], now), b.get("ts") or "")
-                dropped.add(j if keep_a else i)
-                if not keep_a:
-                    break
-        return [vec_rows[i]["id"] for i in sorted(dropped)]
+                sims = mat[i + 1 :] @ mat[i]
+                for offset in np.flatnonzero(sims >= cut):
+                    j = int(offset) + i + 1
+                    if j in gone:
+                        continue
+                    a, b = group[i], group[j]
+                    keep_a = (retention(a, cfg["forget_after_days"], now), a.get("ts") or "") >= \
+                        (retention(b, cfg["forget_after_days"], now), b.get("ts") or "")
+                    gone.add(j if keep_a else i)
+                    if not keep_a:
+                        break
+            for i in gone:
+                dropped.add(group[i]["id"])
+        return sorted(dropped)
 
     def sweep(self, threshold: float | None = None, auto: bool = False) -> dict:
-        """遗忘扫描：到期 → 事件淡出 → 每人档案与整库超上限 → 近似重复合并。
+        """遗忘扫描：到期 → 事件淡出 → 单份档案与整库超上限 → 近似重复合并。
 
         auto=True（写入攒够时顺手跑）只做前三步：那些都是纯本地筛选；合并要过一遍全库向量，
         只在启动、面板「立即整理」和 CLI 这些后台场合做，免得拖慢对话回合。
@@ -582,19 +685,22 @@ class MemoryStore:
         """记忆页的容量读数：口径与 `_to_delete` 同一条，只是不动数据。
 
         `countable` 才是真正占整库上限的条数——到期和淡出的条目已经注定要腾走，
-        把它们算进「离上限还有多远」会让提示在扫描前一秒变成假警报。"""
+        把它们算进「离上限还有多远」会让提示在扫描前一秒变成假警报。
+        每份档案按 (subject, session_id) 计数，和 `_to_delete` 的配额口径一致。"""
         cfg = self.m
         now = datetime.now()
         rows = self.storage.capacity_rows()
         expired, faded, over = self._to_delete(rows, cfg, now)
         doomed = set(expired) | set(faded) | set(over)
-        groups: dict[str, int] = {}
+        groups: dict[tuple[str, str], int] = {}
         for r in rows:
             if r["id"] in doomed:
                 continue
             if (r.get("type") or "profile") == "profile" and r.get("subject"):
-                groups[r["subject"]] = groups.get(r["subject"], 0) + 1
-        top_subject, top_count = max(groups.items(), key=lambda kv: (kv[1], kv[0]), default=("", 0))
+                key = (r["subject"], r.get("session_id") or "")
+                groups[key] = groups.get(key, 0) + 1
+        top_key, top_count = max(groups.items(), key=lambda kv: (kv[1], kv[0]), default=(("", ""), 0))
+        top_subject = top_key[0]
         return {
             "stored": len(rows),
             "expired": len(expired),

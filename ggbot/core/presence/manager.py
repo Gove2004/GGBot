@@ -17,6 +17,7 @@ status() 是 Web 面板要的那份快照（每秒一次的 GET /api/shell）。
 from __future__ import annotations
 
 import asyncio
+import time
 
 from ggbot.core.auth import Permissions
 from ggbot.core.outbox import Outbox
@@ -50,6 +51,9 @@ class PresenceManager:
         self.inbound = InboundOrchestrator(cfg, storage, self.perms, self.decision)
 
         self._loop_task: asyncio.Task | None = None
+        # 面板每秒都会读一次 status，待回数每次全表 COUNT 没必要：缓存 2 秒，
+        # 用户看到的只是最多 2 秒前的数，换来的是每秒少一次查询
+        self._waiting_cache = (0.0, 0)
 
     # ---------- 生命周期 ----------
 
@@ -88,6 +92,15 @@ class PresenceManager:
 
     # ---------- 面板状态 ----------
 
+    def _waiting_count(self) -> int:
+        """待回数（2 秒缓存）：面板每秒轮询，不代表要每秒查一次库。"""
+        now = time.monotonic()
+        stamp, count = self._waiting_cache
+        if now - stamp >= 2.0:
+            count = self.storage.count_backlog()
+            self._waiting_cache = (now, count)
+        return count
+
     def status(self) -> dict:
         """聚合各会话作息与现读配置，供 Web 面板展示。"""
         rows = self.inbound.panel_rows()
@@ -103,7 +116,7 @@ class PresenceManager:
             "next_event": head["next_event"] if head else "—",
             "remaining_sec": head["remaining_sec"] if head else 0,
             "debounce_count": sum(s["debounce_count"] for s in rows),
-            "waiting_count": self.storage.count_backlog(),
+            "waiting_count": self._waiting_count(),
             "online_duration_sec": p.get("online_duration_sec"),
             "offline_interval_sec": p.get("offline_interval_sec"),
             "online_duration_jitter": p.get("online_duration_jitter", 0.3),

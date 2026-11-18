@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -113,6 +115,10 @@ class ContextBuilder:
         self.storage = storage
         self.llm = llm
         self.memory = memory
+        # 嵌入调用可能被网络拖住，wait_for 只能放弃等待、停不掉线程。给它一条独立且限流的
+        # 通道：最多 2 条并发，占满就跳过本次注入，别把默认线程池（LLM 请求也在用）耗光。
+        self._memory_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory")
+        self._memory_slots = threading.BoundedSemaphore(2)
 
     # ---------- 配置现读 ----------
 
@@ -156,12 +162,25 @@ class ContextBuilder:
         query = (text or "").strip()
         if not query or self.memory is None:
             return ""
+        if not self._memory_slots.acquire(blocking=False):
+            logger.debug("记忆检索并发已满，跳过本次注入",
+                         extra={"session": session_label(sid)})
+            return ""
+
+        def job():
+            # 槽位在 worker 真正退出时释放：wait_for 超时只是不等了，线程还在跑
+            try:
+                return self.memory.search(query, MEMORY_HITS, sid, MEMORY_MIN_SCORE, True)
+            finally:
+                self._memory_slots.release()
+
         try:
-            hits = await asyncio.wait_for(
-                asyncio.to_thread(self.memory.search, query, MEMORY_HITS, sid,
-                                  MEMORY_MIN_SCORE, True),
-                timeout=MEMORY_TIMEOUT_SEC,
-            )
+            future = asyncio.get_running_loop().run_in_executor(self._memory_pool, job)
+        except Exception:  # noqa: BLE001
+            self._memory_slots.release()
+            raise
+        try:
+            hits = await asyncio.wait_for(future, timeout=MEMORY_TIMEOUT_SEC)
         except Exception as e:  # noqa: BLE001
             logger.debug("记忆检索失败/超时，跳过注入: %s: %s", type(e).__name__, e,
                          extra={"session": session_label(sid)})
@@ -184,7 +203,9 @@ class ContextBuilder:
         ctx_msg = msgs[-1] if msgs else {}
         query = (task.get("instruction") if task else ctx_msg.get("content")) or ""
         digest = await self.memory_block(sid, query)
-        window, before_id = self.history_window(sid, len(msgs), overflow)
+        # SQLite 读放线程里：历史窗口每次都要查消息表和归档游标，别卡住事件循环的收发
+        window, before_id = await asyncio.to_thread(
+            self.history_window, sid, len(msgs), overflow)
         messages = [{"role": "system", "content": self.system_prompt}]
         for h in window:
             if h["role"] == "user":
@@ -198,7 +219,7 @@ class ContextBuilder:
         messages.append({"role": "user", "content": tail})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。
         # 128k 预算装 1024 条历史足够，这里只留一行做观测，不再按它压缩历史。
-        total = self.llm.estimate_messages_tokens(messages)
+        total = await asyncio.to_thread(self.llm.estimate_messages_tokens, messages)
         logger.debug("上下文预算: 历史 %d/%d 条 · 估算 %d/%d tokens",
                      len(window), self.history_limit, total, self.budget_tokens,
                      extra={"session": session_label(sid)})

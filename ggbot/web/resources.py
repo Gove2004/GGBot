@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ggbot.core.runtime_stats import runtime
-from ggbot.llm.memory import KIND_LABELS, clamp_importance, kind_of
+from ggbot.llm.memory import KIND_LABELS, clamp_importance, normalize_expires
 from ggbot.util.session import session_label
 from ggbot.web.guards import panel_of, protected_router
 
@@ -25,6 +25,23 @@ logger = logging.getLogger("ggbot.web")
 # 会话详情一次给最近 100 条、出站回执一次给 10 条
 SESSION_DETAIL_LIMIT = 100
 SEND_RECEIPTS = 10
+
+# /api/shell 每秒轮询：概览计数缓存 3 秒。会话总量、消息总量这类数不会在 3 秒内
+# 发生需要实时到秒的变化，但四次 COUNT 每秒都做会白白占着库。
+_STATS_TTL_SEC = 3.0
+_stats_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _stats_snapshot(storage) -> dict:
+    key = str(getattr(storage, "db_path", ""))
+    now = time.monotonic()
+    hit = _stats_cache.get(key)
+    if hit and now - hit[0] < _STATS_TTL_SEC:
+        return dict(hit[1])
+    data = storage.stats()
+    _stats_cache[key] = (now, dict(data))
+    return data
+
 
 router = protected_router()
 
@@ -62,9 +79,9 @@ class TaskEditIn(BaseModel):
 async def shell(request: Request):
     p = panel_of(request)
     # 在线态只算一次：以前 /api/status 与 /api/stats 各自跑一遍 presence.status()，
-    # 面板每秒打两次卡，两份读数还可能对不上
-    live = p.presence.status()
-    out = p.storage.stats()
+    # 面板每秒打两次卡，两份读数还可能对不上。两次读库都挪到线程里，不占事件循环。
+    live = await asyncio.to_thread(p.presence.status)
+    out = await asyncio.to_thread(_stats_snapshot, p.storage)
     out["online_sessions"] = live.get("online_sessions", 0)
     out["state"] = live.get("state", "offline")
     out["runtime"] = runtime.snapshot()
@@ -239,13 +256,19 @@ async def memory_add(body: MemoryIn, request: Request):
     content = body.content.strip()
     if not content:
         raise HTTPException(status_code=400, detail="content 不能为空")
+    if body.kind not in KIND_LABELS:
+        raise HTTPException(status_code=400, detail=f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
+    try:
+        expires = normalize_expires(body.expires_at)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     out = await asyncio.to_thread(memory.commit, [{
         "content": content,
-        "kind": kind_of(body.kind),
+        "kind": body.kind,
         "subject": body.subject or "",
         "importance": clamp_importance(body.importance),
         "session_id": body.session_id or None,
-        "expires_at": body.expires_at or None,
+        "expires_at": expires,
     }])
     return {"ok": True, "written": out["written"], "updated": out["updated"],
             "dropped": out["dropped"], "retired": out["retired"]}

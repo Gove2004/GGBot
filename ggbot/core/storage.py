@@ -12,7 +12,7 @@ import threading
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS messages(
@@ -99,6 +99,10 @@ CREATE TABLE IF NOT EXISTS tasks(
     last_error TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_msg_id ON messages(msg_id);
+-- 面板每秒要数待回、今日、积压、总数：没有这些索引，每次都是 messages 全表扫
+CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
+CREATE INDEX IF NOT EXISTS idx_messages_reply ON messages(reply_state, session_id);
+CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_ts);
 CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id, status);
 """
@@ -351,7 +355,13 @@ class Storage:
         read_state: str | None = None,
         reply_state: str | None = None,
         sender_name: str | None = None,
+        ts: str | None = None,
     ) -> int:
+        """落一条消息；ts 默认取落库时刻，入站带平台事件时间时按事件时间记。
+
+        被动回复窗口卡的是「消息在平台上是什么时候发的」，不是「本进程什么时候收到」：
+        重启后重放的旧事件如果按 now 入库，就会拿走一个早就过期的 msg_id 去撞平台。
+        """
         if passive_ok is None:
             passive_ok = is_at
         # 两条线各归各：助手的话是自己说的（已读、不需要回复），用户的话进来就是未读 + 待处理
@@ -378,7 +388,7 @@ class Storage:
                     1 if passive_ok else 0,
                     read_state,
                     reply_state,
-                    _now(),
+                    ts or _now(),
                 ),
             )
             return cur.lastrowid
@@ -443,33 +453,53 @@ class Storage:
             ).fetchone()
         return row["msg_id"] if row else None
 
-    def find_sender_openid(self, name: str, session_id: str | None = None) -> str | None:
-        """按昵称反查 openid：先找本会话发言者，再找显式权限成员。"""
+    def find_sender_openid(self, name: str, session_id: str | None = None,
+                           tag: str | None = None) -> str | None:
+        """按昵称反查 openid：先找本会话发言者，再找全库，最后找显式权限成员。
+
+        上下文里的 @ 带 `#8位短 id`（见 util.text 的昵称标注）。同名的人不止一个时，
+        带 tag 按前缀取；只给纯昵称且命中多个不同 openid 就返回 None——宁可让模型看到
+        原文，也不能把 @小明 指到另一个小明头上。
+        """
         name = (name or "").strip().lstrip("@")
         if not name:
             return None
+        tag = (tag or "").strip().lower()
+        like = f"{tag}%" if tag else None
         with self._lock, self._conn() as c:
+            def pick(sql: str, params: tuple) -> tuple[bool, str | None]:
+                rows = c.execute(sql, params).fetchall()
+                ids = {r[0] for r in rows if r[0]}
+                if len(ids) > 1:
+                    return (True, None)   # 有歧义：这一层就停下，别往更大范围猜
+                return (bool(ids), next(iter(ids), None))
+
             if session_id:
-                row = c.execute(
-                    "SELECT sender FROM messages WHERE session_id=? AND role='user' "
-                    "AND sender_name=? AND sender IS NOT NULL AND sender<>'' "
-                    "ORDER BY id DESC LIMIT 1",
-                    (session_id, name),
-                ).fetchone()
-                if row:
-                    return row["sender"]
-            row = c.execute(
-                "SELECT sender FROM messages WHERE role='user' AND sender_name=? "
-                "AND sender IS NOT NULL AND sender<>'' ORDER BY id DESC LIMIT 1",
-                (name,),
-            ).fetchone()
-            if row:
-                return row["sender"]
-            row = c.execute(
-                "SELECT openid FROM actors WHERE name=? ORDER BY level DESC, updated_at DESC LIMIT 1",
-                (name,),
-            ).fetchone()
-        return row["openid"] if row else None
+                sql = ("SELECT DISTINCT sender FROM messages WHERE session_id=? AND role='user' "
+                       "AND sender_name=? AND sender IS NOT NULL AND sender<>''")
+                params: tuple = (session_id, name)
+                if like:
+                    sql += " AND sender LIKE ?"
+                    params += (like,)
+                found, oid = pick(sql, params)
+                if found:
+                    return oid
+            sql = ("SELECT DISTINCT sender FROM messages WHERE role='user' AND sender_name=? "
+                   "AND sender IS NOT NULL AND sender<>''")
+            params = (name,)
+            if like:
+                sql += " AND sender LIKE ?"
+                params += (like,)
+            found, oid = pick(sql, params)
+            if found:
+                return oid
+            sql = "SELECT DISTINCT openid FROM actors WHERE name=?"
+            params = (name,)
+            if like:
+                sql += " AND openid LIKE ?"
+                params += (like,)
+            found, oid = pick(sql, params)
+            return oid if found else None
 
     def get_backlog_messages(self, session_id: str, limit: int = 1000) -> list[dict]:
         """待处理积压：reply_state='waiting'，按到达顺序。"""
@@ -873,7 +903,11 @@ class Storage:
 
     def purge_tasks(self, session_id: str | None = None, status: str | None = None,
                         before_ts: int | None = None) -> int:
-        """面板/CLI 的批量清理：只碰终态行；条件全空时删 0 条（整库清空不靠这条路）。"""
+        """面板/CLI 的批量清理：只碰终态行；条件全空时删 0 条（整库清空不靠这条路）。
+
+        before_ts 卡的是「落定时间」（last_fired_at / fired_at / created_at）而不是到期时间：
+        一条任务过期后可能还挂着旧 due_ts，按到期时间清会把刚取消的行也带走。
+        """
         if not any((session_id, status, before_ts)):
             return 0
         if status == "pending":
@@ -887,8 +921,8 @@ class Storage:
             where.append("status=?")
             params.append(status)
         if before_ts:
-            where.append("due_ts<=?")
-            params.append(int(before_ts))
+            where.append("COALESCE(last_fired_at, fired_at, created_at) <= ?")
+            params.append(datetime.fromtimestamp(int(before_ts)).strftime("%Y-%m-%d %H:%M:%S"))
         sql = " AND ".join(where)
         with self._lock, self._conn() as c:
             n = c.execute(f"SELECT COUNT(*) FROM tasks WHERE {sql}", params).fetchone()[0]
@@ -1037,14 +1071,21 @@ class Storage:
         return [_row_to_dict(r) for r in reversed(rows)]
 
     def stats(self) -> dict:
-        """面板概览统计。"""
-        today = datetime.now().strftime("%Y-%m-%d")
+        """面板概览统计。
+
+        `ts` 是定长文本，今日用 [今天, 明天) 的范围比较（走 idx_messages_ts）；
+        原来 `ts LIKE 'YYYY-MM-DD%'` 在 SQLite 里用不上索引，每次都是全表扫。
+        """
+        now = datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        tomorrow = (now + timedelta(days=1)).strftime("%Y-%m-%d")
         with self._lock, self._conn() as c:
             one = lambda sql, p=(): c.execute(sql, p).fetchone()[0]  # noqa: E731
             return {
                 "sessions": one("SELECT COUNT(*) FROM sessions"),
                 "messages": one("SELECT COUNT(*) FROM messages"),
-                "messages_today": one("SELECT COUNT(*) FROM messages WHERE ts LIKE ?", (today + "%",)),
+                "messages_today": one("SELECT COUNT(*) FROM messages WHERE ts>=? AND ts<?",
+                                      (today, tomorrow)),
                 "waiting": one("SELECT COUNT(*) FROM messages WHERE reply_state=?", (REPLY_BACKLOG,)),
                 "memories": one("SELECT COUNT(*) FROM memories"),
                 "tasks_pending": one("SELECT COUNT(*) FROM tasks WHERE status='pending'"),

@@ -13,7 +13,9 @@ LLM 与 embedding 都不绑定厂商：只要兼容 OpenAI 接口，换 base_url
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -119,6 +121,7 @@ class Config:
 
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path else BASE_DIR / "db" / "config.json"
+        self._save_lock = threading.Lock()
         if not self.path.exists():
             example = self.path.with_name(EXAMPLE_NAME)
             if example.exists():
@@ -134,15 +137,20 @@ class Config:
             self.save()
 
         # QQ 凭据：config 顶层 appid / appsecret / bot_openid
-        self.qq = {
-            "appid": self.data.get("appid", ""),
-            "secret": self.data.get("appsecret", ""),
-            "bot_openid": self.data.get("bot_openid", ""),
-        }
         self.llm = self.data.get("llm", {})
         self.behavior = self.data.get("behavior", {})
         self.storage_cfg = self.data.get("storage", {})
         self.web_cfg = self.data.get("web", {})
+
+    @property
+    def qq(self) -> dict:
+        """QQ 凭据现读：bot_openid 是运行中才学到的，快照在 __init__ 里会导致
+        学完之后 `_mentioned_self` 仍读旧值，全量消息的 @ 永远认不出来。"""
+        return {
+            "appid": self.data.get("appid", ""),
+            "secret": self.data.get("appsecret", ""),
+            "bot_openid": self.data.get("bot_openid", ""),
+        }
 
     def _migrate(self) -> bool:
         """旧版 deepseek 段 → 通用 llm 段；补齐 vision 段与 llm.system_prompt；返回是否有改动。"""
@@ -374,7 +382,22 @@ class Config:
         return self.set_by_path(dotted, coerced)
 
     def save(self) -> None:
-        """写回 config.json（保留缩进与中文）。"""
-        with open(self.path, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, ensure_ascii=False, indent=2)
-            f.write("\n")
+        """写回 config.json（保留缩进与中文）。
+
+        先写同目录临时文件再 os.replace：直接截断重写时，进程在写一半被杀
+        （发版重启、断电）就只剩半份 JSON，下次启动直接起不来。
+        """
+        with self._save_lock:
+            payload = json.dumps(self.data, ensure_ascii=False, indent=2) + "\n"
+            tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.{id(self)}.tmp")
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(payload)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, self.path)
+            finally:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass

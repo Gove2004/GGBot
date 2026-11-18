@@ -113,7 +113,7 @@ class InboundOrchestrator:
         if span is None:
             return False
         if seen is None:
-            seen = self.read_backlog(st.sid)
+            seen = await asyncio.to_thread(self.read_backlog, st.sid)
         # 空转的定时上线降到 DEBUG：没有积压也没消息，日志里不值得占一行
         log = logger.info if (seen or reason != "scheduled") else logger.debug
         log("%s 预计在线 %.0fs, 积压消息 %d / %d 条",
@@ -141,15 +141,15 @@ class InboundOrchestrator:
         其余积压（含超出上限的）置已读，最后一条仍挂在待处理里投进在线抖动窗口——
         上线瞬间又来新消息时会并成同一批次，不会对同一件事回两遍。
         """
-        backlog = self.backlog_of(st.sid)
+        backlog = await asyncio.to_thread(self.backlog_of, st.sid)
         last = backlog[-1] if backlog else None
-        seen = (self.read_backlog(st.sid, exclude_msg_id=last.get("msg_id"))
-                if last else None)
+        seen = (await asyncio.to_thread(
+            self.read_backlog, st.sid, last.get("msg_id")) if last else None)
         await self.go_online(st, "scheduled", seen=seen)
         if last is None:
             return
         logger.debug("上线带上最后一条积压，交给在线窗口回复", extra={"session": st.label})
-        self._append(st.sid, last)
+        await self._append(st.sid, last)
         self._schedule_flush(st)
 
     async def tick(self) -> None:
@@ -187,7 +187,8 @@ class InboundOrchestrator:
 
     async def handle_message(self, inbound: dict) -> bool:
         """处理一条入站消息。返回 True 表示消息已被机器人消费。"""
-        sid = self.storage.get_or_create_session(inbound["key"], inbound.get("scene", "group"))
+        sid = await asyncio.to_thread(
+            self.storage.get_or_create_session, inbound["key"], inbound.get("scene", "group"))
         inbound["session_id"] = sid
         st = self.state_of(sid)
         # @ 事件比全量事件晚到时，那行正文已在库里、@ 标记也补好了：这条只用来唤醒，
@@ -197,49 +198,53 @@ class InboundOrchestrator:
             return True
         if not late_at:
             runtime.inbound(sid)
-        actor = self.perms.resolve(inbound.get("sender"), inbound.get("sender_name"))
+        actor = await asyncio.to_thread(
+            self.perms.resolve, inbound.get("sender"), inbound.get("sender_name"))
         if actor["level"] <= 0:
             # 0 级禁止：不入库、不进上下文、不触发回合
             logger.debug("忽略禁止用户的消息: %s", actor.get("name") or oid8(actor.get("openid")),
                          extra={"session": session_label(sid)})
             return True
         if not late_at:
-            self.storage.add_message(
+            await asyncio.to_thread(
+                self.storage.add_message,
                 sid, "user", inbound["sender"], inbound["content"],
                 inbound.get("attachments"), inbound["msg_id"], inbound.get("msg_seq"),
                 inbound.get("event_id"), inbound.get("is_at", False), inbound.get("passive_ok", False),
                 # 展示名以 actors 表为准（面板改过的叫法优先），没登记过才用这次带过来的 QQ 昵称
                 sender_name=actor.get("name") or inbound.get("sender_name"),
+                # 被动窗口按平台事件时间算，重放旧事件不能按“刚收到”入库
+                ts=inbound.get("ts"),
             )
         st.touch()
         if (not st.is_online and st.reason == "initial" and self.p.get("start_online", True)):
             # 进程刚启动后该会话的第一条消息：直接上线接话，别先压进一个离线周期
             # （默认离线要等 4–10 分钟定时窗口，重启后看起来像没反应）
-            await self.go_online(st, "startup",
-                                 seen=self.read_backlog(sid, exclude_msg_id=inbound.get("msg_id")))
+            await self.go_online(st, "startup", seen=await asyncio.to_thread(
+                self.read_backlog, sid, inbound.get("msg_id")))
         if not st.is_online:
             if inbound.get("is_at") and self.p.get("wake_on_at_message", True):
                 # 先读入离线积压（不含本条），让本次回复能看到期间发生了什么；
                 # 旧消息只置已读不回复，本条@仍走即时被动回复
-                await self.go_online(st, "wake-on-at",
-                                     seen=self.read_backlog(sid, exclude_msg_id=inbound.get("msg_id")))
+                await self.go_online(st, "wake-on-at", seen=await asyncio.to_thread(
+                    self.read_backlog, sid, inbound.get("msg_id")))
                 st.activity += 1
                 await self.decision.reply_now(inbound, st)
                 return True
-            pending = self.storage.count_backlog(sid)
+            pending = await asyncio.to_thread(self.storage.count_backlog, sid)
             logger.debug("离线积压 %d / %d 条（@可立刻唤醒）", pending, self.backlog_limit,
                          extra={"session": st.label})
             return True
         # 在线：进入本会话抖动窗口聚合；窗口最多保留 online_limit 条，更早的只读不回
         st.activity += 1
-        overflow = self._append(st.sid, inbound)
+        overflow = await self._append(st.sid, inbound)
         if overflow:
             logger.debug("在线窗口超出上限 %d，最旧 %d 条只读不回",
                          self.online_limit, len(overflow), extra={"session": st.label})
         self._schedule_flush(st)
         return True
 
-    def _append(self, sid: str, msg: dict) -> list[dict]:
+    async def _append(self, sid: str, msg: dict) -> list[dict]:
         """进窗口并按上限裁掉最旧的几条，返回被裁掉的消息（已置已读）。"""
         buf = self._debounce.setdefault(sid, [])
         buf.append(msg)
@@ -248,7 +253,8 @@ class InboundOrchestrator:
             return []
         dropped = buf[:overflow]
         del buf[:overflow]
-        self.storage.mark_backlog_read([m["msg_id"] for m in dropped if m.get("msg_id")])
+        await asyncio.to_thread(
+            self.storage.mark_backlog_read, [m["msg_id"] for m in dropped if m.get("msg_id")])
         return dropped
 
     def _schedule_flush(self, st: SessionState) -> None:
@@ -293,10 +299,18 @@ class InboundOrchestrator:
     # ---------- 面板 ----------
 
     def panel_rows(self) -> list[dict]:
-        """各会话作息快照（面板展示用），在线的排前面。"""
+        """各会话作息快照（面板展示用），在线的排前面。
+
+        面板现在从线程池调用（`/api/shell` 不阻塞事件循环），而 `state_of` 会在
+        事件循环里往 `_states` 插新会话；直接遍历原字典会撞上
+        `RuntimeError: dictionary changed size during iteration`。先持锁取一份
+        (sid, state) 快照，后面的字段读取都只碰快照里的对象。
+        """
         now = time.monotonic()
+        with self._lock:
+            states = list(self._states.items())
         rows = []
-        for sid, st in self._states.items():
+        for sid, st in states:
             next_event, remaining = st.countdown(now)
             rows.append({
                 "sid": sid,

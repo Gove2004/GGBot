@@ -15,6 +15,8 @@ import json
 import logging
 import re
 import time
+from collections import OrderedDict
+from datetime import datetime
 from pathlib import Path
 
 import aiohttp
@@ -150,7 +152,7 @@ class QQBot(botpy.Client):
         self.storage = storage
         self.temp_dir: Path = config.temp_dir
         self.vision = VisionClient(config)
-        self._seen: set[str] = set()
+        self._seen: OrderedDict[str, None] = OrderedDict()
         self._max_seen = 5000
 
     # ---------- 事件 ----------
@@ -238,14 +240,16 @@ class QQBot(botpy.Client):
             logger.debug("重复/空消息忽略 id=%s", msg_id)
             return
         in_memory = msg_id in self._seen
-        first = not in_memory and not self._in_db(msg_id)
+        if in_memory:
+            self._seen.move_to_end(msg_id)  # 最近重推的留在队尾，淘汰时先丢真正旧的
+        first = not in_memory and not await asyncio.to_thread(self._in_db, msg_id)
         if first:
-            self._seen.add(msg_id)
-            if len(self._seen) > self._max_seen:
-                self._seen = set(list(self._seen)[-self._max_seen // 2 :])
+            self._seen[msg_id] = None
+            while len(self._seen) > self._max_seen:
+                self._seen.popitem(last=False)
             logger.info("收到 [%s] @=%d: %s", self._who(message), 1 if is_at else 0,
                         clip(self._message_text(message), 80), extra={"session": sid})
-        elif is_at and self._upgrade_at(message):
+        elif is_at and await asyncio.to_thread(self._upgrade_at, message):
             logger.debug("@ 事件晚到，补 @ 标记 id=%s", msg_id)
         else:
             logger.debug("重复/空消息忽略 id=%s%s", msg_id,
@@ -303,6 +307,18 @@ class QQBot(botpy.Client):
         is_at = bool(is_at or self._mentioned_self(message))
         if passive_ok is None:
             passive_ok = is_at
+        stamp = getattr(message, "timestamp", None)
+        try:
+            # 平台可能给 unix 秒，也可能给 ISO8601（带时区）；两种都落成本地时间
+            if isinstance(stamp, (int, float)) or str(stamp or "").strip().isdigit():
+                ts = datetime.fromtimestamp(float(stamp)).strftime("%Y-%m-%d %H:%M:%S")
+            else:
+                dt = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+                if dt.tzinfo is not None:
+                    dt = dt.astimezone()
+                ts = dt.strftime("%Y-%m-%d %H:%M:%S")
+        except (TypeError, ValueError, OSError, OverflowError):
+            ts = time.strftime("%Y-%m-%d %H:%M:%S")
         return {
             "msg_id": message.id,
             "msg_seq": getattr(message, "msg_seq", None),
@@ -317,6 +333,8 @@ class QQBot(botpy.Client):
             "is_at": is_at,
             "passive_ok": bool(passive_ok),
             "timestamp": message.timestamp,
+            # 锚点选择要看这条是不是还在被动回复窗口里；实时消息的到达时间就是事件时间
+            "ts": ts,
         }
 
     # ---------- 辅助 ----------
@@ -403,16 +421,34 @@ class QQBot(botpy.Client):
         return own in ids
 
     def _learn_bot_openid(self, message) -> None:
-        """从第一条 GROUP_AT_MESSAGE_CREATE 事件学习本机器人 openid（mentions[0]=自己），
-        写入 config.json，作为全量消息@识别的兜底。"""
+        """从 GROUP_AT_MESSAGE_CREATE 学习本机器人 openid，写入 config.json。
+
+        只认「正文 <@id> 与 mentions 同时出现、且只有一个」的那个 id：@ 了多个人的消息里
+        候选不止一个，认不准就不学——把别人当成自己，之后真正的 @ 反而永远认不出来。
+        学到后立刻用 `_mentioned_self` 回验，验不过就撤销，别把错 id 落进配置。
+        """
         if (self.cfg.qq or {}).get("bot_openid"):
             return
         try:
-            mid = str(getattr((getattr(message, "mentions", None) or [None])[0], "id", "") or "").strip()
-            if not mid or not mid.lower().startswith("robot"):
+            mention_ids = {
+                str(getattr(m, "id", "") or "").strip().lower()
+                for m in (getattr(message, "mentions", None) or [])
+                if str(getattr(m, "id", "") or "").strip()
+            }
+            content_ids = {m.lower() for m in AT_RE.findall(message.content or "")}
+            both = mention_ids & content_ids
+            if len(both) != 1:
+                if len(both) > 1:
+                    logger.debug("本条 @ 了多个对象，无法确定哪一个是本机器人，跳过学习")
                 return
+            mid = next(iter(both))
             self.cfg.set_by_path("bot_openid", mid)
             self.cfg.save()
+            if not self._mentioned_self(message):
+                logger.warning("学习到的 bot_openid 未通过回验，已撤销: %s", oid8(mid))
+                self.cfg.set_by_path("bot_openid", "")
+                self.cfg.save()
+                return
             logger.info("已学习本机器人 openid=%s（写入 config bot_openid）", oid8(mid))
         except Exception as e:  # noqa: BLE001
             logger.warning("学习 bot_openid 失败: %s", e)

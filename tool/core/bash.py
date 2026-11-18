@@ -19,6 +19,7 @@ import os
 import shutil
 import signal
 import subprocess
+from pathlib import Path
 
 from ..base import Tool
 from ggbot.core.auth import LEVEL_MAX
@@ -35,6 +36,36 @@ DEFAULT_CONFIG = {
 }
 
 MIN_SECRET_LEN = 6  # 太短的值（空串、占位符）替换掉只会把正常输出打得面目全非
+
+
+def _find_bash() -> tuple[str | None, str | None]:
+    """返回（可用的 bash 路径, 找不到时的原因）。
+
+    Windows 的 `shutil.which("bash")` 会先撞上 `C:\\Windows\\system32\\bash.exe`——那是 WSL，
+    命令交给 Linux 发行版执行，传入的 Windows cwd 与编码语义都对不上。这里只认
+    Git for Windows 自带的 bash；找不到就直说，别让 WSL 的报错冒充命令结果。
+    """
+    if os.name == "posix":
+        exe = shutil.which("bash")
+        return (exe, None) if exe else (None, "这台机器上找不到 bash")
+    found = shutil.which("bash")
+    if found and "system32" not in found.lower():
+        return found, None
+    candidates: list[Path] = []
+    git = shutil.which("git")
+    if git:
+        root = Path(git).resolve().parent.parent
+        candidates += [root / "bin" / "bash.exe", root / "usr" / "bin" / "bash.exe"]
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+        if base:
+            candidates.append(Path(base) / "Git" / "bin" / "bash.exe")
+    for c in candidates:
+        if c.is_file():
+            return str(c), None
+    if found:
+        return None, ("PATH 里的 bash 是 WSL（system32\\bash.exe），路径与编码语义跟 Windows 不通；"
+                      "请安装 Git for Windows，或把它的 bin 目录放进 PATH")
+    return None, "这台机器上找不到 Git Bash（Windows 需要 Git for Windows）"
 
 
 def _cap(text: str, n: int) -> str:
@@ -137,9 +168,9 @@ class Bash(Tool):
         command = str(args.get("command") or "").strip()
         if not command:
             return {"ok": False, "error": "command 不能为空"}
-        exe = shutil.which("bash")
+        exe, why = _find_bash()
         if not exe:
-            return {"ok": False, "error": "这台机器上找不到 bash（Windows 需要装 Git Bash 并放进 PATH）"}
+            return {"ok": False, "error": why}
         cfg = self.config
         timeout = max(1.0, float(cfg.get("timeout_sec", 60) or 60))
         cwd = str(cfg.get("work_dir") or "").strip() or str(BASE_DIR)

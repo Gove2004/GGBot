@@ -16,6 +16,7 @@ import base64
 import json
 import logging
 import os
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -96,6 +97,9 @@ class EmojiStore:
         self._files: tuple[float, list[str], int] = (0.0, [], 0)  # (扫的时刻, 相对路径, 目录修改时刻)
         self._dirty: set[str] = set()
         self._index_version = 4  # 读到旧格式时记下它，让写入动作顺手升级回来
+        # 素材写入、补索引、记使用都可能在 to_thread 里同时落盘；三份 JSON 的
+        # 临时文件原来是固定名，两路 flush 撞上就会互相覆盖。用一把可重入锁串起来。
+        self._io_lock = threading.RLock()
 
     # ---------- 目录与配置 ----------
 
@@ -368,26 +372,35 @@ class EmojiStore:
 
     def flush(self) -> None:
         """只重写变过的那几份；写完把缓存时间戳推到新值，免得自己再解析一遍十几 MB。"""
-        if "index" in self._dirty:
-            items = [{"file": r, **self.index()[r]} for r in sorted(self.index())]
-            self._write_json(self.index_path, {"version": 4, "items": items}, "_index")
-            self._index_version = 4
-        if "vectors" in self._dirty:
-            vecs = self.vectors()
-            payload = {"vectors": {rel: {"desc": desc, "vec": _encode_vec(v)}
-                                   for rel, (desc, v) in sorted(vecs.items())}}
-            self._write_json(self.vectors_path, payload, "_vectors")
-        if "usage" in self._dirty:
-            payload = {"usage": {rel: dict(v) for rel, v in sorted(self.usage().items())}}
-            self._write_json(self.usage_path, payload, "_usage")
-        self._dirty.clear()
+        with self._io_lock:
+            if "index" in self._dirty:
+                items = [{"file": r, **self.index()[r]} for r in sorted(self.index())]
+                self._write_json(self.index_path, {"version": 4, "items": items}, "_index")
+                self._index_version = 4
+            if "vectors" in self._dirty:
+                vecs = self.vectors()
+                payload = {"vectors": {rel: {"desc": desc, "vec": _encode_vec(v)}
+                                       for rel, (desc, v) in sorted(vecs.items())}}
+                self._write_json(self.vectors_path, payload, "_vectors")
+            if "usage" in self._dirty:
+                payload = {"usage": {rel: dict(v) for rel, v in sorted(self.usage().items())}}
+                self._write_json(self.usage_path, payload, "_usage")
+            self._dirty.clear()
 
     def _write_json(self, path: Path, payload: dict, cache: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-                       encoding="utf-8")
-        tmp.replace(path)
-        hit = getattr(self, cache)
-        if hit is not None:
-            setattr(self, cache, (self._stamp(path), hit[1]))
+        with self._io_lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # 临时文件名必须唯一：固定 `.tmp` 在两路并发写时会被后一路截断，replace 出一个半份 JSON
+            tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                               encoding="utf-8")
+                os.replace(tmp, path)
+            finally:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            hit = getattr(self, cache)
+            if hit is not None:
+                setattr(self, cache, (self._stamp(path), hit[1]))

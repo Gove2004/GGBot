@@ -85,7 +85,7 @@
     }
   },
   "permissions": {
-    "default_level": 2,
+    "default_level": 1,
     "owners": []
   },
   "storage": {

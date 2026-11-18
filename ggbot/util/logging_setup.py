@@ -116,29 +116,58 @@ def _line_level(line: str) -> int:
     return LEVEL_ORDER.get(parts[1].strip().upper(), 0) if len(parts) > 1 else 0
 
 
-def tail_log(log_file: Path, lines: int | None = 200, level: str = "INFO") -> list[str]:
+TAIL_WINDOW_BYTES = 256 * 1024       # 面板每秒都在读：先读最近 256KB，不够再往前扩
+TAIL_MAX_WINDOW_BYTES = 2 * 1024 * 1024  # 带筛选的查询最多回溯 2MB，别把 5MB 日志整份读进来
+
+
+def tail_log(log_file: Path, lines: int | None = 200, level: str = "INFO",
+             window_bytes: int | None = None) -> list[str]:
     """日志文件里达到等级门槛（该级**及以上**）的最后 N 行；`lines=None` 表示不截断。
 
     顺序是先按等级筛、后截断：反过来会在 DEBUG 噪声里只剩最近几行符合的，
     窗口外的日志无论怎么筛都搜不到。没有等级列的行（traceback 续行）跟着上一条的等级，
     不然选了 WARNING 就只剩报错第一行、堆栈正文全没了。
+
+    从文件尾部按字节窗口读，不再整份加载：日志轮转封顶 5MB，每读一次都解析全文的话，
+    面板每秒刷新一次就等于每秒扫一遍 5MB。
     """
     if not log_file.exists():
         return []
     try:
-        with open(log_file, encoding="utf-8", errors="replace") as f:
-            raw_lines = [ln.rstrip("\n") for ln in f]
+        size = log_file.stat().st_size
     except OSError:
         return []
+    # 不截断 = 调用方还要自己筛（会话/关键词），直接给足最大回溯窗口
+    window = window_bytes or (TAIL_MAX_WINDOW_BYTES if lines is None else TAIL_WINDOW_BYTES)
     threshold = LEVEL_ORDER.get((level or "").upper(), 10)
-    if threshold <= 10:
-        kept = raw_lines
-    else:
-        kept = []
-        last = 0
-        for ln in raw_lines:
-            lv = _line_level(ln) or last
-            last = lv
-            if lv >= threshold:
-                kept.append(ln)
-    return kept[-lines:] if lines else kept
+    while True:
+        start = max(0, size - window)
+        try:
+            with open(log_file, "rb") as f:
+                f.seek(start)
+                data = f.read()
+        except OSError:
+            return []
+        text = data.decode("utf-8", "replace")
+        # 只按 \n 切：splitlines() 还会把 \x85、\u2028 这些正文里的字符当换行，日志行会被腰斩
+        raw_lines = text.split("\n")
+        if raw_lines and raw_lines[-1] == "":
+            raw_lines.pop()
+        # 二进制读不会替我们吃掉 CRLF 的 \r，补一次，和文本模式读到的行保持一致
+        raw_lines = [ln[:-1] if ln.endswith("\r") else ln for ln in raw_lines]
+        if start > 0 and raw_lines:
+            raw_lines = raw_lines[1:]  # 起点落在行中间：第一行是半截，丢掉
+        if threshold <= 10:
+            kept = raw_lines
+        else:
+            kept = []
+            last = 0
+            for ln in raw_lines:
+                lv = _line_level(ln) or last
+                last = lv
+                if lv >= threshold:
+                    kept.append(ln)
+        if (lines is None or len(kept) >= lines or start == 0
+                or window >= TAIL_MAX_WINDOW_BYTES):
+            return kept[-lines:] if lines else kept
+        window = min(TAIL_MAX_WINDOW_BYTES, window * 2)

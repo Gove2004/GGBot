@@ -80,22 +80,31 @@ class AnchorLedger:
         优先本轮批次里最新一条可回的消息，批次里没有就回看库里窗口内最近一条——普通群消息
         也带 msg_id，官方文档写明可以被动回复（被平台拒的是它的 event_id，所以那条路径不传）。
         只读，不占用序号。
+
+        批次里的消息也要过窗口：上下线切换时最早那批可能是几分钟前攒下的，拿它当锚点
+        发出去只会撞平台拒绝；没有 ts 的是本回合刚收到的实时消息，按现在算。
         """
         window, cap = PASSIVE_WINDOWS.get(scene, PASSIVE_WINDOWS["group"])
+        since = _ts(-window)
         anchor = next((m for m in reversed(msgs or [])
-                       if m.get("passive_ok") and m.get("msg_id")), None)
+                       if m.get("passive_ok") and m.get("msg_id")
+                       and (not m.get("ts") or str(m["ts"]) >= since)), None)
         if anchor is None:
-            anchor = self.storage.latest_replyable_message(sid, _ts(-window))
+            anchor = self.storage.latest_replyable_message(sid, since)
         if not anchor or not anchor.get("msg_id"):
             return None, 1
         seq = self._next_seq(sid, str(anchor["msg_id"]), window)
         # 一条消息在窗口里最多回 cap 次（群 5 / 私聊 4），回满了就换主动，别再碰平台
-        return (None, 1) if seq > cap else (anchor, seq)
+        if seq < 1 or seq > cap:
+            return None, 1
+        return anchor, seq
 
     def _next_seq(self, sid: str, msg_id: str, window: int) -> int:
         row = self.storage.get_reply_anchor(sid, msg_id)
-        if not row or (row.get("expires_at") or "") < _ts(0):
-            return 1  # 没见过这条锚点，或它上一轮记的窗口已经过了：序号从头排
+        if not row:
+            return 1  # 没见过这条锚点：序号从头排
+        if (row.get("expires_at") or "") < _ts(0):
+            return 0  # 上一轮记的窗口已经过了：0 = 这个锚点作废，别再拿同一条 msg_id 重排 seq 1
         return int(row.get("next_seq") or 1)
 
     def commit(self, sid: str, ctx: dict) -> None:

@@ -14,6 +14,7 @@ reply_state → outbox.commit_turn 落锚点序号与频控计数。
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from tool import agent_loop
@@ -75,7 +76,7 @@ class TurnDecider:
         """
         label = session_label(sid)
         rid = int(task.get("id") or 0)
-        actor = self.perms.resolve(task.get("owner"), task.get("owner_name"))
+        actor = await asyncio.to_thread(self.perms.resolve, task.get("owner"), task.get("owner_name"))
         if actor["level"] <= 0:
             logger.warning("任务 #%d 跑不了：创建者权限为禁止", rid, extra={"session": label})
             return "denied"
@@ -89,7 +90,7 @@ class TurnDecider:
             logger.warning("任务 #%d 执行失败: %s", rid, e, extra={"session": label})
             return "error"
         if ctx.get("sent_any"):
-            self.outbox.commit_turn(sid, ctx)
+            await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
             return "sent"
         if ctx.get("tool_error"):
             logger.warning("任务 #%d 工具执行失败: %s", rid, ctx["tool_error"],
@@ -132,11 +133,11 @@ class TurnDecider:
             await self._agent_loop(sid, msgs, ctx)
         except Exception as e:  # noqa: BLE001
             logger.warning("回复生成失败 n=%d: %s", len(msgs), e, extra={"session": label})
-            self.storage.finish_backlog(ids, REPLY_FAILED)
+            await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
             return False
         if ctx.get("sent_any"):
-            self.storage.finish_backlog(ids, REPLY_ANSWERED)
-            self.outbox.commit_turn(sid, ctx)
+            await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_ANSWERED)
+            await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
             return True
         if ctx.get("tool_error"):
             if ctx.get("passive"):
@@ -145,9 +146,9 @@ class TurnDecider:
             else:
                 logger.warning("主动回复失败 n=%d（群主需开启「机器人主动在群聊内发言」）: %s",
                                len(msgs), ctx["tool_error"], extra={"session": label})
-            self.storage.finish_backlog(ids, REPLY_FAILED)
+            await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
             return False
-        self.storage.finish_backlog(ids, REPLY_SKIPPED)
+        await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_SKIPPED)
         return False
 
     async def _agent_loop(self, sid: str, msgs: list[dict], ctx: dict,
@@ -155,11 +156,13 @@ class TurnDecider:
         """组装上下文并交给 agent 循环：模型写正文、调工具，实际发送由运行时完成。"""
         if task is not None:
             # 任务到点没有触发者，权限主体是当初排下它的人（run_task 已先校验过等级）
-            actor = self.perms.resolve(task.get("owner"), task.get("owner_name"))
+            actor = await asyncio.to_thread(
+                self.perms.resolve, task.get("owner"), task.get("owner_name"))
         else:
             # 权限主体 = 本轮触发者（批次最后一条），由服务端解析，不接受模型参数
             ctx_msg = msgs[-1] if msgs else {}
-            actor = self.perms.resolve(ctx_msg.get("sender"), ctx_msg.get("sender_name"))
+            actor = await asyncio.to_thread(
+                self.perms.resolve, ctx_msg.get("sender"), ctx_msg.get("sender_name"))
         ctx["actor"] = actor
         if actor["level"] <= 0:
             return ""

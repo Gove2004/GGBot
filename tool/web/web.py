@@ -13,17 +13,25 @@ fetch 支持 urls 批量并发。元宝每条结果自带正文级摘录与发�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import html as html_lib
+import http.client
 import ipaddress
 import json
 import re
 import socket
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
+
+try:  # 可选依赖（httpx 会带）：Windows 上 OpenSSL 默认找不到系统根证书，用它兜底
+    import certifi
+except ImportError:  # pragma: no cover
+    certifi = None
 
 from ..base import Tool
 
@@ -63,8 +71,12 @@ class _Blocked(RuntimeError):
 # ---------- 抓取 ----------
 
 
-def _assert_public_url(url: str) -> str:
-    """只允许公网 http/https；解析域名并拒绝回环/内网/链路本地/保留地址。"""
+def _resolve_public(url: str) -> tuple[str, str, int]:
+    """校验 url 并返回（url, 选定的公网 IP, 端口）。
+
+    返回 IP 是为了让调用方直连这个地址：只校验再交给 urllib，连接时还会自己解析一次，
+    DNS 在这两步之间改答案就能把请求送到内网（DNS rebinding）。
+    """
     try:
         p = urllib.parse.urlparse(url)
     except ValueError as e:
@@ -76,6 +88,8 @@ def _assert_public_url(url: str) -> str:
         raise ValueError("链接缺少主机名")
     if p.username or p.password:
         raise ValueError("链接不允许包含用户名或密码")
+    if any(ch in url for ch in ("\r", "\n", "\x00")):
+        raise ValueError("链接含控制字符")
     low = host.lower().rstrip(".")
     if low == "localhost" or low.endswith((".local", ".internal", ".localhost")):
         raise ValueError("不允许访问本机或内网地址")
@@ -84,34 +98,92 @@ def _assert_public_url(url: str) -> str:
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror as e:
         raise ValueError(f"域名解析失败: {host}") from e
+    chosen = None
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
+        # 任何一个答案落在内网就整条拒绝：一个域名同时给出公网与内网地址时，
+        # 只挑公网那个连，等于把请求策略留给 DNS 的排序
         if not ip.is_global or ip.is_multicast:
             raise ValueError(f"不允许访问内网/保留地址: {ip}")
-    return url
+        if chosen is None:
+            chosen = str(ip)
+    if chosen is None:
+        raise ValueError(f"域名解析不到可用地址: {host}")
+    return url, chosen, port
 
 
-class _SafeRedirect(urllib.request.HTTPRedirectHandler):
-    """每一跳都重新做公网校验，最多 3 次。"""
-
-    max_redirections = 3
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _assert_public_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+def _assert_public_url(url: str) -> str:
+    """只做公网校验、不负责连接（浏览器兜底那条道用它逐请求复核）。"""
+    return _resolve_public(url)[0]
 
 
-def _open(url: str, timeout: float):
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,"
-            "text/plain;q=0.8,application/json;q=0.8,*/*;q=0.5",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-        },
-    )
-    return urllib.request.build_opener(_SafeRedirect()).open(req, timeout=timeout)
+_TLS_CONTEXT = None
+_TLS_LOCK = threading.Lock()
+
+
+def _tls_context():
+    global _TLS_CONTEXT
+    if _TLS_CONTEXT is None:
+        with _TLS_LOCK:
+            if _TLS_CONTEXT is None:
+                cafile = certifi.where() if certifi is not None else None
+                _TLS_CONTEXT = ssl.create_default_context(cafile=cafile)
+    return _TLS_CONTEXT
+
+
+def _http_get(url: str, timeout: float, max_bytes: int) -> tuple[int, str, bytes, str]:
+    """直连已校验 IP 的 HTTP(S) GET，手动跟最多 3 次跳转，返回（状态码, Content-Type, body, 最终 URL）。
+
+    没用 urllib：它拿到的是 URL，连接时再解析一次 DNS，校验与连接之间可以被 rebinding 钻空子。
+    这里先把 IP 定下来，再用 http.client 连 IP；Host 头与 TLS SNI 仍用域名，证书也按域名校验。
+    """
+    deadline = time.monotonic() + timeout
+    for hop in range(4):
+        target, ip, port = _resolve_public(url)
+        p = urllib.parse.urlparse(target)
+        host = p.hostname or ""
+        path = p.path or "/"
+        if p.query:
+            path += "?" + p.query
+        # 路径里的中文、空格等先转成 %XX；Host 头要带端口（非默认端口时），IPv6 字面量要带方括号
+        path = urllib.parse.quote(path, safe="/%:@!$&'()*+,;=-._~?")
+        host_disp = f"[{host}]" if ":" in host else host
+        host_header = host_disp if port == (443 if p.scheme == "https" else 80) else f"{host_disp}:{port}"
+        request = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host_header}\r\n"
+            f"User-Agent: {USER_AGENT}\r\n"
+            "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,"
+            "text/plain;q=0.8,application/json;q=0.8,*/*;q=0.5\r\n"
+            "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8\r\n"
+            "Connection: close\r\n\r\n"
+        ).encode("ascii", "strict")
+        remaining = max(1.0, deadline - time.monotonic())
+        sock = socket.create_connection((ip, port), timeout=remaining)
+        resp = None
+        try:
+            if p.scheme == "https":
+                sock = _tls_context().wrap_socket(sock, server_hostname=host)
+            sock.sendall(request)
+            resp = http.client.HTTPResponse(sock, method="GET")
+            resp.begin()
+            status = resp.status
+            location = resp.getheader("Location")
+            if status in (301, 302, 303, 307, 308) and location:
+                if hop >= 3:
+                    raise RuntimeError("重定向次数过多")
+                url = urllib.parse.urljoin(target, location)
+                continue
+            content_type = (resp.getheader("Content-Type") or "").lower()
+            body = resp.read(max_bytes + 1)
+            return status, content_type, body, target
+        finally:
+            if resp is not None:
+                with contextlib.suppress(Exception):
+                    resp.close()
+            with contextlib.suppress(Exception):
+                sock.close()
+    raise RuntimeError("重定向次数过多")
 
 
 def _decode(raw: bytes, content_type: str) -> str:
@@ -184,30 +256,26 @@ def _extract_html(raw_html: str) -> tuple[str, str]:
 
 
 def _fetch(url: str, cfg: dict, max_chars: int | None = None) -> dict:
-    _assert_public_url(url)
     timeout = min(30.0, max(3.0, float(cfg.get("timeout_sec", 15) or 15)))
     max_bytes = min(5_000_000, max(50_000, int(cfg.get("fetch_max_bytes", 2_000_000) or 2_000_000)))
     limit_chars = max_chars or int(cfg.get("fetch_max_chars", 6000) or 6000)
     limit_chars = min(20_000, max(500, int(limit_chars)))
     try:
-        with _open(url, timeout) as resp:
-            content_type = (resp.headers.get("Content-Type") or "").lower()
-            if content_type and not (
-                content_type.startswith("text/")
-                or "json" in content_type
-                or "xml" in content_type
-            ):
-                raise RuntimeError(f"不支持的文件类型: {content_type.split(';')[0]}")
-            raw = resp.read(max_bytes + 1)
-            final_url = resp.geturl()
-    except urllib.error.HTTPError as e:
-        if e.code in BLOCK_STATUSES:
-            raise _Blocked(e.code) from e
-        raise RuntimeError(f"网页返回 HTTP {e.code}") from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"抓取失败: {e.reason}") from e
+        status, content_type, raw, final_url = _http_get(url, timeout, max_bytes)
     except (TimeoutError, socket.timeout) as e:
         raise RuntimeError("抓取超时") from e
+    except (OSError, http.client.HTTPException, ssl.SSLError) as e:
+        raise RuntimeError(f"抓取失败: {e}") from e
+    if status in BLOCK_STATUSES:
+        raise _Blocked(status)
+    if status >= 400:
+        raise RuntimeError(f"网页返回 HTTP {status}")
+    if content_type and not (
+        content_type.startswith("text/")
+        or "json" in content_type
+        or "xml" in content_type
+    ):
+        raise RuntimeError(f"不支持的文件类型: {content_type.split(';')[0]}")
 
     truncated = len(raw) > max_bytes
     if truncated:
@@ -327,7 +395,7 @@ async def _fetch_pages(urls: list[str], cfg: dict, chars: int | None) -> list[di
     need = [i for i, p in enumerate(pages) if _needs_render(p)]
     for p in pages:
         p.pop("html", None)      # 内部判断用的字段，不交给模型
-    if not need or not _as_bool(cfg.get("browser_render", True)):
+    if not need or not _as_bool(cfg.get("browser_render", False)):
         return pages
     if chars is None:   # 浏览器那条道用同一个字数口径，别渲染出比 HTTP 更长的一页
         chars = min(20_000, max(500, int(cfg.get("fetch_max_chars", 6000) or 6000)))
@@ -620,7 +688,7 @@ class WebSearch(Tool):
         "fetch_max_chars": 6000,
         "fetch_max_bytes": 2000000,
         "read_max_chars": 1200,
-        "browser_render": True,          # 纯 HTTP 被 WAF 拦住时，改用 headless Chromium 再试一次
+        "browser_render": False,         # 默认关：Chromium 自己解析域名，DNS TOCTOU 防不住；确有 JS 站点需求再按部署显式打开
         "browser_timeout_sec": 25,       # 浏览器那一趟的单页上限（额外只给 8s 等 SPA 静下来）
     }
 

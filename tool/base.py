@@ -18,6 +18,7 @@ tool/ 位于项目根目录且**自包含**：每个 toolset 目录同时存放�
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 import logging
@@ -126,20 +127,22 @@ class ToolRuntime:
     # ---------- 发送 ----------
 
     async def send_media(self, ctx: dict, file_type: int, source: str, label: str) -> dict:
-        seq = ctx.get("msg_seq", 1)
+        seq = ctx.get("msg_seq") or 1
         ok, detail = await self.bot.upload_and_send_media(
             ctx["target"], ctx["scene"], file_type, source, ctx.get("msg_id"), seq
         )
         sid = ctx.get("session_id")
         extra = {"session": session_label(sid)}
-        self.outbox.record(ctx, kind=label, ok=ok, detail="" if ok else detail)
+        await asyncio.to_thread(self.outbox.record, ctx, kind=label, ok=ok,
+                                detail="" if ok else detail)
         if not ok:
             logger.warning("发送%s失败: %s", label, detail, extra=extra)
             return {"ok": False, "error": detail}
         ctx["msg_seq"] = seq + 1
         note_sent(ctx)
         if sid:
-            self.storage.add_message(sid, "assistant", "bot", f"[{label}]")
+            # 发送在事件循环里，入库走线程：SQLite 写不能卡住收发
+            await asyncio.to_thread(self.storage.add_message, sid, "assistant", "bot", f"[{label}]")
         logger.info("发送%s: %s", label, detail, extra=extra)
         return {"ok": True, "sent": f"{label}已发送: {detail}"}
 

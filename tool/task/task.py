@@ -41,6 +41,8 @@ DEFAULT_CONFIG = {
     "max_instruction_chars": 500,
     "min_interval_sec": 300,      # every: 规则的下限——每场都要跑一次模型，太密就是烧钱
     "max_failures": 5,            # 连着失败这么多次就置 failed 退场
+    "max_concurrent": 2,           # 同时跑几场：每场都要跑一次完整模型回合，串行会互相拖
+    "max_runtime_sec": 900,        # 单场硬上限：到点还没跑完就中止并记一次失败
     "max_repeat_times": 100,      # 周期项最多排几场（times=0 表示不限，靠取消退场）
     "keep_history_days": 30,      # 终态行留多少天，过了就删
     "max_rows": 1000,             # 表里总行数上限，超了从最旧的历史行删起（不动 pending）
@@ -218,49 +220,77 @@ class Tasks:
     # ---------- 触发（巡检循环） ----------
 
     @staticmethod
-    def _catch_up(due_ts: int, rule: str, now: int) -> tuple[int, int]:
-        """错过的周期项：从原本那一格往后推到第一场还没到的那一格，返回（下一场, 跳过了几场）。"""
+    def _catch_up(due_ts: int, rule: str, now: int) -> tuple[int, int, bool]:
+        """错过的周期项：从原本那一格往后推到第一场还没到的那一格。
+
+        返回（下一场, 跳过了几场, 是否算得出）。规则算不出下一场、或补算到上限还停在过去，
+        都算「算不出」——调用方要把这条任务停掉，不能再写回一个过去的 due_ts 让巡检空转。
+        """
         nxt = int(due_ts)
         skipped = 0
         while nxt <= now and skipped < _REPEAT_MAX_SCAN:
             pushed = advance(nxt, rule)
-            if not pushed:  # 规则算不出下一场（不该发生），按跑完处理
-                break
+            if not pushed:
+                return nxt, skipped, False
             nxt, skipped = pushed, skipped + 1
-        return nxt, skipped
+        return nxt, skipped, nxt > now
 
     async def tick(self) -> int:
-        """扫一遍到期的任务，返回这一轮真正跑完的场数（汇报了或选择沉默都算）。"""
+        """扫一遍到期的任务，返回这一轮真正跑完的场数（汇报了或选择沉默都算）。
+
+        最多 max_concurrent 场同时跑：串行时前面几场一慢，后面几场就被拖过宽限直接作废。
+        等信号量的时间也要算进宽限：late 在拿到槽位之后重算，不能用扫描开始那一刻的旧数。
+        """
         if self.run_task is None:
             return 0  # 工具侧的实例不触发，交给巡检循环
         cfg = self.config
         grace = max(0, int(cfg.get("miss_grace_sec", 300) or 0))
-        now = int(time.time())
-        ran = 0
-        for row in await asyncio.to_thread(self.rt.storage.due_tasks, now):
-            extra = {"session": session_label(row["session_id"])}
+        timeout = max(30, int(cfg.get("max_runtime_sec", 900) or 900))
+        slots = asyncio.Semaphore(max(1, int(cfg.get("max_concurrent", 2) or 2)))
+        rows = await asyncio.to_thread(self.rt.storage.due_tasks, int(time.time()))
+        results = await asyncio.gather(*(self._process(row, slots, grace, timeout) for row in rows))
+        return sum(1 for r in results if r)
+
+    async def _process(self, row: dict, slots: asyncio.Semaphore, grace: int,
+                       timeout: int) -> bool:
+        """跑一场：拿槽位 → 按此刻重算迟到 → 执行（有硬上限）→ 按结果落账。返回是否跑完。"""
+        async with slots:
+            now = int(time.time())
             late = now - int(row["due_ts"])
+            extra = {"session": session_label(row["session_id"])}
             rule = row.get("rule") or ""
             if late > grace:
                 if rule:
-                    nxt, skipped = self._catch_up(int(row["due_ts"]), rule, now)
+                    nxt, skipped, ok = self._catch_up(int(row["due_ts"]), rule, now)
+                    if not ok:
+                        await asyncio.to_thread(
+                            self.rt.storage.fail_task, row["id"], "重复规则算不出下一场", 1)
+                        logger.warning("任务 #%d 的重复规则算不出下一场，已停: %s",
+                                       row["id"], clip(row["instruction"], 40), extra=extra)
+                        return False
                     await asyncio.to_thread(self.rt.storage.skip_task, row["id"], nxt)
                     logger.warning("任务跳过 %d 场未跑（错过 %ds，宽限 %ds）#%d: %s",
                                    skipped, late, grace, row["id"],
                                    clip(row["instruction"], 40), extra=extra)
-                    continue
+                    return False
                 await asyncio.to_thread(self.rt.storage.finish_task, row["id"], "expired")
                 logger.warning("任务过期未跑（错过 %ds，宽限 %ds）#%d: %s",
                                late, grace, row["id"], clip(row["instruction"], 40), extra=extra)
-                continue
-            state = await self.run_task(row["session_id"], row)
+                return False
+            try:
+                state = await asyncio.wait_for(
+                    self.run_task(row["session_id"], row), timeout=timeout)
+            except asyncio.TimeoutError:
+                logger.warning("任务 #%d 超过 %ds 未跑完，中止: %s",
+                               row["id"], timeout, clip(row["instruction"], 40), extra=extra)
+                await self._fail(row, f"单场超过 {timeout}s 未完成，已中止", extra)
+                return False
             if state == "blocked":
-                continue  # 频控拦住：下一轮再试，超宽限自然转 expired
+                return False  # 频控拦住：下一轮再试，超宽限自然转 expired
             if state in _FAIL_REASONS:
                 await self._fail(row, _FAIL_REASONS[state], extra)
-                continue
+                return False
             nxt, done_times = await self._settle(row)
-            ran += 1
             said = "已汇报" if state == "sent" else "没什么可说"
             if nxt:
                 logger.info("任务到期跑完 #%d 第 %d 场（%s，下一场 %s，%s）",
@@ -269,7 +299,7 @@ class Tasks:
             else:
                 tail = "，已排满" if done_times else ""
                 logger.info("任务到期跑完 #%d（%s%s）", row["id"], said, tail, extra=extra)
-        return ran
+            return True
 
     async def _fail(self, row: dict, reason: str, extra: dict) -> None:
         """一场没跑成：记一笔失败，连着失败到上限就停掉这条任务。"""

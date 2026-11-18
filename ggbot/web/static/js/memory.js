@@ -66,21 +66,27 @@ function memCap() {
   const cap = Number(u.max_memories || 0);
   const topCount = Number(u.top_count || 0);
   const topCap = Number(u.max_per_subject || 0);
+  const overCap = Number(u.over_cap || 0);
   const rate = cap ? used / cap : 0;
   const subjOver = !!(u.top_subject && topCount > topCap);
-  const over = rate >= 1 || subjOver;
+  const full = rate >= 1 || subjOver;
+  const pending = overCap > 0;
+  const over = full || pending;
   if (!over && rate < 0.8) return hide();
   const parts = [`上限用量 <strong>${used} / ${cap}</strong>（${Math.round(rate * 100)}%）`];
   const resting = Number(u.expired || 0) + Number(u.faded || 0);
   if (resting) parts.push(`另有 ${resting} 条到期或淡出，扫描时先腾掉`);
+  // top_count 是 _to_delete 剔到 cap 之后的读数；超限条目已经被排除，不能只看它。
+  if (overCap) parts.push(`超限 ${overCap} 条待清理`);
   if (u.top_subject) {
     parts.push(subjOver
-      ? `关于「${esc(u.top_subject)}」的档案 <strong>${topCount} / ${topCap}</strong>，已超每人上限`
+      ? `关于「${esc(u.top_subject)}」的档案 <strong>${topCount} / ${topCap}</strong>，已超单份档案上限`
       : `最满的是「${esc(u.top_subject)}」${topCount} / ${topCap}`);
   }
   if (over) parts.push("再写就要按保留分腾最弱的那批");
-  el.className = "mem-cap " + (over ? "over" : "warn");
-  el.innerHTML = `<span>${(over ? "记忆已到上限 · " : "记忆接近上限 · ") + parts.join(" · ")}</span>
+  el.className = "mem-cap " + (full ? "over" : "warn");
+  const title = full ? "记忆已到上限 · " : pending ? "记忆有待清理 · " : "记忆接近上限 · ";
+  el.innerHTML = `<span>${title + parts.join(" · ")}</span>
     <button class="btn ghost small" data-action="memory-sweep">立即遗忘扫描</button>`;
 }
 
@@ -90,7 +96,7 @@ function memHead(total, isSearch) {
     ? `检索 “${esc(state.memoryQuery)}” · ${state.memItems.length} 条结果`
     : `长期记忆 · 共 ${total == null ? state.memItems.length : total} 条`;
   const limits = l.max_memories
-    ? ` · 整库上限 ${l.max_memories} · 每人档案 ${l.max_per_subject} · 事件 ${l.forget_after_days} 天不用就淡出`
+    ? ` · 整库上限 ${l.max_memories} · 每份档案 ${l.max_per_subject} · 事件 ${l.forget_after_days} 天不用就淡出`
     : "";
   qs("#mem-total").innerHTML = base + limits;
 }
@@ -117,14 +123,40 @@ function memRow(m) {
   </tr>`;
 }
 
+// 档案分组键必须是 (subject, session_id)：同名「小明」在两个群是两份档案，
+// 只按 subject 分组会把两群 4+4 条显示成一组 8 条，和「每份档案上限」对不上。
+function memScopes(items, main) {
+  const map = new Map();
+  for (const m of items || []) {
+    if ((m.kind || main) !== main) continue;
+    const subject = m.subject || "";
+    const session = m.session_id || "";
+    const key = JSON.stringify([subject, session]);
+    if (!map.has(key)) map.set(key, { subject, session, rows: [] });
+    map.get(key).rows.push(m);
+  }
+  return [...map.values()].sort((a, b) => {
+    if (a.subject !== b.subject) {
+      if (!a.subject) return 1;
+      if (!b.subject) return -1;
+      return a.subject.localeCompare(b.subject, "zh-CN");
+    }
+    return (a.session || "").localeCompare(b.session || "");
+  });
+}
+
+function memScopeLabel(subject, session, kind) {
+  const where = session ? ` · ${labelFromKey(session)}` : "（全局）";
+  return subject ? `关于 ${subject}${where}` : `未归属的${kindLabel(kind)}${where}`;
+}
+
 // 组尾一行：整组清理的入口，只在这一组里有条目时才出现
-function groupFoot(label, count, subject, kind) {
-  const scope = qs("#mem-session").value;
+function groupFoot(label, count, subject, kind, session) {
   return `<tr class="mem-group">
     <td colspan="6">
       <span class="muted small">${esc(label)} · ${count} 条</span>
       <button class="btn ghost small" data-action="memory-purge"
-        data-subject="${esc(subject || "")}" data-kind="${esc(kind)}" data-session="${esc(scope)}">清掉这一组</button>
+        data-subject="${esc(subject || "")}" data-kind="${esc(kind)}" data-session="${esc(session || "")}">清掉这一组</button>
     </td>
   </tr>`;
 }
@@ -146,25 +178,21 @@ function paintMemories(items, total, isSearch) {
     // 检索结果是按相关度排的，按人分组会把分数顺序打乱
     Object.keys(state.memKinds).forEach((k) => html.push(rowsOf(k).map(memRow).join("")));
   } else {
-    const bySubject = new Map();
-    for (const m of rowsOf(main)) {
-      const key = m.subject || "";
-      if (!bySubject.has(key)) bySubject.set(key, []);
-      bySubject.get(key).push(m);
+    const scopes = memScopes(state.memItems, main);
+    const named = scopes.filter((g) => g.subject);
+    for (const g of named) {
+      html.push(g.rows.map(memRow).join(""),
+                groupFoot(memScopeLabel(g.subject, g.session, main), g.rows.length,
+                          g.subject, main, g.session));
     }
-    const named = [...bySubject.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, "zh-CN"));
-    for (const subject of named) {
-      const rows = bySubject.get(subject);
-      html.push(rows.map(memRow).join(""), groupFoot(`关于 ${subject}`, rows.length, subject, main));
-    }
-    const loose = bySubject.get("") || [];
-    if (loose.length) {
-      html.push(loose.map(memRow).join(""),
-                groupFoot(`未归属的${kindLabel(main)}`, loose.length, "", main));
+    const loose = scopes.filter((g) => !g.subject);
+    for (const g of loose) {
+      html.push(g.rows.map(memRow).join(""),
+                groupFoot(memScopeLabel("", g.session, main), g.rows.length, "", main, g.session));
     }
     extraKinds.forEach((k) => {
       const rows = rowsOf(k);
-      if (rows.length) html.push(rows.map(memRow).join(""), groupFoot(kindLabel(k), rows.length, "", k));
+      if (rows.length) html.push(rows.map(memRow).join(""), groupFoot(kindLabel(k), rows.length, "", k, ""));
     });
   }
   body.innerHTML = html.join("");
