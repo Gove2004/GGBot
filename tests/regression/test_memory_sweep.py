@@ -1,0 +1,251 @@
+"""遗忘扫描（sweep）回归：到期 → 事件淡出 → 超上限淘汰 → 近似重复合并。
+
+覆盖：
+- 合并阈值仍随条数放宽（0.95 起，每 50 条降 0.01，最低 0.86），CLI 显式传值照用
+- retention：重要度打底 + 新鲜度衰减 + 命中加成，决定「谁先被腾掉」
+- 到期行删；事件安静过 forget_after_days 淡出，★4 以上与被命中过的放宽；档案不按年龄删
+- 每人档案超 max_per_subject、整库超 max_memories 时按保留分从低往高淘汰
+- 近似重复只留保留分高的一条；auto=True（写入攒够顺手跑）不做这步
+- 面板的容量读数 usage 与扫描同口径：到期与淡出先扣掉，最满的人按剔除超限后的分组算
+- 日志行措辞「记忆遗忘 到期 a · 淡出 b · 超限 c · 合并 d（共 N 条）」
+"""
+
+import logging
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.stdout.reconfigure(encoding="utf-8")
+
+from ggbot.llm.memory import (  # noqa: E402
+    HIT_LONGEN, TIDY_BASE, TIDY_MIN, MemoryStore, _tidy_threshold, retention,
+)
+
+FAILURES = []
+
+
+def check(name, got, want):
+    ok = abs(got - want) < 1e-9 if isinstance(want, float) else got == want
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}: {got!r} (期望 {want!r})")
+    if not ok:
+        FAILURES.append(name)
+
+
+def days_ago(n: float) -> str:
+    return (datetime.now() - timedelta(days=n)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+class FakeStorage:
+    def __init__(self, rows):
+        self.rows = rows
+        self.deleted = []
+
+    def get_all_memories(self):
+        return list(self.rows)
+
+    def capacity_rows(self):
+        return list(self.rows)
+
+    def delete_memories(self, ids):
+        self.deleted.extend(ids)
+        self.rows = [r for r in self.rows if r["id"] not in ids]
+
+
+def store(rows, cfg=None, enabled=False):
+    m = object.__new__(MemoryStore)
+    m.enabled = enabled
+    m.storage = FakeStorage(rows)
+    m.llm = None
+    m._writes = 0
+    base = {"max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
+            "sweep_every_writes": 50, "reconcile": False}
+    base.update(cfg or {})
+    m.cfg = SimpleNamespace(memory=base)
+    return m
+
+
+def mk(mid, kind="profile", importance=3, age=0.0, subject=None, hits=0, expires=None, vec=None):
+    return {
+        "id": mid, "session_id": None, "type": kind, "content": mid, "subject": subject,
+        "importance": importance, "ts": days_ago(age), "hit_count": hits,
+        # 命中时间按「上次想起就是那天」算，淡出判定看的是距最后一次被提起过了多久
+        "last_hit_at": days_ago(age) if hits else None, "expires_at": expires,
+        "embedding": vec.astype(np.float32).tobytes() if vec is not None else None,
+    }
+
+
+def unit(cos, dim=4):
+    v = np.zeros(dim, dtype=np.float32)
+    v[0] = cos
+    v[1] = np.sqrt(max(0.0, 1.0 - cos * cos))
+    return v
+
+
+# ---------- 1) 合并阈值表 ----------
+check("threshold_0", _tidy_threshold(0), TIDY_BASE)
+check("threshold_49", _tidy_threshold(49), 0.95)
+check("threshold_50", _tidy_threshold(50), 0.94)
+check("threshold_450", _tidy_threshold(450), TIDY_MIN)
+
+# ---------- 2) 保留分排序 ----------
+fresh = mk("fresh", importance=3)
+stale = mk("stale", importance=3, age=180)
+hit = mk("hit", importance=3, age=180, hits=8)
+check("retention_fresh>stale", retention(fresh, 90) > retention(stale, 90), True)
+check("retention_hit>stale", retention(hit, 90) > retention(stale, 90), True)
+check("retention_range", 0.0 <= retention(stale, 90) <= 1.0, True)
+
+# ---------- 3) 到期 ----------
+s = store([mk("alive", expires=days_ago(-3)), mk("due", expires=days_ago(1))])
+out = s.sweep()
+check("expired_only_due", (out["expired"], out["total"]), (1, 1))
+check("expired_deleted", s.storage.deleted, ["due"])
+
+# ---------- 4) 事件淡出 / 档案不淡出 / 高重要度与命中豁免 ----------
+rows = [
+    mk("p_old", "profile", 3, age=400, subject="小明"),   # 档案再老也不按年龄删
+    mk("e_old", "event", 3, age=400),                     # 事件：400 天 > 90 → 淡出
+    mk("e_star", "event", 4, age=400),                    # ★4 以上留住
+    mk("e_hit", "event", 2, age=200, hits=1),             # 命中过 → 门槛 90×3=270 天，200 天还留着
+    mk("e_mid", "event", 2, age=100),                     # 100 天 > 90 → 淡出
+]
+s = store(rows, {"forget_after_days": 90})
+out = s.sweep()
+check("faded_ids", sorted(i for i in s.storage.deleted), ["e_mid", "e_old"])
+check("faded_counts", (out["expired"], out["faded"], out["over_cap"]), (0, 2, 0))
+check("fade_longen", HIT_LONGEN > 1, True)
+
+# ---------- 5) 每人档案上限：留保留分高的 ----------
+rows = [mk(f"p{i}", "profile", 1 + (i % 3), age=i * 30, subject="小明") for i in range(5)]
+rows.append(mk("other", "profile", 1, age=999, subject="小红"))
+s = store(rows, {"max_per_subject": 3})
+out = s.sweep()
+check("per_subject_over", out["over_cap"], 2)
+check("per_subject_other_untouched", any(r["id"] == "other" for r in s.storage.rows), True)
+kept = sorted(r["id"] for r in s.storage.rows if r["subject"] == "小明")
+check("per_subject_kept_best", len(kept), 3)
+
+# ---------- 5b) 配额按 (subject, session) 分组：两个群各有一个「小明」时互不挤占 ----------
+def same_name_rows():
+    rows = []
+    for i in range(4):
+        a = mk(f"a{i}", "profile", 1, age=400 + i, subject="小明")
+        a["session_id"] = "group:a"
+        rows.append(a)
+    for i in range(4):
+        b = mk(f"b{i}", "profile", 5, age=i, subject="小明")
+        b["session_id"] = "group:b"
+        rows.append(b)
+    return rows
+
+
+s = store(same_name_rows(), {"max_per_subject": 3})
+out = s.sweep()
+check("per_subject_scope_over", out["over_cap"], 2)
+check("per_subject_scope_a_kept",
+      len([r for r in s.storage.rows if r["session_id"] == "group:a"]), 3)
+check("per_subject_scope_b_kept",
+      len([r for r in s.storage.rows if r["session_id"] == "group:b"]), 3)
+check("per_subject_scope_total", out["total"], 6)
+
+# usage 与扫描同一口径：超限也要按档案算，不能把两个群算成一组 8 条
+u = store(same_name_rows(), {"max_per_subject": 3}).usage()
+check("usage_scope_over", u["over_cap"], 2)
+check("usage_scope_top", (u["top_subject"], u["top_count"]), ("小明", 3))
+
+# ---------- 6) 整库上限 ----------
+rows = [mk(f"m{i}", "profile", 1, age=i, subject=None) for i in range(6)]
+s = store(rows, {"max_memories": 4})
+out = s.sweep()
+check("db_cap_over", out["over_cap"], 2)
+check("db_cap_left", out["total"], 4)
+
+# ---------- 6b) 容量读数 usage：与扫描同一条口径，只是不动数据 ----------
+rows = [
+    mk("due", "profile", 3, subject="小明", expires=days_ago(1)),   # 已到期：还在库里，但不占上限
+    mk("gone", "event", 2, age=200),                                # 事件淡出：同上
+    mk("live", "profile", 4, subject="小明"),
+] + [mk(f"p{i}", "profile", 3, subject="小红") for i in range(4)]    # 小红 4 条 > 每人 3
+s = store(rows, {"max_per_subject": 3})
+u = s.usage()
+check("usage_stored", u["stored"], 7)
+check("usage_expired", u["expired"], 1)
+check("usage_faded", u["faded"], 1)
+check("usage_countable", u["countable"], 5)
+check("usage_over_cap", u["over_cap"], 1)
+# 超限那条被剔出分组后，最满的人才落到上限上——读数说的是「扫描完会是什么样」
+check("usage_top", (u["top_subject"], u["top_count"], u["max_per_subject"]), ("小红", 3, 3))
+check("usage_limits", (u["max_memories"], u["max_per_subject"]), (800, 3))
+check("usage_readonly", s.storage.deleted, [])
+check("usage_storage_untouched", len(s.storage.rows), 7)
+
+# ---------- 7) 近似重复合并：留保留分高的那条 ----------
+a = mk("A", "profile", 5, age=0, vec=unit(1.0))
+b = mk("B", "profile", 2, age=0, vec=unit(0.97))
+c = mk("C", "profile", 3, age=0, vec=unit(0.5))
+# 无主/无会话的行现在按行隔离，不参与全库合并；要测合并得给身份
+for r in (a, b, c):
+    r["subject"] = "小明"
+s = store([a, b, c], enabled=True)
+out = s.sweep(threshold=0.95)
+check("merge_counts", (out["merged"], out["total"]), (1, 2))
+check("merge_keeps_important", s.storage.deleted, ["B"])
+
+# ---------- 8) auto=True 跳过合并（写入顺手跑的那次不做全库比对） ----------
+s = store([a, b, c], enabled=True)
+out = s.sweep(auto=True)
+check("auto_skips_merge", (out["merged"], out["total"]), (0, 3))
+check("auto_untouched", s.storage.deleted, [])
+
+# ---------- 7b) 合并只发生在同一个语义范围内 ----------
+# 不同人的档案：同一句话也不合并
+s = store([mk("ming", "profile", 5, subject="小明", vec=unit(1.0)),
+           mk("hong", "profile", 5, subject="小红", vec=unit(1.0))], enabled=True)
+check("merge_cross_subject_kept", (s.sweep(threshold=0.95)["merged"], len(s.storage.rows)), (0, 2))
+# 没有归属的事件：同一会话里合并，跨会话不合并
+x = mk("x", "event", 5, vec=unit(1.0))
+x["session_id"] = "group:a"
+y = mk("y", "event", 5, vec=unit(1.0))
+y["session_id"] = "group:b"
+s = store([x, y], enabled=True)
+check("merge_cross_session_kept", s.sweep(threshold=0.95)["merged"], 0)
+# 同名但不同群：subject 相同，仍不能跨 session 合并
+p = mk("p", "profile", 5, vec=unit(1.0))
+p["subject"], p["session_id"] = "小明", "group:a"
+q = mk("q", "profile", 5, vec=unit(1.0))
+q["subject"], q["session_id"] = "小明", "group:b"
+s = store([p, q], enabled=True)
+check("merge_same_subject_cross_session_kept", s.sweep(threshold=0.95)["merged"], 0)
+
+# ---------- 9) 未启用向量：只删不合并 ----------
+s = store([a, b, c], enabled=False)
+check("no_vector_no_merge", s.sweep()["merged"], 0)
+
+# ---------- 10) 日志行措辞 ----------
+records = []
+
+
+class Capture(logging.Handler):
+    def emit(self, record):
+        records.append(record.getMessage())
+
+
+logger = logging.getLogger("ggbot.memory")
+handler = Capture()
+prev_level = logger.level
+logger.setLevel(logging.INFO)
+logger.addHandler(handler)
+try:
+    store([mk("due", expires=days_ago(1))], {"forget_after_days": 90}).sweep()
+finally:
+    logger.removeHandler(handler)
+    logger.setLevel(prev_level)
+check("sweep_log_line",
+      records[-1], "记忆遗忘 到期 1 · 淡出 0 · 超限 0 · 合并 0（共 0 条）")
+
+print("FAIL" if FAILURES else "ALL PASS", FAILURES or "")
+sys.exit(1 if FAILURES else 0)

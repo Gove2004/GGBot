@@ -1,0 +1,205 @@
+"""上下文组装 / 积压上限 / token 口径回归测试（本地临时）。
+
+新口径：请求 = 静态人设 + 历史窗口（按条数截断，默认 1024）+ 相关记忆（最多 3 条，尾部注入）
++ 本轮消息；会话摘要与 system 里的工具提示词都已去掉。
+"""
+import asyncio
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+import ggbot.core.presence as pm_mod  # noqa: F401 - 包级再导出，顺带确认对外名字还在
+import ggbot.core.presence.decision as decision_mod
+from ggbot.core.outbox import Outbox
+from ggbot.core.presence import MEMORY_BLOCK, SYSTEM_TEMPLATE, PresenceManager
+from ggbot.core.storage import READ_READ, REPLY_ANSWERED, REPLY_NONE, Storage
+
+
+class StubLLM:
+    @staticmethod
+    def estimate_tokens(text):
+        if not text:
+            return 0
+        cjk = sum(1 for ch in text if "一" <= ch <= "龥")
+        return int(cjk + (len(text) - cjk) / 4) + 8
+
+    def estimate_messages_tokens(self, messages):
+        return sum(self.estimate_tokens(m.get("content") or "") for m in messages)
+
+
+class StubExecutor:
+    """这一份只测上下文组装：agent 循环被改写、正文一条都不发，
+    只挂一个真 Outbox 让 PresenceManager 接得出装配。"""
+
+    def __init__(self, outbox):
+        self.outbox = outbox
+
+    def schemas(self):
+        return []
+
+
+class StubMemory:
+    def __init__(self, hits=None):
+        self.hits = hits if hits is not None else [
+            {"content": "小明喜欢喝美式，不加糖"},
+            {"content": "小红最近在准备考研"},
+        ]
+        self.queries = []
+
+    def search(self, query, k=3, session_id=None, min_score=None, touch=False):
+        self.queries.append((query, k, session_id, min_score, touch))
+        return self.hits[:k]
+
+
+def make_pm(storage, context, memory=None):
+    cfg = SimpleNamespace(
+        presence={}, reply={},
+        backlog={"max_scan_messages": 256, "online_max_messages": 16},
+        context=context,
+        llm={},
+    )
+    pm = PresenceManager(cfg, storage, StubLLM(), StubExecutor(Outbox(cfg, storage)),
+                         bot=None, memory=memory)
+    pm.perms.set_level("u1", 3, name="小明")
+    pm.perms.set_level("u2", 1, name="小红")
+    return pm
+
+
+async def main():
+    db = Path(__file__).resolve().parent / "_ctx_test.db"
+    for p in (db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
+        p.unlink(missing_ok=True)
+    storage = Storage(db)
+    sid = storage.get_or_create_session("group:TESTGROUP", "group")
+
+    for i in range(80):
+        storage.add_message(sid, "user", "u1", f"第{i}轮问题：" + "聊" * 40, msg_id=f"h{i}u",
+                            read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="小明")
+        storage.add_message(sid, "assistant", "bot", f"第{i}轮回答：" + "好" * 40, msg_id=f"h{i}a",
+                            read_state=READ_READ, reply_state=REPLY_NONE)
+
+    # ---------- 默认口径 ----------
+    default = make_pm(storage, {})
+    assert default.context.history_limit == 1024, default.context.history_limit
+    assert default.context.budget_tokens == 128000, default.context.budget_tokens
+    assert default.archiver.batch == 64, default.archiver.batch
+    assert default.archiver.overflow == 512, default.archiver.overflow
+    assert default.inbound.backlog_limit == 256, default.inbound.backlog_limit
+    assert not hasattr(storage, "get_summary") and not hasattr(storage, "save_summary"), \
+        "会话摘要机制已去掉（128k 预算装得下 1024 条历史）"
+    print("[PASS] defaults", "history=1024 budget=128000 batch=64 overflow=512 backlog=256")
+
+    captured = {}
+
+    async def fake_agent_loop(_llm, _executor, messages, ctx, max_rounds=6, base_len=None):
+        captured["messages"] = messages
+        captured["base_len"] = base_len
+        captured["ctx"] = ctx
+        return ""
+
+    decision_mod.agent_loop = fake_agent_loop
+
+    mem = StubMemory()
+    pm = make_pm(storage, {"max_history_messages": 128, "token_budget": 2000,
+                           "archive_batch_messages": 32, "archive_overflow_messages": 512,
+                           "archive_enabled": False}, mem)
+
+    msgs = [{
+        "session_id": sid, "content": "现在几点了", "msg_id": "cur1",
+        "sender": "u1", "sender_name": "小明", "is_at": True, "passive_ok": True,
+    }]
+    await pm.decision._agent_loop(sid, msgs, {"session_id": sid})
+
+    messages = captured["messages"]
+    assert messages[0] == {"role": "system", "content": SYSTEM_TEMPLATE}, "首段必须是原样静态人设"
+    assert messages[-1]["content"].startswith("【本轮消息】"), messages[-1]
+    assert all("{memory_digest}" not in m["content"] and "{tool_hints}" not in m["content"]
+               for m in messages), "人设不再带占位符"
+    body = messages[1:-2]
+    assert len(body) == 128, len(body)
+    assert body[-1] == {"role": "assistant", "content": "第79轮回答：" + "好" * 40}, body[-1]
+    assert body[0]["role"] == "user" and body[0]["content"].startswith("[小明#u1] 第16轮问题")
+    assert "更早的对话摘要" not in json_dumps(messages), "请求里不再有摘要段"
+    digest = messages[-2]
+    assert digest["role"] == "system" and digest["content"].startswith(MEMORY_BLOCK), digest
+    assert mem.queries and mem.queries[0][0] == "现在几点了" and mem.queries[0][1] == 3, mem.queries
+    assert captured["base_len"] == 1 + 128, captured["base_len"]
+    total = pm.llm.estimate_messages_tokens(messages)
+    print("[PASS] context_assembly",
+          f"system=静态 历史={len(body)}/128 记忆=1 段 本轮=1 total={total}")
+
+    # 没有命中记忆时不注入这一段
+    pm_nomem = make_pm(storage, {"max_history_messages": 128, "archive_enabled": False},
+                       StubMemory(hits=[]))
+    captured.clear()
+    await pm_nomem.decision._agent_loop(sid, msgs, {"session_id": sid})
+    assert len(captured["messages"]) == 1 + 128 + 1, len(captured["messages"])
+    assert captured["messages"][-2]["role"] == "assistant", "无命中时记忆段整个消失"
+    print("[PASS] memory_block_optional", "无命中就不多出这一段")
+
+    # 前缀稳定性：跨会话逐字节一致的可缓存前缀只有「静态人设 + 全量工具列表」两段
+    sid2 = storage.get_or_create_session("c2c:U2", "c2c")
+    storage.add_message(sid2, "user", "u2", "私聊历史", msg_id="pv1",
+                        read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="小红")
+    captured.clear()
+    await pm.decision._agent_loop(
+        sid2, [dict(msgs[0], session_id=sid2, sender="u2", sender_name="小红", msg_id="cur2")],
+        {"session_id": sid2})
+    other = captured["messages"]
+    assert other[0]["content"] == SYSTEM_TEMPLATE, "人设段不含任何每轮变量"
+    assert other[1] == {"role": "user", "content": "[小红#u2] 私聊历史"}, other[1]
+    assert other[-1]["content"].startswith("【本轮消息】")
+    print("[PASS] cache_prefix_stable", "人设段跨会话逐字节一致")
+
+    # 离线积压：300 条待处理，扫描上限 256 条进上下文，置已读却是全部 300 条
+    for i in range(300):
+        storage.add_message(sid, "user", "u2", f"积压{i}", msg_id=f"p{i}", sender_name="小红")
+    assert len(pm.inbound.backlog_of(sid)) == 256, len(pm.inbound.backlog_of(sid))
+    read = pm.inbound.read_backlog(sid)
+    assert read == 300, read
+    assert storage.count_backlog(sid) == 0, storage.count_backlog(sid)
+    print("[PASS] backlog_limit", f"scan=256/256 read={read} waiting_left=0")
+
+    # 在线窗口：最多留 16 条，更早的只读不回
+    st = pm.inbound.state_of(sid)
+    st.go_online("manual")
+    for i in range(20):
+        await pm.handle_message({
+            "key": "group:TESTGROUP", "scene": "group", "sender": "u3",
+            "sender_name": "小刚", "content": f"在线{i}", "msg_id": f"o{i}",
+            "msg_seq": i, "event_id": None, "is_at": True, "passive_ok": True,
+        })
+    queued = [m["msg_id"] for m in pm.inbound.window(sid)]
+    assert len(queued) == 16, queued
+    assert storage.count_backlog(sid) == 16, storage.count_backlog(sid)
+    assert queued[0] == "o4", queued
+    await pm.inbound.cancel_window(sid)
+    print("[PASS] online_limit", f"queued={len(queued)}/16 waiting=16")
+
+    # 静态人设：模板里不留任何运行时占位符；整段是缓存前缀，所以只能全是常量
+    assert "{" not in SYSTEM_TEMPLATE and "}" not in SYSTEM_TEMPLATE, "人设已无占位符"
+    # 人设只写「是个真人」，不交代来历：名字/研发者/版本/赞助都不该再出现
+    for gone in ("GGBot", "Gove", "鹿LwL", "v3", "【你的底子】"):
+        assert gone not in SYSTEM_TEMPLATE, f"人设里不该再有来历设定: {gone}"
+    assert "【你是个真人】" in SYSTEM_TEMPLATE
+    assert "【工具提示】" not in SYSTEM_TEMPLATE and "【更早的对话摘要】" not in SYSTEM_TEMPLATE
+    print("[PASS] system_template", f"chars={len(SYSTEM_TEMPLATE)} 全静态")
+
+    storage.close()
+    for p in (db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
+        p.unlink(missing_ok=True)
+
+
+def json_dumps(obj):
+    import json
+    try:
+        return json.dumps(obj, ensure_ascii=False)
+    except TypeError:
+        return str(obj)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+    print("ALL PASS")

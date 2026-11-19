@@ -117,7 +117,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   编辑器有未保存改动时切页回来也不被后端值覆盖（要丢弃得点「重载」），别把它接进 `PAGE_LIVE`。
 - **不做工具提示词注入**：`prompt_hint` 与 system 里的【工具提示】段删了。→ 好的工具描述写在 schema 的 `description` 里，
   下发列表本来就有；提示词里再复述一遍等于每个可能用到的工具都花一份 token，还和 `description` 有两处口径。
-  代价是表情/语音这类靠暗示拉触发率的调用变少，实测由 `temp/test_tool_usage.py` 观察。
+  代价是表情/语音这类靠暗示拉触发率的调用变少，实测由 `tests/regression/test_tool_usage.py` 观察。
   → 人设【怎么行动】里留的那几条不算复述：正文=唯一的说话通道、占位词不等于媒体、到点的事要排 task 并把读数存进 kv——
     这些是系统怎么拼它回复的回合语义，写在任何一个工具的 `description` 里都不对位（说的是整轮，不是这个工具）。
 - **长期记忆只有两类：`profile`（人物档案）与 `event`（事件流水）**，各按各的活法清理。
@@ -169,7 +169,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   入站标记长什么样，模型就照抄什么样——旧形状只吞 id，模型把 `[表情:偷笑]` 写进正文时那串脏括号会原样发进群，又作为历史记录喂回下一轮，越用越像"这里允许写"。
   改动时注意：这套正则只用于出站正文与日志清洗，**入站内容不剥**（`[表情:偷笑]` 是"有人发了个表情"的唯一记录，剥了就等于删数据）。
   → 已知缺口（2026-11-08 真实 LLM 抽测撞见，未修）：词表里只有媒体与沉默那几类词，模型把**工具名**写成正文方括号时不拦——
-    `temp/test_tool_usage.py` 里它没真调工具，而是把 `[memory_add] content: … subject: …` 当正文吐出来，这一串会原样发进群。
+    `tests/regression/test_tool_usage.py` 里它没真调工具，而是把 `[memory_add] content: … subject: …` 当正文吐出来，这一串会原样发进群。
     人设【怎么行动】已加一句「工具名是你自己看的，别把它说进群」挡着，但那是软约束；要硬挡得再加一条形状：
     正文开头是方括号包着的注册表工具名 → 按畸形工具调用处理、回一条错误让模型重发，别当人话发出去。
 - **QQ 官方自带表情发不出去，是平台限制、不是实现缺口**：发送侧只有 `msg_type=0` 文本 / `2` Markdown / `7` 富媒体，
@@ -209,7 +209,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   注册表从 16 个掉到 13 个，而本地 47 项回归全绿（回归读的是本地目录，看不见 rsync 干了什么）。实测 rsync 3.2.7 的
   `--exclude-from` **根本不认 `!`**（放行一条都不生效），所以清单改成 filter 规则语法（`- 模式` / `+ 模式`），CI 用
   `--filter="merge deploy/rsync-filter.txt"` 读它。规则本身仍有两个和 `.gitignore` 相反的口径：取**首个**匹配生效
-  （`.gitignore` 是最后一条说了算），所以 `+` 必须排在 `- tool/emoji/**` 前面。这两条现在由 `temp/test_deploy_scripts.py`
+  （`.gitignore` 是最后一条说了算），所以 `+` 必须排在 `- tool/emoji/**` 前面。这两条现在由 `tests/regression/test_deploy_scripts.py`
   按 rsync 的口径把清单跑一遍盯住——它不装 rsync 也能验，逐个文件算出「到不到得了服务器」。
 
 ## 生成媒体（media/generate）
@@ -253,7 +253,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **默认等级是 DEBUG**（代码兜底、`config.example.json`、本地与线上的 `db/config.json` 四处一致），要 quieter 就在面板「日志等级」里切，保存即热生效。
   → 用户两次报「看不到 DEBUG」，原因有叠加的两层，改一层没用：**文件里没写**（以前默认 INFO，且 `deploy/ggbot.service` 曾钉死 `--log-level INFO`——启动参数盖掉配置，unit 里现在不带这个参数）；**界面又默认筛掉**（日志页下拉和 `page/logs` 的 `level` 都曾默认 `INFO 及以上`）。现在两处默认都是 DEBUG。
   改动时注意：手工起 `start_*.sh` 才用 `--log-level DEBUG` 这个参数，别把它抄进 unit；DEBUG 只放业务行，第三方库固定 WARNING，体积靠 5MB × 5 轮转封顶。
-- 改动时注意：措辞被 `temp/test_log_format.py` 锁住，改文案要同步改测试。
+- 改动时注意：措辞被 `tests/regression/test_log_format.py` 锁住，改文案要同步改测试。
 
 ## 工具与权限
 
@@ -266,10 +266,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   `clear_context` 是模型能自己动手抹掉一段对话历史的能力，这类"改机器状态"的动作只留在面板「会话」页与 `ggbot.cli clear`——
   跟当初删掉 `tool/fs` 是同一条判断：机器人只做"在群里说话 + 联网查 + 发媒体"，Agent 方向不做。
   改动时注意：删工具要连 schema、`config.example.json`、等级表、面板分类映射（`static/js/tools.js` 的 `TOOL_CATS`/`TOOL_CAT_ORDER`）、
-  README 与本地测试一起删净；`temp/test_tool_layout.py` 断言注册表里不再出现这三个名字，也不留旧目录壳。
+  README 与本地测试一起删净；`tests/regression/test_tool_layout.py` 断言注册表里不再出现这三个名字，也不留旧目录壳。
 - **文件读写分类（`tool/fs`）已整体删除**：机器人只做"在群里说话 + 联网查 + 发媒体"，不再替人操作服务器上的文件，Agent 方向暂时不做。
   → 留着就等于一份带密钥读取面、一套沙箱拒绝清单和两个特权工具位（L3/L4），而这些代码长期没人用；删的时候连 `fs` 的
-  schema、`config.example.json`、等级说明与本地测试一起删净，`temp/test_tool_layout.py` 断言仓库里不再残留 `tool/fs` 目录。
+  schema、`config.example.json`、等级说明与本地测试一起删净，`tests/regression/test_tool_layout.py` 断言仓库里不再残留 `tool/fs` 目录。
   改动时注意：面板分类映射（`static/js/tools.js` 的 `TOOL_CATS`/`TOOL_CAT_ORDER`）、`admin_manage` 的六级能力文案、
   README 的等级表都要跟着分类表走；线上那台 `tool/fs/config.json` 被 rsync 的 `config.json` 排除项护着，`--delete` 清不掉，
   目录壳要手动删（没有 `__init__.py` 就不会被注册表发现，只是留个空壳）。
@@ -397,7 +397,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - 抓正文受 SSRF 约束：只允许公网 http(s)，拒回环/内网/保留地址与 `file://`，限跳转/体积/超时/字符数。
 - **抓取是两条道，浏览器只当兜底**：先纯 HTTP（零依赖），两种页才起 headless Chromium 重渲——回 401/403/405/412/429/503 这类拦截码的（`BLOCK_STATUSES`），和 HTTP 200 但正文薄过 `THIN_CONTENT_CHARS`=120 字的 HTML 空壳；一次调用最多补 3 页、共用一个浏览器。
   → 值不值这一层的实测：掘金首页纯 HTTP 只拿回 2397 字节反爬 JS、正文剩一句 `Please wait...`（这就是"薄空壳"也要走浏览器的原因，光看状态码会漏掉一整类站点），浏览器渲染出真正文。反过来**渲染完仍是 405 就算失败**：第一版线上跑出来 `ok: True` + 正文是「很抱歉，由于您访问的URL有可能对网站造成安全威胁…」，把 WAF 的公告当页面内容交给模型比报错更糟。
-  `playwright` 故意不进 `requirements.txt`：浏览器二进制要另外 `install chromium`，pip 装了却没浏览器一样用不了，而没装时代码已经降级成一句带装法的错误；因此三个启动脚本的依赖探测也不该带它，`temp/test_deploy_scripts.py` 改成按 AST 认「`try/except ImportError` 护住的 import = 可选增强」，不再靠手写例外名单（名单会随新工具过期）。
+  `playwright` 故意不进 `requirements.txt`：浏览器二进制要另外 `install chromium`，pip 装了却没浏览器一样用不了，而没装时代码已经降级成一句带装法的错误；因此三个启动脚本的依赖探测也不该带它，`tests/regression/test_deploy_scripts.py` 改成按 AST 认「`try/except ImportError` 护住的 import = 可选增强」，不再靠手写例外名单（名单会随新工具过期）。
   → 现在这台服务器上的是**手工装的**（`pip install playwright` + `install chromium` + `install-deps`，浏览器落在 `/root/.cache/ms-playwright`，约 680MB，`rsync --delete` 不碰它）——重建机器就得再手动跑一遍，兜底才在。1.6G 内存、可用约 1G、swap 只有 2MB（等于没有），一次浏览器渲染够用（机器人本体常驻约 135MB），所以 `BROWSER_MAX_PAGES=3` 是护着这台机器的上限，别放开。
 - **兜底救不了按 IP 段拦的 WAF，别去绕**：服务器上用真 headless Chromium 请求 TapTap 仍然 405 + 阿里云拦截页（`很抱歉，由于您访问的URL有可能对网站造成安全威胁…`），同一请求在住宅网络是 200——封的是机房 IP 段，跟客户端长相无关，UA/头部/换端点此前都实测过无效。这类站点要不要抓是出口 IP 的问题，不做指纹伪装那类绕过；要抓得换出口。
 - **两条道都失败时必须把这层不确定性说破**：`read=true` 那条结果的 `content_error` 会补「正文没抓到，这条只有搜索引擎的旧快照，别当成现在的数据」——元宝的 `snippet` 不带爬取时间。线上真被骗过一次：`瑟克斯遗纪` 的 TapTap 热度报成「9」（引擎 2026-10-16 爬的快照），当时真实值 134，模型那句「9 有点低」就是这么来的。
@@ -423,7 +423,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   `event_id` 为空才填、已有的不覆盖，`WHERE role='user'` 绝不动助手行），再拿这条去唤醒并回一轮；
   库里仍只有一行，会话已在线时它本来就在抖动窗口里，`already_stored` 直接放过、不回第二遍。
   改动时注意：**别把晚到的 @ 当新消息再 `add_message`**，那会让同一句话在历史里出现两遍、还多消耗一次回复；
-  措辞是 DEBUG 的 `@ 事件晚到，补 @ 标记 id=…`，测试在 `temp/test_late_at.py`。
+  措辞是 DEBUG 的 `@ 事件晚到，补 @ 标记 id=…`，测试在 `tests/regression/test_late_at.py`。
 - **`bot_openid` 只从 `GROUP_AT_MESSAGE_CREATE` 学**（`_learn_bot_openid`，还要 `robot` 开头才算），全量消息只做精确比对。
   → 以前 `bot_openid` 为空时把第一条 `<@>` 的 id 当成自己：一条 @ 别人的群消息带的也是 openid，猜错一次就把别人的 id 写进 config，
   之后真的 @ 本机器人反而永远比对不上，比没学还糟。没订阅 @ 事件又没手工填时，只是认不出 @，普通消息照收。
@@ -436,7 +436,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   跑到 505 个连接就顶满 systemd 默认的 soft nofile(1024)，面板 `accept()` 报 Errno 24，asyncio 失败即重试把 2 核 CPU 吃满；
   重启只是清空一轮 fd，几分钟后复发。
   改动时注意：`with conn:` 只管提交/回滚、**不关连接**，别把它当关闭用；也不要为"省一次 open"把连接缓存回一个长驻列表——
-  真要复用就按线程缓存并给出明确的生命周期。这条由 `temp/test_storage_fd.py` 锁住（450 轮读写后零长驻连接、fd/句柄不涨）。
+  真要复用就按线程缓存并给出明确的生命周期。这条由 `tests/regression/test_storage_fd.py` 锁住（450 轮读写后零长驻连接、fd/句柄不涨）。
 - **`Storage.close()` 不释放连接**（连接已随操作关闭），只做 `PRAGMA wal_checkpoint(TRUNCATE)` 把 WAL 归并回主库，
   让退出与测试清理后的库目录干净。
 - **v3 起表结构只有 `SCHEMA` 一份，开库不迁移旧库**：`Storage.__init__` 就一行 `executescript(SCHEMA)`——建缺失的表/列/索引，
@@ -493,7 +493,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   再 tail 它等于给用户看一份过期的"现场"（只有退回 `start_linux.sh` 的分支才继续 tail 它）。
 - **杀进程只杀本项目的**：以前 `pgrep -f 'main\.py'` 会把同机任何同名进程一起 kill（`install_service.sh` 真这么干过），
   现在按 `/proc/<pid>/cwd` 是不是本项目根来认，且先 `systemctl stop` 再兜底 kill。
-- **依赖探测与 `requirements.txt` 由测试对齐**（`temp/test_deploy_scripts.py`）：`aiohttp` 被 `ggbot/qq/bot.py` 直接 import
+- **依赖探测与 `requirements.txt` 由测试对齐**（`tests/regression/test_deploy_scripts.py`）：`aiohttp` 被 `ggbot/qq/bot.py` 直接 import
   却没写进 requirements，一直靠 `qq-botpy` 的传递依赖带着——botpy 哪天换 HTTP 客户端，服务器 pip 缓存一失效就起不来。
   现在它进 requirements，三个启动脚本的探测也一起补上；`pydantic` 是唯一例外（由 fastapi 带装，不进探测）。
   `start_linux.sh` 同时补上了版本库里的可执行位——README 一直写着 `./start_linux.sh`，但文件是 644，新克隆直接 Permission denied。
@@ -502,7 +502,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 - **后端按「门面 / 安全 / 读数 / 内容 / 控制」拆成五个模块，`server.py` 只剩装配。** `server.py`（建 app、挂 router、安全头中间件、静态托管与签名媒体）+ `guards.py`（`Panel` 与鉴权、限流、登录计数、CSP、密钥脱敏）+ `readers.py`（`GET /api/page/<name>`、`PAGES`、`_ds_*` 与各页窗口默认值）+ `resources.py`（会话/表情/任务/记忆的写）+ `settings.py`（设置热更新、人设、成员等级、工具开关与门槛）。
   → 拆之前 `create_app` 一个函数 807 行、28 个内嵌路由，是全仓最长函数的七倍；不是「文件大不好读」，是每加一个接口都要在同一个函数里找位置，而 24 个接口各自手写一次 `_auth(request, x_token)`——漏写这一行的接口不会报错，只会安静地对全世界开放。
-  改动时注意：① **新接口别再自己调鉴权**，`readers`/`resources`/`settings` 三张 router 由 `guards.protected_router()` 带了依赖，登录那三条挂在 `guards.open_router` 上；副作用是没登录的畸形请求现在先 401、不再先 422（依赖比 body 校验先跑）。② 限流阈值必须在**调用时**读 `guards` 的模块级常量（`API_RATE_LIMIT` / `LOGIN_MAX_FAILS`），别改成默认参数或局部常量绑死，`temp/test_web_rate.py` 靠 monkeypatch 这两个名字测限流。③ FastAPI 0.162 的 `include_router` 存的是 `_IncludedRouter` 壳，`app.routes` 拿不到真 `APIRoute`；凡是要扫「面板有哪些路由」的测试都得走 `temp/test_web_page.py` 里的 `route_list()` 拆壳，不然只看得见首页和媒体两条。④ `create_app(cfg, storage, memory, presence)` 与 `start_web` 的签名没动，`main.py` 和十三份 web 测试因此不用跟着改。
+  改动时注意：① **新接口别再自己调鉴权**，`readers`/`resources`/`settings` 三张 router 由 `guards.protected_router()` 带了依赖，登录那三条挂在 `guards.open_router` 上；副作用是没登录的畸形请求现在先 401、不再先 422（依赖比 body 校验先跑）。② 限流阈值必须在**调用时**读 `guards` 的模块级常量（`API_RATE_LIMIT` / `LOGIN_MAX_FAILS`），别改成默认参数或局部常量绑死，`tests/regression/test_web_rate.py` 靠 monkeypatch 这两个名字测限流。③ FastAPI 0.162 的 `include_router` 存的是 `_IncludedRouter` 壳，`app.routes` 拿不到真 `APIRoute`；凡是要扫「面板有哪些路由」的测试都得走 `tests/regression/test_web_page.py` 里的 `route_list()` 拆壳，不然只看得见首页和媒体两条。④ `create_app(cfg, storage, memory, presence)` 与 `start_web` 的签名没动，`main.py` 和十三份 web 测试因此不用跟着改。
 
 - **日志筛选：等级是门槛，不是等值匹配；先筛后截断。** `tail_log` 按 `LEVEL_ORDER` 取「该级及以上」，
   无等级列的堆栈续行继承上一条的等级（`Traceback`/`  File ...` 得跟自己的 ERROR 待在一起），
@@ -525,7 +525,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   `#2ee6a8` 这类荧光值落在白底上只有 1.6:1，当正文色读不出来，所以浅色的语义墨色整体比通道深一档，暗色同理；元数据档（`--faint`/`--muted`）
   要经得起它实际压到的每一层表面（页面底 / 卡片 / 面板 / 日志暗格），暗色 `--faint` 因此从 `#617689` 抬到 `#7b90a3`；
   ② 浅色的信号通道**必须比暗色更暗**，不然白字压在主按钮实底上不过线；③ 下拉箭头和搜索图标是 data-URI，`--faint` 一改就得同步那两处里的十六进制，
-  否则淡底跟着主题走了、图标还是上一版的灰。`temp/test_web_theme.py` 离线钉死这五条（含 4.5:1 的实际反解），改令牌跑一遍就知道漏没漏。
+  否则淡底跟着主题走了、图标还是上一版的灰。`tests/regression/test_web_theme.py` 离线钉死这五条（含 4.5:1 的实际反解），改令牌跑一遍就知道漏没漏。
 - **`theme.js` 只能排在样式表之后、`</head>` 之前。** CSP 是 `script-src 'self'`，内联脚本进不来；外链脚本会被未加载完的样式表挡住，
   所以这个位置既能读到令牌、又抢在 body 画出来之前。
   → 放进 body 就是每次刷新先黑一下（暗色是 `:root` 默认值，浅色要等脚本挂 `data-theme`）。三档状态：没表过态=跟随系统，手动按过=以选的为准，
@@ -538,11 +538,11 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
     原图轮廓那圈发亮的过渡像素一起剪掉，不然深色底上等于给图标描了道白边。缩放走预乘（RGB 先乘 alpha 再缩、缩完除回来），
     直接 `resize` RGBA 会让透明区里的白底混进轮廓。
   改动时注意：① `<img>` 是替换元素，`::before/::after` 在它身上不生成——呼吸圈那层 `::after` 必须挂在外层 `.brand-mark`，别把 span 直接换成 img；
-  ② `temp/test_web_task.py` 的 asset_refs 会验 index.html 里每个 `/static/` 引用都真实存在，加素材得连引用一起加，反过来引用留着、文件删了会红；
+  ② `tests/regression/test_web_task.py` 的 asset_refs 会验 index.html 里每个 `/static/` 引用都真实存在，加素材得连引用一起加，反过来引用留着、文件删了会红；
   ③ CSP 是 `img-src 'self' data:`，同域图片不用改头，换成外链图床会被挡。
 - **侧栏的四组说的是「我此刻来面板干什么」，不是后端的模块边界。** 现场（仪表盘 / 日志）、对话（会话 / 任务）、知识（记忆 / 表情 / 人设）、配置（设置 / 权限 / 工具）。
   → 以前十项平铺，「日程」和「提醒」的词在面板里指同一件事，工具页和权限页隔着一屏却改的是同一批 Tool；重排只动分组与命名，页面和接口没动。v3.4 那一页跟着任务口径改叫「任务」（页键 `task`）。
-  改动时注意：组名同时是 `.nav-label` 的可见文字和 `nav-group` 的 `aria-label`，两处必须一致（`temp/test_web_nav.py` 钉着）；
+  改动时注意：组名同时是 `.nav-label` 的可见文字和 `nav-group` 的 `aria-label`，两处必须一致（`tests/regression/test_web_nav.py` 钉着）；
   收起态（`.rail`）藏的是文字的**形状**（`visibility: hidden` + 宽度收 0），不是文字本身——`display:none` 会把按钮的可访问名一起删掉，读屏就只剩一串没有名字的按钮。
 - **面板的读只剩两条路：`GET /api/shell` 每秒一次，`GET /api/page/<name>` 按页拉。** 后端 `PAGES` 表决定这一页要读哪几份数据，
   一页一次往返画完整页；`/api/status|stats|sessions|messages|logs|memories|memories/search|reminders|tools|config|emojis|actors|system-prompt`
@@ -556,7 +556,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   `util.js` 的 `PAGE_META`、`readers.py` 的 `_ds_*` 装载函数、`readers.py` 的 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；要自动刷新再补 `PAGE_LIVE`，页面上有筛选控件再补 `PAGE_PARAMS`。
 - **面板不留第二份手写数：这些契约量只在 Python 一处，页面从回包里渲染。** 类别有哪几种、叫什么（`kinds`）与重要度几星到几星（`importance_min/max`）归 `ggbot/llm/memory.py`（`KIND_LABELS` / `IMPORTANCE_MIN` / `IMPORTANCE_MAX`，脏值由 `kind_of` / `clamp_importance` 收进区间，库里那一列仍叫 `type`）；等级每档叫什么、上限到哪档、最高档叫什么归 `ggbot/core/auth.py`（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`，`readers.py` 的 `level_contract()` 是唯一出口，挂在 `page/tools` 与 `page/permissions` 的 `levels` 上，两页必须逐字节相等——工具页可能先于权限页打开，所以谁都得自己带）；人设最长多少字与设置白名单归 `ggbot/core/config.py`（`SYSTEM_PROMPT_MAX_CHARS` / `ALLOWED_SETTINGS` / `Config.apply_setting`）；`tool/admin/permissions.py` 的 `_default_level` 因为拿不到 `Permissions` 实例，自己读了同一条 `permissions.default_level`，但兜底数字只有 `DEFAULT_LEVEL` 一份；一页一次读多少行归 `ggbot/web/readers.py`（`LOG_LINES_DEFAULT` 等，前端不再传 `lines`，记忆页不再传 `limit`）。
   → 前端原来抄了第二遍（`personaMax = 20000`、`L0..L5` 的名字、六个 `<option value="n">★</option>`、类别的中文叫法、`lines: "400"`）：后端改白名单或等级口径时面板不会报错，只会安静地显示一份过期的数——这类 bug 看不见；改成"从契约生成"之后退化成一屏空白，看得见才不会漏。`admin_manage` 的口语表与它发给模型的等级说明、`help` 的档位数与「6 为永久锁」那句、CLI 的 `--kind/--importance` choices、`memory_add` 的 schema enum、400 提示语也一起从同一份常量拼，不再各写一遍。
-  改动时注意：① 加一类记忆或改档位只动那一处所有者，面板与 CLI 自然跟上；② `index.html` 的类别/★/等级下拉必须是空的 `<select>`，选项由那一页的渲染函数生成（`kindOptions` / `importanceOptions` / `levelOptions`）；③ 契约缺席时前端显示空而不是兜底值——`state.levelNames` 不留兜底名字，`levelLabel()` 拿不到名字就只画 `L几`；④ 新增手写的中文档位名会被 `temp/test_single_source.py` 的静态扫描挡下（扫的是 `index.html` + `js/*.js` + `tool/admin/permissions.py`；注释里举例可以写，扫描先去注释）。
+  改动时注意：① 加一类记忆或改档位只动那一处所有者，面板与 CLI 自然跟上；② `index.html` 的类别/★/等级下拉必须是空的 `<select>`，选项由那一页的渲染函数生成（`kindOptions` / `importanceOptions` / `levelOptions`）；③ 契约缺席时前端显示空而不是兜底值——`state.levelNames` 不留兜底名字，`levelLabel()` 拿不到名字就只画 `L几`；④ 新增手写的中文档位名会被 `tests/regression/test_single_source.py` 的静态扫描挡下（扫的是 `index.html` + `js/*.js` + `tool/admin/permissions.py`；注释里举例可以写，扫描先去注释）。
 - **记忆的临界提示只在记忆页出现，且用遗忘扫描的口径。** `usage()` 回的是 `countable`（已经扣掉到期与淡出的条数）＋最满的那个主体的档案条数：
   到 80% 起挂提示、到顶转危险色，行尾直接给「立即遗忘扫描」。
   → 两条上限都会先撞（整库与每人档案），只看整库等于提示永远不响；把到期/淡出算进「离上限还有多远」会让提示在扫描前一秒变成假警报。
@@ -595,13 +595,13 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **前端按页拆在 `static/js/`（20 个）与 `static/css/`（6 个），没有打包步骤，靠 `index.html` 的引用顺序拼回来。**
   脚本仍是经典脚本（不是 module），全局 `const/function` 跨文件可见，所以顺序 = 原来单个 `app.js` 的行序，
   `events.js` 必须最后（它挂 DOMContentLoaded 并 `boot()`）；样式表 `responsive.css` 必须最后（层叠覆盖）；`theme.js` 见上面那条主题契约。
-  → 用户要求「不要全堆在三个文件」，而拆分的唯一风险就是漏引/错序——`temp/test_web_task.py` 里那半截
+  → 用户要求「不要全堆在三个文件」，而拆分的唯一风险就是漏引/错序——`tests/regression/test_web_task.py` 里那半截
   就是守这个的：引用的文件必须存在、`js/` 与 `css/` 里不许有没被引用的文件、首尾顺序钉死（`task.js` 排在 `refresh.js` 之前，页面自己也要在 nav 里登记）。
   改动时注意：**新增一页要动的就是上面那条读模型列出的六处**（`index.html` 的 section 与 nav、`util.js` 的 `PAGE_META`、
   `readers.py` 的 `_ds_*` 与 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；
   `nav.js` 的 `switchPage` 不再按页面分支取数（只管 `reloadPage(name)`），要自动刷新再补 `PAGE_LIVE`、有筛选控件再补 `PAGE_PARAMS`。
   例外是"编辑器页"：「人设」不进 `PAGE_LIVE`，编辑中还由 `PAGE_HOLD` 暂缓自动重载，只有带 params 的调用（「重载」按钮 `{ force: "1" }`）绕得过——
-  否则轮询会把用户正在敲的字冲掉；`temp/test_web_persona.py` 把"poll.js 与 PAGE_LIVE 里不许出现 persona"钉成了断言。
+  否则轮询会把用户正在敲的字冲掉；`tests/regression/test_web_persona.py` 把"poll.js 与 PAGE_LIVE 里不许出现 persona"钉成了断言。
 - **面板「任务」页能看、能改、能删，但刻意没有新建入口。** 分组视图（已经过点 / 今天要跑 / 这周之内 / 以后 / 历史）+ 全局统计 + 三个筛选 + 逐行改时间或指令、取消、删除、批量清理历史与按保留期清理；排任务仍然只有对话里那三个工具。
   → 时间语法只在 `_rule.py` 解析一次：面板上真要做"明天 8 点、每个工作日"就得多养一套输入与校验，两边对同一句话的理解迟早分叉。用户要的"看看挂着什么、点掉某条、改个时间"不需要理解规则。
   改动时注意三件事：① 列表是卡片行不是表格，手机端只需放开 `.task-body` 的 `max-height`；② `stats` 走**全表口径**、`total` 跟着筛选条件走，别拿其中一个当另一个用；
@@ -632,9 +632,9 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 ## 验证约定
 
-- 离线回归：`sh temp/run_all.sh`（`PYTHONPATH=.` + venv python），每个 `temp/test_*.py` 自己打 `[PASS]/[FAIL]`，
+- 离线回归：`python tests/run_regression.py`（`PYTHONPATH=.` + venv python），每个 `tests/regression/test_*.py` 自己打 `[PASS]/[FAIL]`，
   以退出码为准；需要联网/真实 LLM 的测试单独跑，别塞进套件。
-- 部署脚本也在套件里（`temp/test_deploy_scripts.py`）：用 `bash -n` 验语法、用临时目录 + `UNIT_DEST` 验渲染与比对、
+- 部署脚本也在套件里（`tests/regression/test_deploy_scripts.py`）：用 `bash -n` 验语法、用临时目录 + `UNIT_DEST` 验渲染与比对、
   用 `systemctl` 桩函数挡住真实系统调用——`systemctl`/`journalctl`/`crontab` 的真行为测不到，只能真机跑一次。
 - UI 改动用 `temp/serve_preview.py` + 浏览器实测（快照/DOM 尺寸/控制台报错），不要凭代码断言"应该能渲染"。
 - 消息流的回归只碰各模块的读取面（`pm.inbound.*` / `pm.context.*` / `pm.archiver.*` / `storage.*`），假对象只假在两处：
@@ -642,14 +642,14 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   `TurnDecider._agent_loop` 就是为这个接缝留的（拼上下文 + 归档触发都在这儿，不经模型也能单测）。
   → 这次拆分的收益就在这儿：内部实现改名不该让测试报废，而测试一旦开始伸进别的私有步骤，说明那段职责又混回去了。
 - 每次改动同步 README；**文档不写代码里没有的行为**。
-- **用例清单**：README 只留「跑 `sh temp/run_all.sh`」那一句，这里记每一条锁住了什么行为。标签是当时从输出抓下来的，和今天的脚本不是一对一——有的已并进别的脚本（`messages_state` 就在 `temp/test_sender_quote.py` 第 5 节），有的是一次性的真实调用或浏览器实测（`llm_chat`、`voice_clone`、`email_tool`、`web_ui*`，脚本早删了，结论还值得留着）。改行为时按说明去找脚本，别按标签猜文件名。
+- **用例清单**：README 只留「跑 `python tests/run_regression.py`」那一句，这里记每一条锁住了什么行为。标签是当时从输出抓下来的，和今天的脚本不是一对一——有的已并进别的脚本（`messages_state` 就在 `tests/regression/test_sender_quote.py` 第 5 节），有的是一次性的真实调用或浏览器实测（`llm_chat`、`voice_clone`、`email_tool`、`web_ui*`，脚本早删了，结论还值得留着）。改行为时按说明去找脚本，别按标签猜文件名。
   → 面板改成一页一次 `GET /api/page/<name>` 之后，早先那几条 `web_*` 记录里写的「`GET /api/memories` / `/api/logs` / `/api/emojis` …」都应读成 `page/<对应页>`（口径没变，只是并入快照）；本轮重写的 `web_page` / `web_nav` / `web_theme` 三条才是当前的读模型与主题契约。
 
 ```
 [PASS] import_all        # 全部模块导入
 [PASS] storage_crud      # SQLite 会话/消息/记忆 CRUD + 待处理查询（`reply_state=waiting`）
-[PASS] messages_state    # 消息两条时间线（`temp/test_sender_quote.py` 第 5 节）：`read_state`/`reply_state` 两列各自独立，新写入的用户消息默认「未读 + 待处理」、助手消息默认「已读 + 不需要回复」；只读不回只动还挂着 `waiting` 的行——已回过的「读一遍」抹不掉结果，未回过的才转成「已读 + 不需要回复」；`sender_name` 与状态列同一条读写
-[PASS] fmt_tagged        # 给模型看的发送者标识（`temp/test_sender_quote.py` 第 6/7 节）：历史与本轮每行 `[小明#AAAAAAAA] 你好`、无昵称只剩 8 位 `[CCCCCCCC] 无昵称`（不写成 `id#id`）、撞昵称的另一个人标签不同（`fmt_same_name_diff_id`）、归档那一路裸昵称不带 #（`archive_plain_no_tag`）；入库展示名 actors 表优先（`actors_name_wins` 登记过「阿星」就不再用事件里的「小星」）、没登记过才沿用 QQ 昵称（`unregistered_keeps_qq_name`）
+[PASS] messages_state    # 消息两条时间线（`tests/regression/test_sender_quote.py` 第 5 节）：`read_state`/`reply_state` 两列各自独立，新写入的用户消息默认「未读 + 待处理」、助手消息默认「已读 + 不需要回复」；只读不回只动还挂着 `waiting` 的行——已回过的「读一遍」抹不掉结果，未回过的才转成「已读 + 不需要回复」；`sender_name` 与状态列同一条读写
+[PASS] fmt_tagged        # 给模型看的发送者标识（`tests/regression/test_sender_quote.py` 第 6/7 节）：历史与本轮每行 `[小明#AAAAAAAA] 你好`、无昵称只剩 8 位 `[CCCCCCCC] 无昵称`（不写成 `id#id`）、撞昵称的另一个人标签不同（`fmt_same_name_diff_id`）、归档那一路裸昵称不带 #（`archive_plain_no_tag`）；入库展示名 actors 表优先（`actors_name_wins` 登记过「阿星」就不再用事件里的「小星」）、没登记过才沿用 QQ 昵称（`unregistered_keeps_qq_name`）
 [PASS] storage_fd        # 连接随操作关闭：450 轮混合读写后零长驻连接、fd（Windows 取进程句柄数）不随调用数增长；with 块里抛异常时未提交的内容丢弃（原 rollback 语义保留）；close() 把 WAL 归并回主库
 [PASS] dedup             # 入站去重：msg_id 索引在位（随 SCHEMA 每次开库补）、重启后平台重推不再打「收到」行/不再入库/只留 DEBUG（库中命中带「库中已有」，内存命中不带），新消息与同进程重推口径不变，没接 storage 时退回纯内存去重不报错
 [PASS] late_at           # @ 事件晚到不再被当重复丢掉：`mark_message_at` 只挪标记（一行不增、助手行不动、本来就是 @ 返回 False、已有 event_id 不被覆盖）；离线路径补标记后唤醒并只回一轮（被动锚点用的就是补上的 `event_id`）；在线路径那条不重复进窗口、批次里只出现一次、「收到」行只有全量那一条 @=0，@ 事件只留一行 `@ 事件晚到，补 @ 标记 id=…`
@@ -689,22 +689,22 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] context_limits    # 请求拼装顺序=缓存顺序：首段是逐字节静态人设（无占位符、无工具提示段、无摘要段）→ 历史按条数截到窗口 → 相关记忆作为独立一条放尾部（无命中就整段不注入，命中的 top-3 各记一次命中）→ 本轮消息；默认 1024 条 / 128k 预算 / 满窗消化 512 / 每批 64；历史只取归档游标之后的最近那么多条；`base_len` = 人设 + 历史；会话摘要与 `storage.get_summary/save_summary` 已不存在；积压读入 256、在线批次 16
 [PASS] llm_usage         # 请求行报 usage.prompt_tokens + 工具/历史/新增三段（缩放后三段之和=总数）、响应行报 completion_tokens + 缓存命中率/分时 pricing 费用（缺字段显示 -）；不再有「估算拆分」字样与第 N 次；服务商无 usage 时请求行整行标 ≈；会话列跟随调用方传入的标签
 [PASS] log_format        # 日志整洁度：入站唯一一行 `收到 [小明/54019C24] @=1: …`（@ 用 1/0，不再有 被动= 字段，通道由发送侧决定）；模型调用的工具唯一形态 `工具 X（admin=昵称/8位id(L2), k=v）`（长值 120 字、整行 200 字截断）；内部通道不套工具格式，每条发出的消息一行 `发送: 正文`（INFO，不带 admin，换行拆条时一条一行，@ 与引用行存的是可读原文）；正文只出现一次，只有拦截/未成功/降级/平台拒收才另留痕（纯占位符 → `发送未成功:` 且没有发送行）；夹带占位符时发送行是剔除后的干净正文，标记只出现在剔除行；[语音克隆]/【表情包】/(image) 等变体占位词一律剔除、余文照发；入站标记的整套形状一起吞（`[图片]（描述）`、`[语音 6ce72460]`、`[表情:偷笑]`、`[图片 cat]`）；图片描述只在「图片已识别」出现一次、识图行只有 tokens/命中/费用；语音平台转写只在「语音已转写」出现一次（正文替换为 `[语音]（…）`，无转写时不打行）；@ 成员 wire 走 markdown、被拒退回纯文本原文，入库始终是 `@昵称`；一轮内无重复行（旧 agent 工具调用行已删）；工具/LLM/识图/作息每行都带调用方会话列；特权工具 INFO、空转上下线降 DEBUG；拒绝行 `需要 L4，当前 小明/54019C24(L2)`、编造工具名与未成功结果各留一条；日志文件跨重启**追加**（`setup_logging` 重开同一个轮转 handler，旧行仍在、新行接在后面，`handler.mode` 恒为 `a`）
-[PASS] log_filter        # 面板日志筛选口径（`temp/test_log_filter.py`：3005 行合成日志 + TestClient 打 `/api/logs`）：等级是门槛（INFO 及以上含 WARNING/ERROR/CRITICAL，DEBUG 为全部）、无等级列的堆栈续行继承上一条等级；先按等级筛、后截断，会话/内容筛选扫全量（3000 行 DEBUG 噪声之前的老 WARNING 也搜得到）且忽略大小写；回执 `logs`（最近 N 行）+ `total`（命中总数），解析不出格式的行同样走筛选、不再绕过
+[PASS] log_filter        # 面板日志筛选口径（`tests/regression/test_log_filter.py`：3005 行合成日志 + TestClient 打 `/api/logs`）：等级是门槛（INFO 及以上含 WARNING/ERROR/CRITICAL，DEBUG 为全部）、无等级列的堆栈续行继承上一条等级；先按等级筛、后截断，会话/内容筛选扫全量（3000 行 DEBUG 噪声之前的老 WARNING 也搜得到）且忽略大小写；回执 `logs`（最近 N 行）+ `total`（命中总数），解析不出格式的行同样走筛选、不再绕过
 [PASS] startup_online    # 重启后本会话首条消息直接上线（reason=startup、日志「启动上线」）、两条都进在线窗口不重复触发；start_online=false 时恢复离线积压语义（只入库等窗口/@ 唤醒）
-[PASS] backlog_reply     # 自然上线带上积压（`temp/test_backlog_reply.py`）：到点上线时除最后一条全部置「已读 + 不需要回复」，最后一条（storage 行，字段够出站用）仍挂待处理并投进在线窗口；回复那段跑真链路（决策层 → 上下文组装 → Outbox/Outbound → 假网关），续期、`reply_state=answered`、助手消息入库、`sends` 回执一次验齐；非@ 且窗口里没有可回的消息就走主动发送；空积压不往窗口塞东西
+[PASS] backlog_reply     # 自然上线带上积压（`tests/regression/test_backlog_reply.py`）：到点上线时除最后一条全部置「已读 + 不需要回复」，最后一条（storage 行，字段够出站用）仍挂待处理并投进在线窗口；回复那段跑真链路（决策层 → 上下文组装 → Outbox/Outbound → 假网关），续期、`reply_state=answered`、助手消息入库、`sends` 回执一次验齐；非@ 且窗口里没有可回的消息就走主动发送；空积压不往窗口塞东西
 [PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、importance、expires_in_days），逐批走 `memory.commit`（取代判定），日志一行 `历史归档 64 条消息 → 记忆 新增 a · 改写 b · 作废 c`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空上下文连游标一起归零；后台任务不阻塞回复
 [PASS] web_ui_memory     # 记忆页浏览器实测（本地预览服务 + 无头窗口截图核对，1440×960 与 390×844，控制台无 JS 报错、无横向溢出）：标题一行给出「共 N 条 · 整库上限 800 · 每人档案 12 · 事件 90 天不用就淡出」；档案按人分组（关于 小林 / 未归属的档案）后接事件流水，每组末尾「清掉这一组」二次确认后整组删到零并 toast 条数；写入一条带 subject/类别/到期日 → 当场落到对应分组；改类别为 event 后条目挪到事件段；到期日已过的那条挂「已过」徽标；检索态按分数平铺不分组（行首多一列相关度）；「立即遗忘扫描」返回「到期 a · 淡出 b · 超限 c · 合并 d（剩 N 条）」；手机端表头隐藏、类别/命中/到期列折进行内，操作按钮仍点得到
 [PASS] web_tools         # 元宝 SearchPro：`Response.Pages` 里每条 JSON 字符串 → 行（逐条再解一次；标题/摘录去 HTML 实体、`date` 归一成 `published`、没 `url` 的丢掉、`passage` 缺才退 `content`）、参数口径（`Cnt` 按 k 向上取 10/20/30/40/50 五档并封顶 50、`Mode`/`Site` 没配不传、`mode` 非 0/1/2 拒绝、`Query` 超 1500 字节按字节截且半个汉字丢掉、`Authorization: Bearer` 与端点地址）、错误码翻人话（key 无效/未开通/欠费/太频繁/参数不合法，含 `{Code}` 与 `{Response.Error.Code}` 两种错误体、HTTP 403 与连不上/非 JSON）、**HTTP 200 + `Response.Error` = 报错**（没有 Error 的空 Pages 才回 `[]`）、`api_key` 没填不下发且一个请求都不发、每日配额（3 次放行第 4 次拦住且拦住那次不占额度、跨天归零、坏文件当 0、写不回仍放行、填 0 不限也不写文件、`run()` 到顶时一个请求都不发且换了实例=重启仍认）；HTML 正文提取与编码识别、超时/体积/字符限制、SSRF 拒绝回环/内网/保留地址与 file://；published 归一函数各格式都认（ISO、中英文月名、`2026-09-29 00:00:00`，认不出回空）；关键词字面重合度 <0.3 判为不沾边→返回 note 且不去抓正文（`……` 这类拆不出词的不判、空结果不误标），相干结果不带 note；search read=true 并发抓前 3 条正文（单页失败只标 content_error）；fetch urls 批量最多 5 个并回 N/M 成功；浏览器兜底（只拦到 BLOCK_STATUSES 那批码才走 `_render_pages`，404 不走；一次调用最多补 BROWSER_MAX_PAGES 页；没装 playwright 时错误里既留原状态码又给出装法；`browser_render=false` 一个浏览器都不起；`_guard_route` 用真 `_assert_public_url` 掐掉内网/元数据/`file://` 并 abort 图片字体，逐跳重做校验）；两条道都没进去时 `content_error` 带「旧快照」那句 
 [PASS] web_live          # 用本地 `tool/web/config.json` 里的元宝 key 真实调用两次（`王者荣耀 新英雄 2026` / `北京 天气 2026年11月4日`），各回 3 条且都对题；实测 `site` 是站点名、`date` 多为空、错误都在 `Response.Error`——解析口径与文档就是这么对不上，改这块前先看代码注释
 [PASS] system_prompt     # 默认提示词仅保留感觉与说话方式（无固定名字/经历），工具行动与主动记忆引导生效；整段全静态、不含任何运行时占位符，跨会话逐字节一致
-[PASS] presence_proactive # 发送通道一律先试可回：本轮批次有可回消息用它、没有就回看窗口内最近一条，同一个锚点的 msg_seq 接着上次排；锚点这本账落在 `reply_anchors` 表里，**进程重启也从上次接着排**、不会又从 1 开始撞上平台拒绝的重复 msg_id+msg_seq（`temp/test_proactive.py` 的跨重启场景直接查表核对）；锚点回满 5 次（群）/过期 → 无锚点，这一轮改主动发送（不带 msg_id/event_id）并受 `proactive_enabled` 与每分钟/每日闸门约束；每条发送的实际路径（被动/主动/降级）都落在 `sends` 里；回合外发言只剩一条路——任务到点开的那一轮（`pm.run_task`）同样先找锚点、过同一个主动闸门，锚点回满且主动关闭时返回 `blocked`，一场都不发、下一轮再试
-[PASS] task_rule         # 任务时间规则（`temp/test_task_rule.py`，全离线不碰库）：`parse_when` 只认固定写法（+30m/+2h/+1d/18:30/10-30 18:30/2026-10-30 18:30），非法与看不懂的都把合法写法回给用户，只说 `18:30` 而今天已过就滚明天、`MM-DD` 滚下一年；`parse_rule` 认中英两种说法并把 `monthly` 归一成 `monthly:<几号>`、`every:30m`/`every:2h`/`every:1d` 认单位；`rule_seconds` 与 `rule_label` 同一份口径（间隔下限校验、日志、面板都靠它）；`advance` 从**原本那一格**往后推（迟到两分钟发出的 8 点打卡，下一场仍是明天 8:00，钟点不漂）、`weekdays` 跳过周六日、`monthly:31` 在没 31 号的月份 clamp 到当月最后一天而下个月又回到 31 号（不锯齿式漂移）；`fmt_due`/`span_text` 的中文显示
-[PASS] task_tick         # task 三件套与巡检循环（`temp/test_task_tick.py`，全离线）：载荷是 `instruction`（到点交出去跑一个完整回合，不是念台词）；排与校验（空会话/空指令/超长/过去时间/超 `max_days`/超 `max_pending`、`repeat` 看不懂报错、间隔低于 `min_interval_sec` 被拒、`times` 只在填了 `repeat` 时生效且负数与超 `max_repeat_times` 被拒）、周期字段落库（`times=0`=一直排到被取消）、列表口径（待触发按到期从近到远、周期项带规则与「已跑/总场数」）、取消（按编号或唯一关键词，多条命中给候选，别人的除 L5 外撤不掉，**取消周期项一次停整条**）；状态流转：`sent`/`silence` 都算跑完并落定，`blocked` 不计失败、留 `pending` 下一轮重试，`error`/`denied` 各记一次失败、连着到 `max_failures` 才置 `failed`；周期逐场滚动、排满才退场、跑成一场就清零失败计数；错过宽限时一次性直接 `expired`、周期只跳过没赶上的场次（`fired_count` 不变）；统计与筛选/分页口径
-[PASS] task_sweep        # 任务历史退场（`temp/test_task_sweep.py`，真库离线）：各状态与逾期/今天/周期的统计；过了 `keep_history_days` 的终态行退场；整表超 `max_rows` 从最旧的历史行删起、不够删也绝不碰 `pending`；失败行的落定、面板改一次期就是重排（`fail_count` 清零）、再失败到上限才退场；单条删除与批量清理只认 `fired`/`cancelled`/`expired`/`failed`，条件全空（怕一句 `DELETE` 清了全表）拒绝执行；列表与计数共用同一份过滤条件（翻页数对不上就是这里）；面板与 CLI 用的「待跑任务」数同一口径
-[PASS] task_send         # 任务端到端跑完整回合（`temp/test_task_send.py`：真 Storage + 真出站 + 真 ToolExecutor，只把 QQ 网关换成记参数的假 bot、模型循环换成脚本）：到点真的开一个回合并执行指令里要的工具（`fetch`/`kv_get`/`kv_set` 都真调用）；正文走被动优先（带锚点 msg_id、同锚点第二条 seq 递增），回满才转主动；群聊里模型写的 `@昵称` 在 wire 上换成真 @；上一场存的值下一场读得到（「汇报增量」这条线）；`silence` 算跑完且一次出站都不发，`blocked`/`error`/`denied` 按各自失败口径落账；周期项在真链路上跑完一场并把自己的到期推到下一格（从原定格子推，不从"现在"推）
-[PASS] kvdb              # 简单存储（`temp/test_kvdb.py`，全离线）：存/取/列/删与 `kv_set` 回 `old`（算增量不用多一次 get）；会话之间互不可见（命名空间就是 `session_id`，模型选不了）；键带日期时 `kv_list` 取前缀即一条时间序、前缀里的 `%`/`_` 按字面量不当通配符、列表截断只截显示不改库；超上限明确报错，不静默截断也不挤掉旧数据；重启不丢、close 把 WAL 归并回主库；四件套共用一份 `tool/kvdb/config.json` 与数据目录
-[PASS] bash              # 宿主机命令的边界（`temp/test_bash.py`，离线）：只有归属等级 L5 放行，L2/L4 在执行期被拒（schema 照样全量下发，与 admin_manage 同口径）；退出码、stderr、工作目录、输出空白如实带回；`work_dir` 可配、配错明确报错；超时按时返回不把调用方挂住且不残留程；超 `max_output_chars` 截断并显式补省略号（截断不去空白——缩进与换行本身可能就是要看的东西）；本项目配置里的真实密钥值在输出里变成 `***`，长度 <6 的短值不误伤；机器上没有 bash 时明确报错；schema 与配置目录口径
-[PASS] renew_flat        # 续期时机（`temp/test_renew.py`）：**真发出去一条**才正式续期（`note_sent` → `st.renew()`，默认 30s 带抖动，本轮累计 ≤ `renew_max_sec`，每轮 `begin_round` 重新计）；只向模型发一次请求算"保命"（`note_request` → `keep_alive()`，把倒计时抬到至少还有一份在线时长，不累加）——请求发出去不代表一会儿会说话；离线时两种调用都不把截止点往前推（`reason` 不能写成一个没发生的续期）
+[PASS] presence_proactive # 发送通道一律先试可回：本轮批次有可回消息用它、没有就回看窗口内最近一条，同一个锚点的 msg_seq 接着上次排；锚点这本账落在 `reply_anchors` 表里，**进程重启也从上次接着排**、不会又从 1 开始撞上平台拒绝的重复 msg_id+msg_seq（`tests/regression/test_proactive.py` 的跨重启场景直接查表核对）；锚点回满 5 次（群）/过期 → 无锚点，这一轮改主动发送（不带 msg_id/event_id）并受 `proactive_enabled` 与每分钟/每日闸门约束；每条发送的实际路径（被动/主动/降级）都落在 `sends` 里；回合外发言只剩一条路——任务到点开的那一轮（`pm.run_task`）同样先找锚点、过同一个主动闸门，锚点回满且主动关闭时返回 `blocked`，一场都不发、下一轮再试
+[PASS] task_rule         # 任务时间规则（`tests/regression/test_task_rule.py`，全离线不碰库）：`parse_when` 只认固定写法（+30m/+2h/+1d/18:30/10-30 18:30/2026-10-30 18:30），非法与看不懂的都把合法写法回给用户，只说 `18:30` 而今天已过就滚明天、`MM-DD` 滚下一年；`parse_rule` 认中英两种说法并把 `monthly` 归一成 `monthly:<几号>`、`every:30m`/`every:2h`/`every:1d` 认单位；`rule_seconds` 与 `rule_label` 同一份口径（间隔下限校验、日志、面板都靠它）；`advance` 从**原本那一格**往后推（迟到两分钟发出的 8 点打卡，下一场仍是明天 8:00，钟点不漂）、`weekdays` 跳过周六日、`monthly:31` 在没 31 号的月份 clamp 到当月最后一天而下个月又回到 31 号（不锯齿式漂移）；`fmt_due`/`span_text` 的中文显示
+[PASS] task_tick         # task 三件套与巡检循环（`tests/regression/test_task_tick.py`，全离线）：载荷是 `instruction`（到点交出去跑一个完整回合，不是念台词）；排与校验（空会话/空指令/超长/过去时间/超 `max_days`/超 `max_pending`、`repeat` 看不懂报错、间隔低于 `min_interval_sec` 被拒、`times` 只在填了 `repeat` 时生效且负数与超 `max_repeat_times` 被拒）、周期字段落库（`times=0`=一直排到被取消）、列表口径（待触发按到期从近到远、周期项带规则与「已跑/总场数」）、取消（按编号或唯一关键词，多条命中给候选，别人的除 L5 外撤不掉，**取消周期项一次停整条**）；状态流转：`sent`/`silence` 都算跑完并落定，`blocked` 不计失败、留 `pending` 下一轮重试，`error`/`denied` 各记一次失败、连着到 `max_failures` 才置 `failed`；周期逐场滚动、排满才退场、跑成一场就清零失败计数；错过宽限时一次性直接 `expired`、周期只跳过没赶上的场次（`fired_count` 不变）；统计与筛选/分页口径
+[PASS] task_sweep        # 任务历史退场（`tests/regression/test_task_sweep.py`，真库离线）：各状态与逾期/今天/周期的统计；过了 `keep_history_days` 的终态行退场；整表超 `max_rows` 从最旧的历史行删起、不够删也绝不碰 `pending`；失败行的落定、面板改一次期就是重排（`fail_count` 清零）、再失败到上限才退场；单条删除与批量清理只认 `fired`/`cancelled`/`expired`/`failed`，条件全空（怕一句 `DELETE` 清了全表）拒绝执行；列表与计数共用同一份过滤条件（翻页数对不上就是这里）；面板与 CLI 用的「待跑任务」数同一口径
+[PASS] task_send         # 任务端到端跑完整回合（`tests/regression/test_task_send.py`：真 Storage + 真出站 + 真 ToolExecutor，只把 QQ 网关换成记参数的假 bot、模型循环换成脚本）：到点真的开一个回合并执行指令里要的工具（`fetch`/`kv_get`/`kv_set` 都真调用）；正文走被动优先（带锚点 msg_id、同锚点第二条 seq 递增），回满才转主动；群聊里模型写的 `@昵称` 在 wire 上换成真 @；上一场存的值下一场读得到（「汇报增量」这条线）；`silence` 算跑完且一次出站都不发，`blocked`/`error`/`denied` 按各自失败口径落账；周期项在真链路上跑完一场并把自己的到期推到下一格（从原定格子推，不从"现在"推）
+[PASS] kvdb              # 简单存储（`tests/regression/test_kvdb.py`，全离线）：存/取/列/删与 `kv_set` 回 `old`（算增量不用多一次 get）；会话之间互不可见（命名空间就是 `session_id`，模型选不了）；键带日期时 `kv_list` 取前缀即一条时间序、前缀里的 `%`/`_` 按字面量不当通配符、列表截断只截显示不改库；超上限明确报错，不静默截断也不挤掉旧数据；重启不丢、close 把 WAL 归并回主库；四件套共用一份 `tool/kvdb/config.json` 与数据目录
+[PASS] bash              # 宿主机命令的边界（`tests/regression/test_bash.py`，离线）：只有归属等级 L5 放行，L2/L4 在执行期被拒（schema 照样全量下发，与 admin_manage 同口径）；退出码、stderr、工作目录、输出空白如实带回；`work_dir` 可配、配错明确报错；超时按时返回不把调用方挂住且不残留程；超 `max_output_chars` 截断并显式补省略号（截断不去空白——缩进与换行本身可能就是要看的东西）；本项目配置里的真实密钥值在输出里变成 `***`，长度 <6 的短值不误伤；机器上没有 bash 时明确报错；schema 与配置目录口径
+[PASS] renew_flat        # 续期时机（`tests/regression/test_renew.py`）：**真发出去一条**才正式续期（`note_sent` → `st.renew()`，默认 30s 带抖动，本轮累计 ≤ `renew_max_sec`，每轮 `begin_round` 重新计）；只向模型发一次请求算"保命"（`note_request` → `keep_alive()`，把倒计时抬到至少还有一份在线时长，不累加）——请求发出去不代表一会儿会说话；离线时两种调用都不把截止点往前推（`reason` 不能写成一个没发生的续期）
 [PASS] presence_fail     # 发送失败隔离（失效会话把这批记成 `reply_state=failed`，不中断其余会话积压）
 [PASS] target_derive     # 发送目标反查（session_id 内部主键 ≠ openid，从 sessions.key 取完整 openid；c2c/group 双场景）
 [PASS] msg_seq           # 同一锚点的回复序号递增且不复用（下一格记在 `reply_anchors.next_seq` 里，回合内每发一段 +1），被动失败自动降级主动发送
@@ -716,17 +716,17 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] web_ui_env        # 本轮布局实测（533px 窄窗，命中 ≤620 移动端规则）：仪表盘「调用/开销」两组（识图独立、输入/输出/缓存命中率/费用）与「运行环境」卡渲染、会话表「待处理」列 + 上线事件折进状态格（空闲列隐藏）、会话详情只看消息 / 待处理 / 最近发言 / 作息（摘要段已随会话摘要一起去掉）、工具页等级徽标（L2 普通…）、设置页 6 张卡 39 个字段读写（含「满窗一次归档（条）」）、侧栏显示对话模型；无 JS 报错、无横向溢出；`POST /api/config` 拒绝 llm.api_key/vision.api_key/web.token，接受 vision.model、llm.pricing.* 与 llm.context.archive_overflow_messages，负数单价被拒；「需重启」徽标只挂在 `vision.timeout_sec` 上（19px 高、不越出字段列宽，标签首个文本节点仍是「超时 (s)」，非法数字提示不带徽标字样）
 [PASS] web_static        # web/ 前端拆分托管（/ + /static）、无内联脚本/样式（CSP）、手机端日志行重排与筛选控件自适应；`GET /` 返回前只把 `{{VERSION}}` 占位换成 `ggbot.__version__`，前端不留第二份版本号
 [PASS] version_badge     # 发版口径：升 `__version__` 后 `GET /` 的 HTML 里三处版本位（标签页标题 / 登录卡 / 侧栏徽标）全是新版本号且不留 `{{VERSION}}` 占位；`index.html` 源文件仍是 3 个占位符、且不含 `v<版本号>` 之类写死的版本号（发版只改 `ggbot/__init__.py` 一处）
-[PASS] web_task          # 任务页接口与前端拆分（`temp/test_web_task.py`，TestClient + 临时库）：`GET /api/page/task` 默认只列在排且按到期时间从近到远（逾期那条排最前）、`limit` 夹在合法区间、`offset` 翻页时 `total` 与 `items` 用同一份筛选条件（`session_id`/`status`/`q` 三样都算进 total）、`status=all`/`failed` 出对应行、每行带后端算好的 `rule_label`（面板不再自己映射）、`stats` 是**全表口径**（不跟着筛选走，免得顶上数字和列表对不上）且「今天要跑」从"现在"起算不重复计逾期、`limits` 回显 `tool/task/config.json` 那几项；`POST /api/tasks/{id}/cancel` 只把 pending 置 cancelled（非 pending 400、无此 id 404）；`PUT /api/tasks/{id}` 改时间/指令（指令压掉连续空白、超 `max_instruction_chars` 与空指令 400、两个字段都不给 400、过去时间与超 `max_days` 400、终态 400、无此 id 404、行刚被巡检推走时 409），改时间只收浏览器算出的绝对 unix 秒；`failed` 行改一次期就回到 pending 且 `fail_count` 清零（重排）；`DELETE /api/tasks/{id}` 物理删一行；`DELETE /api/tasks` 批量清理必须带条件（无条件 400 且提示写清「条件」、`status=pending` 直接拒绝、按会话/状态/`before_days` 各删对号）；`POST /api/tasks/sweep` 回 `aged/over/total/keep_days` 且不碰 pending；任务工具未挂载时页面仍出数据（`limits` 全为 null）而改期/`sweep` 返回 503（直接走表的批量清理不依赖工具）；未登录仍然要挡（401/403）；前端拆分守护——`index.html` 引用的每个 `/static/` 文件都存在、`js/` 与 `css/` 里没有一个漏引或多余、顺序为 util 最先 / events 最后 / responsive 最后、`task.js` 在 `refresh.js` 之前，`data-page="task"` + `#page-task` + 三个筛选控件 + 列表容器 + 「载入更多」都在，任务页的每个动作在 HTML 里有出处、在 `events.js` 里有分支
+[PASS] web_task          # 任务页接口与前端拆分（`tests/regression/test_web_task.py`，TestClient + 临时库）：`GET /api/page/task` 默认只列在排且按到期时间从近到远（逾期那条排最前）、`limit` 夹在合法区间、`offset` 翻页时 `total` 与 `items` 用同一份筛选条件（`session_id`/`status`/`q` 三样都算进 total）、`status=all`/`failed` 出对应行、每行带后端算好的 `rule_label`（面板不再自己映射）、`stats` 是**全表口径**（不跟着筛选走，免得顶上数字和列表对不上）且「今天要跑」从"现在"起算不重复计逾期、`limits` 回显 `tool/task/config.json` 那几项；`POST /api/tasks/{id}/cancel` 只把 pending 置 cancelled（非 pending 400、无此 id 404）；`PUT /api/tasks/{id}` 改时间/指令（指令压掉连续空白、超 `max_instruction_chars` 与空指令 400、两个字段都不给 400、过去时间与超 `max_days` 400、终态 400、无此 id 404、行刚被巡检推走时 409），改时间只收浏览器算出的绝对 unix 秒；`failed` 行改一次期就回到 pending 且 `fail_count` 清零（重排）；`DELETE /api/tasks/{id}` 物理删一行；`DELETE /api/tasks` 批量清理必须带条件（无条件 400 且提示写清「条件」、`status=pending` 直接拒绝、按会话/状态/`before_days` 各删对号）；`POST /api/tasks/sweep` 回 `aged/over/total/keep_days` 且不碰 pending；任务工具未挂载时页面仍出数据（`limits` 全为 null）而改期/`sweep` 返回 503（直接走表的批量清理不依赖工具）；未登录仍然要挡（401/403）；前端拆分守护——`index.html` 引用的每个 `/static/` 文件都存在、`js/` 与 `css/` 里没有一个漏引或多余、顺序为 util 最先 / events 最后 / responsive 最后、`task.js` 在 `refresh.js` 之前，`data-page="task"` + `#page-task` + 三个筛选控件 + 列表容器 + 「载入更多」都在，任务页的每个动作在 HTML 里有出处、在 `events.js` 里有分支
 [PASS] web_ui_task       # 任务页浏览器实测（本地预览服务 + 无头窗口截图核对，1440×900 / 1280×800 / 390×844、暗色与浅色两套，控制台无 JS 报错、无横向溢出）：待触发按「已经过点 / 今天要跑 / 这周之内 / 以后」四堆 + 「历史」一堆，每堆自己按到期时间排序（「全部」视图里后端按落定时间排的历史混进待触发就没有方向了）；顶栏一行统计与筛选（状态/会话/关键词）；周期行挂「每天 已跑 0」「每周 0/8」徽标，终态行挂状态徽标与「落定 <时间>」，失败行显示「失败 2 · 模型请求或工具报错（详情见日志）」并把按钮换成「重排」；行内「改期 / 取消 / 删除」——改弹窗预填 datetime-local 与指令且**只发人真动过的那一格**（逾期项的时间本来就是过去的，改个错别字不该被「必须是将来」挡回来），保存后 toast 报新时间；清理历史弹窗按状态实时给出条数再确认删除；「按保留期清理」确认后 toast「到期删 0 · 超限删 0（剩 N 条）」；首屏拉满后点「载入更多」把窗口撑大、按钮消失、计数跟着改；5 秒一轮的重画保持列表滚动位置（读到一半不被弹回顶部）；手机端列折进行内、操作按钮仍点得到
 
-[PASS] web_emojis        # 表情包页（`temp/test_web_emojis.py`）：`GET /api/emojis` 列的就是目录里的图（库目录与旧 stickers//user/ 子目录并列、手动丢进去的当场出现、删掉的条目失效），回 file/desc/added_at/url/use_count/last_used_at/has_vec 与 mode/上限，既不给向量也没有来源字段；浏览只读——不写索引、不建向量与使用统计文件；`PUT /emoji/<rel>` 改描述（清空退回文件名、超长 400、不在库里 404）、`DELETE /emoji/<rel>` 连图片文件一起删、`POST /api/emojis/import?name=` 收原始字节上传并按摘要去重（非图片 / 空文件 400），三个写动作都要登录；`GET /emoji/<rel>` 出图且 `Cache-Control: private`，非图片 / 不存在 / `%2e%2e%2f` 越界一律 404；扫目录缓存：库目录一变立刻重扫，没变时 TTL 内复用同一次结果，`?force=1` 强制重扫；面板不再有来源筛选与内置/收藏徽标（「内置默认」这个词现在人设页也在用，所以这条只查表情页那一段 markup），表情页不进 1s 轮询；消息流整页下线（`js/messages.js` 删除、侧栏 10 项、util/nav/poll/refresh/events/sessions 里不再残留 `refreshMessages` 与 `#msg-` 接线），`/api/messages` 保留给仪表盘「最近消息」
-[PASS] web_nav           # 侧栏分组的结构契约（`temp/test_web_nav.py`，解析 index.html，不需要浏览器）：四组十项、组名与归属固定（现场=dash/logs、对话=sessions/task、知识=memory/emojis/persona、配置=settings/permissions/tools）、可见组名 == `aria-label` 且每组带 `role=group`、`data-page` 与 `#page-*` 与 `PAGE_META` 与 `PAGE_RENDER` 是同一批十个且顺序一致、默认只有 dash 高亮并带 `aria-current="page"`（nav.js 切换时同步增删）、收起态（`.app.rail`）藏文字靠 `clip-path` + `position:absolute` 的 sr-only 写法而不是 `display:none`（否则按钮的可访问名一起没了），组名才用 `display:none` 藏、主题按钮在侧栏之外
-[PASS] web_page          # 按页面的读模型（`temp/test_web_page.py`，TestClient + 临时库）：侧栏十页 == 后端 `PAGES` == 前端 `PAGE_RENDER`；每页快照的键正好是该页渲染函数从 `d` 上取的键（不多给也不少给，少给就是白屏）；`/api/page/<name>` 未登录 401、未知页 404；`/api/shell` 一次往返里 `presence.status()` 只算一次并带 `runtime`/`env`；按资源开的旧 GET（status/stats/sessions/messages/logs/memories/memories-search/tasks/tools/config/emojis/actors/system-prompt）逐个断言已不存在；`PAGE_LIVE` 只留 dash/task/logs 三页，其余页面进出才拉；`PAGE_PARAMS` 里日志/记忆/任务各自读自己的控件，`PAGE_HOLD.persona` 挡住未保存时的自动重载
-[PASS] single_source     # 面板这些数只有一份来源（`temp/test_single_source.py`，TestClient + 真 ToolExecutor）：`kind_of` / `clamp_importance` 把脏值收进区间（空与不认识的类别落到 `KIND_LABELS` 第一类、越界的重要度贴上下界）；`POST /api/memories` 落库前归一（`kind=瞎写` + `importance=99` 进库是 `profile` / 5）；`PUT` 与整组 `DELETE` 的 400 文案 == 用 `KIND_LABELS` 拼的那句；记忆页快照带 `kinds` / `importance_min` / `importance_max`；工具页与权限页的 `levels` 逐字节相等且 == `readers.level_contract()`（名字表、`max_level`、`locked_level`、`locked_name`）；人设页带 `max_chars`；日志不传 `lines` 时正好回 `LOG_LINES_DEFAULT` 行（造 460 行只给 400，传 `lines=50` 才给 50）；`memory_add` 发给模型的 schema `enum` 就是 `list(KIND_LABELS)`、描述里的区间跟着常量；`admin_manage` 发给模型的等级说明含 `0 禁止` 与 `5 归属` 这两端、`min_level` 就是 `LEVEL_MAX`、`help` 给 `LEVEL_MAX+1` 档且那句「6 为永久锁」由 `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` 拼；**静态扫描**：`index.html` + `js/*.js` + `tool/admin/permissions.py` 去掉注释后不许再出现类别叫法、`L\d 档位名`、`locked_name`、字数上限、★ 串、`lines:` 或 `p.limit`（注释里举例可以，所以先剥注释；已用注入样本反证过扫描不是空跑）
-[PASS] web_theme         # 双主题的令牌契约（`temp/test_web_theme.py`，离线）：颜色字面量只准出现在 `base.css`（`mask-image` 的 `#000` 是遮罩形状，放行）；每个 `var(--x)` 都在 `:root` 声明过，没有拼错名也没漏浅色覆盖；暗色定义的颜色令牌浅色必须覆盖——只由 `rgba(var(--*-ch), a)` 派生的豁免（通道一变淡底自己跟着变）；浅色七条信号通道全部比暗色更暗；`--live` 当字色落在 `--bg`/`--panel-2` 上 ≥4.5:1、白字压主按钮实底 ≥4.5:1，浅色墨色阶梯（faint/muted/ink-*）每档 ≥4.5:1；**淡底（.10 alpha，覆盖小牌 .09~.1、标签 .08、危险按钮 .07 那批）与日志暗格上的小字逐个反解**——两主题最差 4.55:1（暗色 `--ink-off` 压在 `--idle-ch` 淡底 / panel-2），这就是「通道只当底、字走 `--ink-*`」那条规则的量化版本；主题脚本的位置钉死：`theme.js` 在 `</head>` 内、样式表之后、body 之前，body 里不许再出现一次，`theme.js` 里不许抄颜色，`<meta name="color-scheme" content="dark light">` 必须在 head
-[PASS] web_persona       # 人设页（`temp/test_web_persona.py`）：老 config 没有 `llm.system_prompt` 时加载即补空串（`set_by_path` 才写得进去）；留空/全空白 = 用代码里的内置默认，写进去后常驻的 PresenceManager 下一轮就换新人设（无需重启），`cfg.save()` 落盘重开仍在；`GET/POST /api/system-prompt` 未登录 401、回执含 `custom/default/effective/is_custom/max_chars`、清空保存回到内置默认、超过 20000 字 400；`llm.system_prompt` 不在设置白名单里，走 `POST /api/config` 会被记 `rejected`（人设只有一条写入路径）；前端接线：导航项 / `page-persona` / `persona.js` 引用 / `PAGE_META` / 三个按钮都在，编辑框不带 `data-path`（通用设置保存碰不到它），`poll.js` 与 `refreshAll` 都不碰它（正在打字不会被 1s 轮询冲掉），有未保存改动时切页回来仍是原样；浏览器实测（1440×900 与 390×844，无 JS 报错、无横向溢出）：进页面显示内置默认那 1551 字 + 徽标「内置默认」→ 改成一句话保存 → 徽标变「自定义」、toast「人设已保存，下一轮生效」、重载后编辑框仍是新内容 → 清空保存回到「内置默认」；「填入内置默认」把 1551 字灌回编辑框；粘 20001 字页脚变红并报「系统提示词最长 20000 字，现在 20001 字」，服务端旧值不动，绕过前端直接 POST 也拿到同一句 400
+[PASS] web_emojis        # 表情包页（`tests/regression/test_web_emojis.py`）：`GET /api/emojis` 列的就是目录里的图（库目录与旧 stickers//user/ 子目录并列、手动丢进去的当场出现、删掉的条目失效），回 file/desc/added_at/url/use_count/last_used_at/has_vec 与 mode/上限，既不给向量也没有来源字段；浏览只读——不写索引、不建向量与使用统计文件；`PUT /emoji/<rel>` 改描述（清空退回文件名、超长 400、不在库里 404）、`DELETE /emoji/<rel>` 连图片文件一起删、`POST /api/emojis/import?name=` 收原始字节上传并按摘要去重（非图片 / 空文件 400），三个写动作都要登录；`GET /emoji/<rel>` 出图且 `Cache-Control: private`，非图片 / 不存在 / `%2e%2e%2f` 越界一律 404；扫目录缓存：库目录一变立刻重扫，没变时 TTL 内复用同一次结果，`?force=1` 强制重扫；面板不再有来源筛选与内置/收藏徽标（「内置默认」这个词现在人设页也在用，所以这条只查表情页那一段 markup），表情页不进 1s 轮询；消息流整页下线（`js/messages.js` 删除、侧栏 10 项、util/nav/poll/refresh/events/sessions 里不再残留 `refreshMessages` 与 `#msg-` 接线），`/api/messages` 保留给仪表盘「最近消息」
+[PASS] web_nav           # 侧栏分组的结构契约（`tests/regression/test_web_nav.py`，解析 index.html，不需要浏览器）：四组十项、组名与归属固定（现场=dash/logs、对话=sessions/task、知识=memory/emojis/persona、配置=settings/permissions/tools）、可见组名 == `aria-label` 且每组带 `role=group`、`data-page` 与 `#page-*` 与 `PAGE_META` 与 `PAGE_RENDER` 是同一批十个且顺序一致、默认只有 dash 高亮并带 `aria-current="page"`（nav.js 切换时同步增删）、收起态（`.app.rail`）藏文字靠 `clip-path` + `position:absolute` 的 sr-only 写法而不是 `display:none`（否则按钮的可访问名一起没了），组名才用 `display:none` 藏、主题按钮在侧栏之外
+[PASS] web_page          # 按页面的读模型（`tests/regression/test_web_page.py`，TestClient + 临时库）：侧栏十页 == 后端 `PAGES` == 前端 `PAGE_RENDER`；每页快照的键正好是该页渲染函数从 `d` 上取的键（不多给也不少给，少给就是白屏）；`/api/page/<name>` 未登录 401、未知页 404；`/api/shell` 一次往返里 `presence.status()` 只算一次并带 `runtime`/`env`；按资源开的旧 GET（status/stats/sessions/messages/logs/memories/memories-search/tasks/tools/config/emojis/actors/system-prompt）逐个断言已不存在；`PAGE_LIVE` 只留 dash/task/logs 三页，其余页面进出才拉；`PAGE_PARAMS` 里日志/记忆/任务各自读自己的控件，`PAGE_HOLD.persona` 挡住未保存时的自动重载
+[PASS] single_source     # 面板这些数只有一份来源（`tests/regression/test_single_source.py`，TestClient + 真 ToolExecutor）：`kind_of` / `clamp_importance` 把脏值收进区间（空与不认识的类别落到 `KIND_LABELS` 第一类、越界的重要度贴上下界）；`POST /api/memories` 落库前归一（`kind=瞎写` + `importance=99` 进库是 `profile` / 5）；`PUT` 与整组 `DELETE` 的 400 文案 == 用 `KIND_LABELS` 拼的那句；记忆页快照带 `kinds` / `importance_min` / `importance_max`；工具页与权限页的 `levels` 逐字节相等且 == `readers.level_contract()`（名字表、`max_level`、`locked_level`、`locked_name`）；人设页带 `max_chars`；日志不传 `lines` 时正好回 `LOG_LINES_DEFAULT` 行（造 460 行只给 400，传 `lines=50` 才给 50）；`memory_add` 发给模型的 schema `enum` 就是 `list(KIND_LABELS)`、描述里的区间跟着常量；`admin_manage` 发给模型的等级说明含 `0 禁止` 与 `5 归属` 这两端、`min_level` 就是 `LEVEL_MAX`、`help` 给 `LEVEL_MAX+1` 档且那句「6 为永久锁」由 `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` 拼；**静态扫描**：`index.html` + `js/*.js` + `tool/admin/permissions.py` 去掉注释后不许再出现类别叫法、`L\d 档位名`、`locked_name`、字数上限、★ 串、`lines:` 或 `p.limit`（注释里举例可以，所以先剥注释；已用注入样本反证过扫描不是空跑）
+[PASS] web_theme         # 双主题的令牌契约（`tests/regression/test_web_theme.py`，离线）：颜色字面量只准出现在 `base.css`（`mask-image` 的 `#000` 是遮罩形状，放行）；每个 `var(--x)` 都在 `:root` 声明过，没有拼错名也没漏浅色覆盖；暗色定义的颜色令牌浅色必须覆盖——只由 `rgba(var(--*-ch), a)` 派生的豁免（通道一变淡底自己跟着变）；浅色七条信号通道全部比暗色更暗；`--live` 当字色落在 `--bg`/`--panel-2` 上 ≥4.5:1、白字压主按钮实底 ≥4.5:1，浅色墨色阶梯（faint/muted/ink-*）每档 ≥4.5:1；**淡底（.10 alpha，覆盖小牌 .09~.1、标签 .08、危险按钮 .07 那批）与日志暗格上的小字逐个反解**——两主题最差 4.55:1（暗色 `--ink-off` 压在 `--idle-ch` 淡底 / panel-2），这就是「通道只当底、字走 `--ink-*`」那条规则的量化版本；主题脚本的位置钉死：`theme.js` 在 `</head>` 内、样式表之后、body 之前，body 里不许再出现一次，`theme.js` 里不许抄颜色，`<meta name="color-scheme" content="dark light">` 必须在 head
+[PASS] web_persona       # 人设页（`tests/regression/test_web_persona.py`）：老 config 没有 `llm.system_prompt` 时加载即补空串（`set_by_path` 才写得进去）；留空/全空白 = 用代码里的内置默认，写进去后常驻的 PresenceManager 下一轮就换新人设（无需重启），`cfg.save()` 落盘重开仍在；`GET/POST /api/system-prompt` 未登录 401、回执含 `custom/default/effective/is_custom/max_chars`、清空保存回到内置默认、超过 20000 字 400；`llm.system_prompt` 不在设置白名单里，走 `POST /api/config` 会被记 `rejected`（人设只有一条写入路径）；前端接线：导航项 / `page-persona` / `persona.js` 引用 / `PAGE_META` / 三个按钮都在，编辑框不带 `data-path`（通用设置保存碰不到它），`poll.js` 与 `refreshAll` 都不碰它（正在打字不会被 1s 轮询冲掉），有未保存改动时切页回来仍是原样；浏览器实测（1440×900 与 390×844，无 JS 报错、无横向溢出）：进页面显示内置默认那 1551 字 + 徽标「内置默认」→ 改成一句话保存 → 徽标变「自定义」、toast「人设已保存，下一轮生效」、重载后编辑框仍是新内容 → 清空保存回到「内置默认」；「填入内置默认」把 1551 字灌回编辑框；粘 20001 字页脚变红并报「系统提示词最长 20000 字，现在 20001 字」，服务端旧值不动，绕过前端直接 POST 也拿到同一句 400
 [PASS] temp_video_policy # 视频附件不下载 + temp 过期文件清理
-[PASS] deploy_scripts    # 部署脚本离线回归（`temp/test_deploy_scripts.py`，只用 bash 与临时目录，不碰服务器）：`deploy/*.sh` 与两个 unix 启动脚本 `bash -n` 通过且都是 LF；`render_unit` 把模板里写死的 `/root/GGBot` 换成传入的/当前项目根（`WorkingDirectory`/`ExecStart` 两处都换、不留旧路径、`LimitNOFILE` 不动），`apply_unit` 对同一目标第二次判定「已是最新」且不再 `daemon-reload`；`web_probe` 五种配置（缺失/关面板/自定义端口/无 web 段/坏 JSON）都按代码默认口径给出 `on|off 端口`；`bot_pids` 对认不出的项目根返回空且退出 0；`deploy/rsync-filter.txt` 逐条盯住 17 条排除（含 `*.db.bak-*`，`--reset-db` 的库备份不能被 `--delete` 顺手清了）与 2 条放行、不含 `#`/`;` 注释行、不碰 `config.example.json`，两行 `+` 排在 `- tool/emoji/**` 之前，并按「首个匹配生效」的口径算出表情目录四个 `.py` 加 `config.example.json` 到得了服务器、`index.json`/图片/`config.json`/`usage.json` 到不了（本机没有 rsync，匹配器在测试里现写一份）；workflow 用 `--filter="merge deploy/rsync-filter.txt"` 引用这份、不再有内联 heredoc、没有 `--delete-excluded`；三个启动脚本的探测模块名一致、与 `requirements.txt` 一一对应，并覆盖代码里所有直接 import 的第三方（例外两类：`pydantic` 由 fastapi 带装；AST 认出被 `try/except ImportError` 护住的可选增强，如 `playwright`——故意不进清单也没进探测，没装就降级）；unit 的 `ExecStart` 不带 `--log-level`；`deploy_server.sh` systemd 分支的现场是 `journalctl` 而 `stdout.log` 只在 nohup 分支 tail
+[PASS] deploy_scripts    # 部署脚本离线回归（`tests/regression/test_deploy_scripts.py`，只用 bash 与临时目录，不碰服务器）：`deploy/*.sh` 与两个 unix 启动脚本 `bash -n` 通过且都是 LF；`render_unit` 把模板里写死的 `/root/GGBot` 换成传入的/当前项目根（`WorkingDirectory`/`ExecStart` 两处都换、不留旧路径、`LimitNOFILE` 不动），`apply_unit` 对同一目标第二次判定「已是最新」且不再 `daemon-reload`；`web_probe` 五种配置（缺失/关面板/自定义端口/无 web 段/坏 JSON）都按代码默认口径给出 `on|off 端口`；`bot_pids` 对认不出的项目根返回空且退出 0；`deploy/rsync-filter.txt` 逐条盯住 17 条排除（含 `*.db.bak-*`，`--reset-db` 的库备份不能被 `--delete` 顺手清了）与 2 条放行、不含 `#`/`;` 注释行、不碰 `config.example.json`，两行 `+` 排在 `- tool/emoji/**` 之前，并按「首个匹配生效」的口径算出表情目录四个 `.py` 加 `config.example.json` 到得了服务器、`index.json`/图片/`config.json`/`usage.json` 到不了（本机没有 rsync，匹配器在测试里现写一份）；workflow 用 `--filter="merge deploy/rsync-filter.txt"` 引用这份、不再有内联 heredoc、没有 `--delete-excluded`；三个启动脚本的探测模块名一致、与 `requirements.txt` 一一对应，并覆盖代码里所有直接 import 的第三方（例外两类：`pydantic` 由 fastapi 带装；AST 认出被 `try/except ImportError` 护住的可选增强，如 `playwright`——故意不进清单也没进探测，没装就降级）；unit 的 `ExecStart` 不带 `--log-level`；`deploy_server.sh` systemd 分支的现场是 `journalctl` 而 `stdout.log` 只在 nohup 分支 tail
 ```
 
 > 未覆盖：QQ 真实收发（需机器人上线 + 群内实测）；富媒体的实发——`send_voice` 的 SILK 上传、`generate_image` 的产物、`send_emoji` 的表情图（需真实群；本地文件走 base64 直传）；**群全量事件只用 `msg_id`（不带 `event_id`）的被动回复是否真被平台受理**——官方文档写明该事件的 `id` 可用于被动回复，本机没有实测条件，判断依据是之前带上 `event_id` 时被拒（40034027）。若线上仍被拒，日志会有 `被动回复失败，降级主动发送: …`，消息照发不丢，只是白耗一次请求；真出现这种情况就看那条警告的返回码，把 `on_group_message_create` 的 `passive_ok` 改回 False 即可退回旧行为。**2026-11-09 起了这条已经有现场证据**：翻这几天的线上日志，105 条 `40034005 回复消息msg_id已过期` 后面紧跟一条 `被动回复失败，降级主动发送`，消息照发不丢——说明带 msg_id 的被动回复**确实被平台受理过**（不是每次都被拒，只是锚点过期）。不是受控实验，只是线上现场。到点任务的实发（需真实群 + 等一个到期时间）同样没测——尤其**真模型拿到 `【定时任务触发】` 那一轮到底会不会真去调 `fetch`/`kv_get`、汇报得像不像人话**，离线用例只钉住了链路走得通与状态落得对，措辞质量要上线后看那行 `任务到期跑完 #id（已汇报）` 与它上下文里的 LLM 行；周期项「跑一场滚下一场」在线上跨天滚动、停机一晚后那行 `任务跳过 N 场未跑`、以及 `bash` 在真服务器上的超时与脱敏，都只做了离线验证。记忆的取代判定用假 LLM 固定了四种回执（new/update/drop/retire）与各种畸形回执，**真模型判得准不准、embedding 服务这一轮是否还通**都要看线上那行 `历史归档 … → 记忆 新增 a · 改写 b · 作废 c`——本轮没有再打真实的 `/embeddings` 调用（会实际计费），向量路径由注入假向量的本地用例覆盖。
