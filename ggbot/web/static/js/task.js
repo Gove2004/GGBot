@@ -249,11 +249,11 @@ function openTaskPurge() {
        <option value="">全部会话</option>${sess}</select></label>
      <label class="field"><span>再限定</span><select id="task-purge-days" class="sel">
        <option value="">不看时间</option>
-       <option value="7">到期时间在 7 天以前</option>
-       <option value="30">到期时间在 30 天以前</option>
-       <option value="90">到期时间在 90 天以前</option>
+       <option value="7">落定时间在 7 天以前</option>
+       <option value="30">落定时间在 30 天以前</option>
+       <option value="90">落定时间在 90 天以前</option>
      </select></label>
-     <p class="card-sub">在排的任务不在清理范围里——它们要停下得逐条「取消」。</p>`,
+     <p class="card-sub">在排的任务不在清理范围里——它们要停下得逐条「取消」。时间按落定（跑完/取消/过期/失败）那一刻算，不是到期时间。</p>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn danger" data-action="task-purge-run">删除</button>`
   );

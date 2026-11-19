@@ -457,7 +457,7 @@ def build_parser() -> argparse.ArgumentParser:
                     choices=["fired", "cancelled", "expired", "failed"])
     sp.add_argument("--session", default=None)
     sp.add_argument("--before-days", type=int, default=None, dest="before_days",
-                    help="只删到期时间在这之前的")
+                    help="只删落定时间（跑完/取消/过期/失败那一刻）在这之前的")
     sp.add_argument("--yes", action="store_true")
 
     sp = ssub.add_parser("sweep", help="按保留天数与总行数上限清理历史")
