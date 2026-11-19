@@ -103,7 +103,7 @@ check("清单每行都是 filter 规则（理由写在 README，不写注释）"
       all(ln.startswith(("- ", "+ ")) for ln in rules),
       [ln for ln in rules if not ln.startswith(("- ", "+ "))])
 must = [".git/", ".github/", ".venv/", "__pycache__/", "*.pyc", "config.json",
-        "*.db", "*.db-wal", "*.db-shm", "*.db.bak-*", ".bot.lock", "temp/",
+        "*.db", "*.db-wal", "*.db-shm", "*.db.bak-*", ".bot.lock", "temp/", "tests/",
         "tool/media/emoji/", "tool/media/audio/", "tool/web/search_usage.json"]
 for m in must:
     check(f"清单排掉 {m}", f"- {m}" in rules)
@@ -120,6 +120,8 @@ check("放行行排在 - tool/emoji/** 之前（rsync 首个匹配生效，与 .
 # 本机没有 rsync，就用一份照 rsync 口径的最小匹配器把清单跑一遍：`*` 不跨 /、`**` 跨 /，
 # 不含 / 的模式按文件名匹配，第一条命中的规则说了算（放行行写回排除行后面，这里会立刻红）
 def _pattern_re(pat):
+    # 目录模式结尾的 / 不进字面量：排掉目录=排掉里面全部，统一成「目录名 + 可选的 /后续路径」
+    pat = pat.rstrip("/")
     out, i = [], 0
     while i < len(pat):
         if pat[i:i + 2] == "**":
@@ -134,15 +136,15 @@ def _pattern_re(pat):
         else:
             out.append(re.escape(pat[i]))
             i += 1
-    # 目录模式（结尾带 /）排掉整个目录=排掉里面的全部；`tool/emoji/**` 那类 `**` 已经能吃掉后续路径
     return "^(?:" + "".join(out) + r")(?:/.*)?$"
 
 
 def is_sent(rel):
     for line in rules:
         kind, pat = line[0], line[2:]
-        # 模式里没有斜杠 → 只比文件名（rsync 口径），有斜杠 → 比传输根下面的完整相对路径
-        target = rel.rsplit("/", 1)[-1] if "/" not in pat.rstrip("/") else rel
+        # 模式里没有斜杠 → 只比文件名（rsync 口径）；有斜杠（含结尾的目录斜杠）→ 比完整相对路径。
+        # 结尾带 / 的是目录模式，rstrip 掉再判"有没有斜杠"会把 temp/、tests/ 误当成文件名
+        target = rel.rsplit("/", 1)[-1] if "/" not in pat.rstrip("/") and not pat.endswith("/") else rel
         if re.match(_pattern_re(pat), target):
             return kind == "+"
     return True
@@ -153,6 +155,9 @@ for name in sorted(p.name for p in (ROOT / "tool" / "emoji").glob("*.py")) + ["c
     check(f"清单放行 tool/emoji/{name}", is_sent(f"tool/emoji/{name}"))
 for name in ["index.json", "config.json", "vectors.json", "usage.json", "sticker.png"]:
     check(f"清单排掉 tool/emoji/{name}", not is_sent(f"tool/emoji/{name}"))
+check("清单排掉 tests/ 整个目录", not is_sent("tests/run_regression.py")
+      and not is_sent("tests/regression/test_bash.py"))
+check("清单排掉 temp/ 整个目录", not is_sent("temp/logs/ggbot.log"))
 # 素材挪进表情目录后新加的代码文件也要跟着过去：磁盘上每个 .py 都得被某条 + 命中
 check("表情目录没有漏放行的 .py",
       all(is_sent(f"tool/emoji/{p.name}") for p in (ROOT / "tool" / "emoji").glob("*.py")),

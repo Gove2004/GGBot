@@ -10,6 +10,7 @@
 - *.db.bak-*
 - .bot.lock
 - temp/
+- tests/
 + tool/emoji/*.py
 + tool/emoji/config.example.json
 - tool/emoji/**

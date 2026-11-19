@@ -453,10 +453,11 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - `db/config.json` 与 `tool/**/config.json` 有密钥（AppSecret、LLM/Embedding/MiMo/SMTP/搜索 key、`web.token`），
   `.gitignore` 已忽略；日志、面板、提示词都不出现明文密钥（`page/settings` 与 `page/tools` 里的配置都过 `mask_secrets`）。
 - 发送本地媒体只允许 `temp/` 与 `tool/emoji/` 里的图片（按扩展名过滤，见「生成媒体」的 `refs` 那条）；邮件收件人白名单、附件只走 temp 运行时文件。
-- 面板：Cookie 登录（HttpOnly+SameSite）、每 IP 限流、CSP 无内联脚本、WS 鉴权、`trust_proxy` 默认关（防伪造 XFF 绕过限流）。
+- 面板：Cookie 登录（HttpOnly+SameSite）、每 IP 限流、CSP 无内联脚本、`trust_proxy` 默认关（防伪造 XFF 绕过限流）。
   `web.host=0.0.0.0` 时面板对整个公网可见，上云要么配 `web.token`，要么只绑 127.0.0.1 走反代。
 - **部署走 GitHub Actions：push master → rsync → 远端 `deploy/deploy_server.sh` 重启 + 健康检查**（细节见 README「部署到云服务器」）。
-  同步排除 `config.json`/`*.db`/`temp/`/素材目录，服务器上的密钥和对话库不会被覆盖。
+  同步排除 `config.json`/`*.db`/`temp/`/`tests/`/素材目录，服务器上的密钥和对话库不会被覆盖。
+  `tests/` 是回归套件搬到 `temp/` 之外后补的一条（2026-11-19）：开发用的测试脚本不该跟着每次部署上生产，清单测试里加了 `is_sent` 断言盯着。
   → 同一条排除规则有个反直觉的后果：**旧工具目录只要还剩一个 `config.json` 就删不掉**，
   `rsync --delete` 不会碰被排除的文件，代码早就没有的目录壳会一年年留在服务器上（本次就查到 `tool/chat`/`tool/knowledge`/`tool/send_text`）。
   改名/换分类目录后要顺手 SSH 核对 `ls tool/` 与代码是否一致，多出来的目录先确认配置与新路径逐键相同、再移进 `temp/_cleanup_<日期>/` 隔离（别直接 `rm`，temp 有 TTL 会自己清）。
