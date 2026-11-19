@@ -36,7 +36,7 @@ class Cfg:
         self.web_cfg = {"token": "tok"}
         self.data = {
             "web": {"token": "tok", "log_level": "INFO"},
-            "permissions": {"default_level": 2, "owners": []},
+            "permissions": {"default_level": 2},
         }
 
     def get_by_path(self, path):

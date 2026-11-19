@@ -1,13 +1,12 @@
 """权限：发送者等级（0-5）与工具门槛（1-6）。
 
 - 身份只从服务端状态解析：消息发送者 openid → actors 表；模型参数永远不参与鉴权。
-- 工具校验做两次：按等级裁剪 schema（省 token 与误调），执行期再校验（安全边界）。
+- 启用的工具全量下发（所有会话同一份列表，缓存前缀不分裂），越权调用在执行期校验拒绝。
 - 6 为永久锁：任何发送者都达不到，工具门槛设为 6 后不会下发给任何人。
+- 没有配置侧的 owner 引导：L5 只在面板权限页（actors 表）手动设置，启动不写任何成员。
 """
 
 from __future__ import annotations
-
-import logging
 
 LEVEL_NAMES = {0: "禁止", 1: "受限", 2: "普通", 3: "特权", 4: "心腹", 5: "归属"}
 LEVEL_MAX = 5
@@ -15,8 +14,6 @@ LEVEL_LOCKED = 6
 LEVEL_LOCKED_NAME = "永久锁"  # 门槛到这一档的叫法：面板的下拉、日志、校验提示都说这个词
 DEFAULT_LEVEL = 1
 """未登记发送者的默认等级：陌生人默认只能聊天，L2 的 search/fetch/emoji/memory 要显式提级。"""
-
-logger = logging.getLogger(__name__)
 
 
 def clamp_level(value, lo: int = 0, hi: int = LEVEL_MAX) -> int:
@@ -36,24 +33,6 @@ class Permissions:
         p = data.get("permissions") if isinstance(data, dict) else None
         p = p if isinstance(p, dict) else {}
         self.default_level = clamp_level(p.get("default_level", DEFAULT_LEVEL))
-        self.owners = [str(x).strip() for x in (p.get("owners") or []) if str(x).strip()]
-        if not self.owners:
-            logger.warning(
-                "未配置 permissions.owners：不会自动引导 owner 到 L5；"
-                "若 actors 里也没有手动设置 L5，高门槛工具不可达。"
-                "部署时请在服务器上填 owners，或确认 actors 已有人置 L5"
-            )
-        self._bootstrap()
-
-    def _bootstrap(self) -> None:
-        """配置里的 owners 首次启动时补成 5 级；已有记录不覆盖（面板改过就听面板的）。"""
-        getter = getattr(self.storage, "get_actor", None)
-        setter = getattr(self.storage, "set_actor", None)
-        if not (getter and setter):
-            return
-        for openid in self.owners:
-            if getter(openid) is None:
-                setter(openid, LEVEL_MAX, note="config owner")
 
     def resolve(self, openid: str | None, name: str | None = None) -> dict:
         """消息发送者 → 权限主体；未登记的按 default_level，空 id 视为禁止。"""

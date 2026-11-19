@@ -1,4 +1,4 @@
-"""验证：发送者等级、工具门槛、schema 裁剪与执行期授权。"""
+"""验证：发送者等级、工具门槛、全量下发与执行期授权。"""
 
 import atexit
 import asyncio
@@ -29,13 +29,13 @@ cfg = SimpleNamespace(
     temp_dir=ROOT / "temp",
     tool_dir=ROOT / "tool",
     reply={},
-    data={"permissions": {"default_level": 1, "owners": ["owner-openid"]}},
+    data={"permissions": {"default_level": 1}},
 )
 
 # ---------- 等级解析 ----------
 perms = Permissions(cfg, storage)
 assert perms.default_level == 1, "陌生人默认只到 L1，L2 工具要显式提级"
-assert storage.get_actor("owner-openid")["level"] == 5, "config owner 应被补成 5 级"
+assert not storage.list_actors(), "构造不能写任何成员：L5 只在面板手动设置，没有配置引导"
 assert perms.resolve("stranger")["level"] == 1 and not perms.resolve("stranger")["known"]
 assert perms.resolve("")["level"] == 0, "空 openid 视为禁止"
 assert perms.set_level("vip", 4, name="阿泽")["level"] == 4
@@ -50,11 +50,11 @@ storage.add_message(
     sender_name="小明",
 )
 members = perms.members()
-owner = next(m for m in members if m["openid"] == "owner-openid")
-assert owner["explicit"] and owner["level"] == 5, owner
+vip_row = next(m for m in members if m["openid"] == "vip")
+assert vip_row["explicit"] and vip_row["level"] == 5, vip_row
 assert any(m["openid"] == "sender-1" and m["level"] == 1 and not m["explicit"] for m in members)
 
-# ---------- owners 为空：WARN，但不阻断 ----------
+# ---------- 没有 owners 引导：构造不写成员、不发 WARN ----------
 records = []
 
 
@@ -69,14 +69,13 @@ old_level = auth_log.level
 auth_log.setLevel(logging.WARNING)
 auth_log.addHandler(handler)
 try:
-    empty = Permissions(SimpleNamespace(data={"permissions": {"default_level": 1, "owners": []}}),
-                        storage)
+    again = Permissions(SimpleNamespace(data={"permissions": {"default_level": 1}}), storage)
 finally:
     auth_log.removeHandler(handler)
     auth_log.setLevel(old_level)
-assert empty.default_level == 1
-assert any(r.levelno == logging.WARNING and "permissions.owners" in r.getMessage()
-           and "不会自动引导" in r.getMessage() for r in records), records
+assert again.default_level == 1
+assert not records, "owners 机制已删，构造不该再有任何告警"
+assert not hasattr(again, "owners") and not hasattr(again, "_bootstrap"), "owners 引导机制应整个移除"
 
 # ---------- 全量下发 ----------
 ex = ToolExecutor(cfg, storage, None, None)

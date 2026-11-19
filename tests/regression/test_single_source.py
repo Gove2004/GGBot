@@ -71,7 +71,7 @@ cfg = Cfg(
     memory={"max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
             "sweep_every_writes": 50, "reconcile": False},
     data={"web": {"token": "tok", "log_level": "DEBUG"},
-          "permissions": {"default_level": 2, "owners": []}},
+          "permissions": {"default_level": 2}},
 )
 storage = Storage(cfg.db_path)
 storage.get_or_create_session(G, "group")

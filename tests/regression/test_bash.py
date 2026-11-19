@@ -38,7 +38,7 @@ cfg = SimpleNamespace(
     temp_dir=ROOT / "temp",
     tool_dir=ROOT / "tool",
     reply={},
-    data={"llm": {"api_key": SECRET}, "permissions": {"default_level": 2, "owners": []}},
+    data={"llm": {"api_key": SECRET}, "permissions": {"default_level": 2}},
 )
 ex = ToolExecutor(cfg, storage, None, None)
 tool = ex.registry.tools["bash"]

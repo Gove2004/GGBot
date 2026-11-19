@@ -304,6 +304,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 以前按等级裁剪，等于把缓存前缀按人群切成几份，等级不同的会话互相挤不掉前缀；而"低等级看不到"也没真挡住什么——
   模型照样能凭记忆编出工具名，最后仍要靠执行期那一次校验。6 级是唯一的列表例外：谁都不下发，面板也当它是锁。
   改动时注意：`config.levels` 覆盖的是门槛值而不是可见性，别把它当开关用（`enabled=false` 才是不进列表的理由）。
+- **没有 owners 引导，L5 只在面板手动设**（2026-11-19 删）：`permissions` 只剩 `default_level`，`Permissions` 构造不写 `actors` 表、不发 WARN。
+  → 以前 `permissions.owners` 列表会在首次启动把未登记的 openid 补成 L5，为空再打一条 WARN 提醒去填；但 openid 是平台侧身份，
+  本机配置拷不到服务器，这个键两头实际都空着，只剩一条没人照着做的启动告警。提级本来就是面板权限页的一次性手动动作，不值得为它留一条配置引导路径。
+  改动时注意：`--reset-db` 会清掉全部等级（没有键能重新引导回来），README 部署段提醒首次部署先在面板把自己置 L5。
 - **管理动作要能被口语调用**：`admin_manage` 支持昵称/8 位 id/openid、等级词、重名给候选、越级与同级保护，
   并有 `list`/`help`——不要让管理员猜参数。
 - **空表情库照样下发 `send_emoji`**：调用时才如实返回「表情库为空（图片放 `tool/emoji/`…）」，模型改用说话就行。
@@ -662,7 +666,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] tool_layout       # 根目录 tool/ 按分类包自动发现（core/admin/memory/media/emoji/task/kvdb/web/email 九个分类、共 21 个工具）+ 嵌套数据目录（media/audio、media/generate）+ config-less 工具 toggle 生效 + 正文通道不在 registry 里 + task 三件套与 kvdb 四件套各共享一份 config（附属工具不可单独启停）+ 旧分类不残留目录（chat/knowledge/mail/schedule/remind/fs）
 [PASS] module_refs       # 静态守住「改了名没人跟」：扫全仓每一条 `tool.*` 导入（11 条）要求逐段落得到真实文件、且不含已下线的旧包名（`tool.schedule`/`tool.remind`/`tool.mail`/`tool.fs`/`tool.media.emoji`…），再查注册表 21 个工具的 category 都在九个分类内、声明了 data_name 的都有对应数据目录。加这条是因为 `main.py` 里那句任务导入没人测——本地全绿的同时线上崩循环，`import main` 不在任何测试路径里
 [PASS] gen_tools         # Agnes 生图：无 api_key 时不进下发列表（L4 心腹，填上 key 才下发，不按发送者等级裁剪）、参数与比例校验、参考图只允许 temp/ 与 emoji/ 素材（配置/密钥/越界路径拒绝）、纯文生图不带 image 字段与单张参考图写成字符串两种载荷、只给 URL 的形态补一次下载、503 退避重试、产物落 temp/tool/media/generate 并按 file_type=1 发出、`生图 2K/4:3 …（…s）` 日志形状
-[PASS] permissions       # 发送者等级解析（未登记→默认 2、空 id→0）、owners 引导不覆盖面板设置、全量下发（每个等级拿到同一份列表、6 级永久锁不进列表、没有工具提示词注入）、门槛覆盖、执行期拒绝/放行/未知工具/永久锁；正文通道不是工具（不在 registry 里）
+[PASS] permissions       # 发送者等级解析（未登记→默认 1、空 id→0）、构造不写成员不发 WARN（owners 引导已整个删掉）、全量下发（每个等级拿到同一份列表、6 级永久锁不进列表、没有工具提示词注入）、门槛覆盖、执行期拒绝/放行/未知工具/永久锁；正文通道不是工具（不在 registry 里）
 [PASS] media_paths       # 本地媒体只允许 temp/ 与 tool/emoji/ 里的图片，日志、其他工具目录、emoji 目录下的代码与配置/密钥拒绝发送
 [PASS] web_permissions   # /api/actors 与 /api/tools/{name}/level 鉴权、成员 6/-1/空值校验、工具门槛写回 config、6 级后不再下发、未知工具 404
 [PASS] assistant_persist # 发出去的话进得了历史：`Outbound` 每发一条落一行 assistant 消息（已读 + 不需要回复）加一行 `sends` 回执（被动/主动各记自己的 `via`）；回合结束把这批用户消息的 `reply_state` 记成已回，之后它只作为历史出现、不再算待办；本轮消息独立标注（防逐条重答旧消息）

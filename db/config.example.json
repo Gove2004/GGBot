@@ -85,8 +85,7 @@
     }
   },
   "permissions": {
-    "default_level": 1,
-    "owners": []
+    "default_level": 1
   },
   "storage": {
     "temp_dir": "temp",

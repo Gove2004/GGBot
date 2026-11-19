@@ -56,10 +56,10 @@ class Cfg:
                        "sweep_every_writes": 50, "reconcile": False}
         self.vision = {"enabled": False, "model": "", "base_url": ""}
         self.llm = {"system_prompt": "", "model": "stub"}
-        self.permissions = {"default_level": 1, "owners": []}
+        self.permissions = {"default_level": 1}
         self.data = {"web": {"token": "tok", "log_level": "DEBUG"},
                      "llm": {"system_prompt": "", "model": "stub"},
-                     "permissions": {"default_level": 1, "owners": []}}
+                     "permissions": {"default_level": 1}}
 
     def get_by_path(self, path):
         node = self.data
