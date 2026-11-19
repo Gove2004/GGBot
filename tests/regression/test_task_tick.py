@@ -1,6 +1,6 @@
 """task 工具三件套与巡检循环的回归：排、查、取消、到点跑一轮、周期滚动、错过处置（全离线，不碰 QQ）。
 
-时间语法本身在 temp/test_task_rule.py 里盯，这里盯工具侧的校验与状态流转：
+时间语法本身在 test_task_rule.py 里盯，这里盯工具侧的校验与状态流转：
 - 载荷是 instruction：到点交给 run_task 跑一个完整回合，不是念台词
 - 一场跑完按状态落定：sent / silence 都算跑过；blocked 留着下一轮重试；
   error / denied 记一次失败，连着失败到 max_failures 才置 failed 退场
