@@ -10,6 +10,7 @@
 - 写入攒够 sweep_every_writes 条顺手跑一次遗忘扫描
 """
 
+import logging
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -60,6 +61,7 @@ def new_store(llm=None, reconcile=True, sweep_every=1000):
     m.llm = llm
     m.enabled = False   # 关掉向量：走关键词候选，测试不依赖嵌入服务
     m._writes = 0
+    m._reconcile_runs = 0
     return m
 
 
@@ -170,21 +172,24 @@ s.update(row["id"], content="小明周五前要交稿")
 check("edit_content_keeps_expiry", s.storage.get_memory(row["id"])["expires_at"], "2026-12-05 23:59:59")
 
 # ---------- 12) 改写时把新事实的归属与到期一起带过去 ----------
+# 日期必须相对今天取将来：commit 只把未到期条目放进候选池，写死的日期一过期这条就测不到了
+old_exp = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%d")
+new_exp = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
 s = new_store()
-s.commit([fact("周五交稿", kind="event", subject="小明", expires_at="2026-11-20")])
+s.commit([fact("周五交稿", kind="event", subject="小明", expires_at=old_exp)])
 s.llm = FakeLLM([{"i": 1, "action": "update", "target": 1,
                   "content": "改到下周一交稿"}])
-out = s.commit([fact("交稿改期", kind="event", subject="小明", expires_at="2026-11-27")])
+out = s.commit([fact("交稿改期", kind="event", subject="小明", expires_at=new_exp)])
 row = s.storage.get_all_memories()[0]
 check("update_counts_with_expiry", out["updated"], 1)
-check("update_carries_expiry", row["expires_at"], "2026-11-27 23:59:59")
+check("update_carries_expiry", row["expires_at"], f"{new_exp} 23:59:59")
 check("update_carries_subject", row["subject"], "小明")
 # 新说法没带截止日期：不是「取消到期」，旧约束仍有效
 s.llm = FakeLLM([{"i": 1, "action": "update", "target": 1,
                   "content": "交稿又改期了"}])
 out = s.commit([fact("交稿又改期", kind="event", subject="小明")])
 row = s.storage.get_memory(row["id"])
-check("update_without_new_expiry_keeps_old", row["expires_at"], "2026-11-27 23:59:59")
+check("update_without_new_expiry_keeps_old", row["expires_at"], f"{new_exp} 23:59:59")
 s.update(row["id"], expires_at="2026-12-01 08:30")
 check("datetime_without_seconds", s.storage.get_memory(row["id"])["expires_at"],
       "2026-12-01 08:30:00")
@@ -198,6 +203,50 @@ for bad in ("2026-11-20 10", "2026-11-20 08:30:5", "2026-11-20 08:30:00x"):
     else:
         ok = False
     check(f"strict_expiry_{bad}", ok, True)
+
+# ---------- 13) 取代判定埋点：触发频次 / 候选数 / 判定分布只观测、不改门控 ----------
+s = new_store()
+s.commit([fact("小明喜欢喝美式", subject="小明")])
+s.llm = FakeLLM([{"i": 1, "action": "update", "target": 1, "content": "小明改喝拿铁"}])
+records: list[str] = []
+
+
+class _Grab(logging.Handler):
+    def emit(self, record):
+        records.append(record.getMessage())
+
+
+mem_logger = logging.getLogger("ggbot.memory")
+grab = _Grab(level=logging.DEBUG)
+old_level = mem_logger.level
+mem_logger.setLevel(logging.DEBUG)
+mem_logger.addHandler(grab)
+try:
+    out = s.commit([fact("小明改喝拿铁", subject="小明")])
+finally:
+    mem_logger.removeHandler(grab)
+    mem_logger.setLevel(old_level)
+check("telemetry_updated", out["updated"], 1)
+trigger = [m for m in records if m.startswith("记忆取代判定触发")]
+dist = [m for m in records if m.startswith("记忆取代判定分布")]
+check("telemetry_trigger_once", len(trigger), 1)
+check("telemetry_trigger_counts",
+      bool(trigger) and "累计第 1 次" in trigger[0] and "新事实 1 条" in trigger[0], True)
+check("telemetry_dist", bool(dist) and "update 1" in dist[0], True)
+# 关掉 reconcile：门控照旧不判，也不该留下埋点
+records.clear()
+s2 = new_store(reconcile=False)
+s2.commit([fact("小明喜欢喝美式", subject="小明")])
+s2.llm = FakeLLM([{"i": 1, "action": "drop"}])
+mem_logger.setLevel(logging.DEBUG)
+mem_logger.addHandler(grab)
+try:
+    s2.commit([fact("小明喜欢喝美式", subject="小明")])
+finally:
+    mem_logger.removeHandler(grab)
+    mem_logger.setLevel(old_level)
+check("telemetry_off_silent", [m for m in records if m.startswith("记忆取代判定")], [])
+s2.storage.close()
 
 s.storage.close()
 print("FAIL" if FAILURES else "ALL PASS", FAILURES or "")

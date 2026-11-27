@@ -173,6 +173,8 @@ class MemoryStore:
         self.client = None
         # 累计写入条数：够一次 sweep_every_writes 就跑一遍遗忘扫描（只删，不合并）
         self._writes = 0
+        # 取代判定累计触发次数：只作观测（日志里报频次），不参与任何门控
+        self._reconcile_runs = 0
         if self.enabled:
             from openai import OpenAI
 
@@ -482,7 +484,19 @@ class MemoryStore:
                  for i, f in enumerate(prepared)]
         verdicts = None
         if any(pools) and self.m["reconcile"]:
+            # 观测埋点（不改门控）：触发频次 / 候选规模 / 判定分布，供评估取代判定值不值
+            self._reconcile_runs = getattr(self, "_reconcile_runs", 0) + 1
+            logger.debug("记忆取代判定触发（累计第 %d 次）: 新事实 %d 条 · 候选旧条目 %d 条",
+                         self._reconcile_runs, len(prepared), sum(len(p) for p in pools))
             verdicts = self._reconcile(prepared, pools)
+            if verdicts is not None:
+                dist: dict[str, int] = {}
+                for v in verdicts.values():
+                    act = v.get("action") or "new"
+                    dist[act] = dist.get(act, 0) + 1
+                logger.debug("记忆取代判定分布: %s（覆盖 %d/%d 条）",
+                             " · ".join(f"{k} {n}" for k, n in sorted(dist.items())) or "无",
+                             len(verdicts), len(prepared))
 
         written = updated = dropped = 0
         retire_ids: list[str] = []
