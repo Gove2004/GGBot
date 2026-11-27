@@ -2,23 +2,20 @@
 
 这一层只有时间，没有消息：什么时候上线、这一轮能在线多久、回了一句话之后延到什么时候。
 读积压、聚合批次、发回复都不在这里，由入站编排拿这里的结论去驱动。
+时长就是配置里那个数，不做随机浮动：抖动看不出区别，只会让倒计时没法对表。
 """
 
 from __future__ import annotations
 
-import random
 import time
 from collections.abc import Callable
-
-from ggbot.util.human import jitter, sample_duration
 
 
 class SessionState:
     """一个会话的作息。
 
-    离线：倒计时到点上线；首次上线在离线周期内随机错开，避免所有会话整点同时上线。
-    在线：倒计时结束下线；每真发出去一条消息续期一次（默认 30s，本轮累计封顶
-    renew_max_sec）。向模型发请求只保命不续期，见 keep_alive()。
+    离线：倒计时到点上线；在线：倒计时结束下线。每真发出去一条消息续期一次
+    （默认 30s，本轮累计封顶 renew_max_sec）。向模型发请求只保命不续期，见 keep_alive()。
     """
 
     def __init__(self, sid: str, label: str, settings: Callable[[], dict]) -> None:
@@ -31,7 +28,7 @@ class SessionState:
         self.renew_used = 0.0  # 本轮已经续掉多少秒（renew_max_sec 封的是这个累计值）
         self.last_active = time.monotonic()
         self.online_deadline = 0.0
-        self.next_online = self.last_active + self.offline_span() * random.uniform(0.4, 1.0)
+        self.next_online = self.last_active + self.offline_span()
 
     @property
     def p(self) -> dict:
@@ -42,20 +39,12 @@ class SessionState:
         return self.state == "online"
 
     def online_span(self) -> float:
-        """本次在线时长：基准 ±online_duration_jitter。"""
-        return sample_duration(
-            float(self.p.get("online_duration_sec", 60)),
-            float(self.p.get("online_duration_jitter", 0.3)),
-            minimum=5.0,
-        )
+        """本次在线时长：就是 online_duration_sec（下限 5s，防配置写出 0）。"""
+        return max(5.0, float(self.p.get("online_duration_sec", 60)))
 
     def offline_span(self) -> float:
-        """本次离线时长：基准 ±offline_interval_jitter。"""
-        return sample_duration(
-            float(self.p.get("offline_interval_sec", 600)),
-            float(self.p.get("offline_interval_jitter", 0.4)),
-            minimum=10.0,
-        )
+        """本次离线时长：就是 offline_interval_sec（下限 10s）。"""
+        return max(10.0, float(self.p.get("offline_interval_sec", 600)))
 
     def touch(self) -> None:
         self.last_active = time.monotonic()
@@ -97,8 +86,7 @@ class SessionState:
         cap = max(0.0, float(self.p.get("renew_max_sec", 600)))
         if cap and self.renew_used >= cap:
             return
-        inc = jitter(float(self.p.get("renew_per_reply_sec", 30)),
-                     float(self.p.get("renew_jitter", 0.3)), minimum=0.0)
+        inc = max(0.0, float(self.p.get("renew_per_reply_sec", 30)))
         if cap:
             inc = min(inc, cap - self.renew_used)
         self.renew_used += inc

@@ -50,7 +50,7 @@ class VoiceClone(Tool):
     parameters = {
         "type": "object",
         "properties": {
-            "text": {"type": "string", "description": "要合成的话，口语化短句（10-25 字最佳）"},
+            "text": {"type": "string", "description": "要合成的话，口语化短句（10-25 字最佳，超过 60 字会被拒）"},
         },
         "required": ["text"],
     }

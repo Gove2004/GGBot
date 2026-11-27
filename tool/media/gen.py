@@ -134,12 +134,12 @@ class GenerateImage(Tool):
         "properties": {
             "prompt": {
                 "type": "string",
-                "description": "画面描述：主体 + 风格/色调 + 光线，一段口语化的话",
+                "description": "画面描述：主体 + 风格/色调 + 光线，一段口语化的话（不超过 800 字）",
             },
             "refs": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "参考图的本地路径（temp/ 或 tool/emoji/ 下），用于改图或保持风格；纯文生图不填",
+                "description": "参考图的本地路径（temp/ 或 tool/emoji/ 下，最多 3 张），用于改图或保持风格；纯文生图不填",
             },
             "ratio": {
                 "type": "string",

@@ -29,20 +29,21 @@ def offline_state(**presence) -> SessionState:
 
 
 def main():
-    # 1) 一轮里连发四条：每条都只加固定的 30s±30%，不越回越多
+    # 1) 一轮里连发四条：每条都只加固定的 30s，不越回越多
     st = online_state()
     incs = []
     for _ in range(4):
         before = st.online_deadline
         st.renew()
         incs.append(st.online_deadline - before)
-    assert all(21.0 <= i <= 39.0 for i in incs), incs
+    # 起步那一刻倒计时已过期几微秒，第一条的差里掺了这点零头，容差放到 50ms
+    assert all(abs(i - 30.0) < 0.05 for i in incs), incs
     assert st.reason == "reply-renew", st.reason
     # renew_used 记的是续掉的秒数；倒计时差里还掺了起步那一刻已过期的一毫秒，只对总量
     assert abs(st.renew_used - sum(incs)) < 1.0, (st.renew_used, incs)
 
     # 2) 封顶封的是本轮累计：每次 40s、上限 100s → 满打满算只续掉 100s
-    st2 = online_state(renew_per_reply_sec=40, renew_jitter=0.0, renew_max_sec=100)
+    st2 = online_state(renew_per_reply_sec=40, renew_max_sec=100)
     for _ in range(10):
         st2.renew()
     assert abs(st2.renew_used - 100.0) < 1e-6, st2.renew_used
@@ -75,7 +76,7 @@ def main():
     for _ in range(5):
         st5.keep_alive()
     left = st5.online_deadline - time.monotonic()
-    assert 42.0 <= left <= 78.0, left
+    assert 59.0 <= left <= 60.5, left
     assert st5.renew_used == 0.0, st5.renew_used
     assert st5.reason != "reply-renew", st5.reason
 

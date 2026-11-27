@@ -17,16 +17,15 @@ function renderDuty(s, online) {
   const remain = Math.max(0, Math.round(Number(s.remaining_sec) || 0));
   const elapsed = Math.max(0, base - remain);
   const pct = Math.min(100, Math.round((elapsed / base) * 1000) / 10);
-  const jitter = Math.round((Number(online ? s.online_duration_jitter : s.offline_interval_jitter) || 0) * 100);
   const over = Math.max(0, remain - base);
   qs("#duty-label").textContent = online ? "本轮在线窗口" : "本轮离线窗口";
-  qs("#duty-window").textContent = `${fmtAgo(base)}${jitter ? ` ±${jitter}%` : ""}${over ? ` · 续期 +${fmtAgo(over)}` : ""}`;
+  qs("#duty-window").textContent = `${fmtAgo(base)}${over ? ` · 续期 +${fmtAgo(over)}` : ""}`;
   qs("#duty-fill").style.width = `${pct}%`;
   qs("#duty-now").style.left = `${pct}%`;
   qs("#duty-elapsed").textContent = `已走 ${fmtAgo(elapsed)}`;
   qs("#duty-left").textContent = remain > 0 ? `还剩 ${fmtAgo(remain)}` : "到点";
   const track = qs("#duty-track");
-  if (track) track.title = `名义窗口 ${fmtAgo(base)}，实际每次按 ±${jitter || 0}% 抖动；续期推后的时间不进轨道`;
+  if (track) track.title = `窗口 ${fmtAgo(base)}；续期推后的时间不进轨道`;
 }
 
 /* 外壳读数：顶栏胶囊、侧栏状态与仪表盘指标都从这一份画，一次请求一次渲染。
