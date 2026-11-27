@@ -168,6 +168,22 @@ async def main():
     assert r.get("ok") and bot.sent == ["行吧"], (r, bot.sent)
     assert st.sends[-1] == ("proactive", 2, True), st.sends
 
+    # 3.7) 工具名写成正文也要硬拦：名字来自注册表真值（这里手动注入一份），不手写第二份名单
+    ob.tool_names = ("memory_add", "send_emoji", "task_add", "kv_set")
+    bot.sent.clear()
+    r = await ob.send(ctx, "[memory_add]")
+    assert not r.get("ok") and bot.sent == [], (r, bot.sent)
+    bot.sent.clear()
+    r = await ob.send(ctx, "[memory_add 小明喜欢猫]")
+    assert not r.get("ok") and bot.sent == [], (r, bot.sent)
+    bot.sent.clear()
+    r = await ob.send(ctx, "记一下[kv_set]")
+    assert r.get("ok") and bot.sent == ["记一下"], (r, bot.sent)
+    # 不是工具名的方括号照常发，别误伤
+    bot.sent.clear()
+    r = await ob.send(ctx, "看这个[备注]")
+    assert r.get("ok") and bot.sent == ["看这个[备注]"], (r, bot.sent)
+
     # 4) 工具与正文同轮 → 先工具后正文，各发一次
     ex = FakeExecutor()
     await agent_loop(FakeLLM([fake_llm("看这个", calls=[("send_emoji", "{}")]), fake_llm("")]),

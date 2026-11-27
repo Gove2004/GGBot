@@ -69,10 +69,10 @@
       "wake_on_c2c": true,
       "renew_on_reply": true,
       "renew_per_reply_sec": 30,
-      "online_duration_jitter": 0.3,
-      "offline_interval_jitter": 0.4,
-      "renew_jitter": 0.3,
-      "renew_max_sec": 600
+      "renew_max_sec": 600,
+      "proactive_enabled": true,
+      "proactive_per_minute": 6,
+      "proactive_per_day": 1000
     },
     "backlog": {
       "max_scan_messages": 256,

@@ -19,6 +19,7 @@ from ggbot.util.text import (
     PLACEHOLDER_RE,
     QUOTE_RE,
     to_str,
+    tool_placeholder_res,
 )
 
 logger = logging.getLogger("ggbot.outbound")
@@ -32,6 +33,9 @@ class Outbound:
         self.storage = storage
         self.bot = bot
         self.outbox = outbox  # 出站账本：每一条发送都记一行 sends，排查不用翻日志
+        # 工具名真值由 ToolExecutor 在注册表建好后注入：正文里写 [memory_add] 这类占位要硬拦，
+        # 名单不手写，新增工具自动覆盖（见 text.tool_placeholder_res）
+        self.tool_names: tuple[str, ...] = ()
 
     async def send(self, ctx: dict, content) -> dict:
         content = to_str(content).strip()
@@ -47,6 +51,13 @@ class Outbound:
                 "error": "不要用 [表情]/[语音]/[图片] 占位符；发表情调 send_emoji，"
                          "发语音调 send_voice，要一张图就调 generate_image",
             }
+        tool_full, tool_inline = tool_placeholder_res(self.tool_names)
+        if tool_full.match(content):
+            logger.warning("正文只有工具名占位，已拦截不发送: %s", clip(content, 40), extra=extra)
+            return {
+                "ok": False,
+                "error": "工具名不要写进正文（如 [memory_add]）；要用就直接调用那个工具",
+            }
         cleaned = PLACEHOLDER_INLINE_RE.sub("", content).strip()
         if cleaned != content:
             # 只报被剔除的占位符，不复读整段正文（发送行里记的就是剔除后的干净正文）
@@ -55,6 +66,13 @@ class Outbound:
             content = cleaned
             if not content:
                 return {"ok": False, "error": "content 只剩占位符，请改用媒体工具发送"}
+        cleaned = tool_inline.sub("", content).strip()
+        if cleaned != content:
+            removed = " ".join(dict.fromkeys(tool_inline.findall(content)))
+            logger.warning("正文夹带工具名占位已剔除: %s（余文照常发送）", removed, extra=extra)
+            content = cleaned
+            if not content:
+                return {"ok": False, "error": "content 只剩工具名占位，请直接调用工具"}
         # 入库与回传给模型的都用这份"人看的"文本；发给 QQ 的 wire 只在群聊里把
         # @昵称 换成官方 at 标记（标记只在 markdown 消息生效，见 QQBot.send_text）
         display = content

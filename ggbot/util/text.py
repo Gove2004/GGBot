@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
 
 # 模型偶尔把媒体写成方括号占位符进正文；这些不是媒体，发送前拦截。
 # 词表要覆盖模型自己编出来的叫法（[语音克隆] / [表情包] …）：漏一个就等于把方括号发给用户，
@@ -48,6 +49,23 @@ SILENCE_RE = re.compile(
     rf"^(?:\s*{_token(_SILENCE_WORDS)}\s*[。.!！?？~～…]*\s*)+$",
     re.IGNORECASE,
 )
+
+
+@lru_cache(maxsize=8)
+def tool_placeholder_res(names: tuple[str, ...]) -> tuple[re.Pattern, re.Pattern]:
+    """工具名被写成正文（`[memory_add] …` / `[send_emoji]`）时的拦截形状。
+
+    名字从注册表真值传进来，不在这里手写第二份名单——新增工具自动被覆盖。
+    返回（整条匹配, 夹带匹配）：整条都是工具名占位就拦下不发送，夹在正常文字里就剔除。
+    形状与媒体占位符同一套（方/圆括号 + 名 + 可选标识 + 可选紧跟的描述），模型照抄哪种都吞得掉。
+    """
+    if not names:
+        never = re.compile(r"(?!)")
+        return never, never
+    words = "|".join(re.escape(n) for n in sorted(set(names), key=len, reverse=True))
+    token = _token(words)
+    full = re.compile(rf"^(?:\s*{token}\s*[。.!！?？~～…]*\s*)+$", re.IGNORECASE)
+    return full, re.compile(token, re.IGNORECASE)
 # 正文开头的引用标记：[引用 关键词] / 【引用】；允许前面先写 @昵称（head 保留，不参与正文剥离）
 # 昵称后面可跟 `#8位短 id`：同名的人不止一个时，这个短 id 才是能被准确还原的依据。
 QUOTE_RE = re.compile(

@@ -32,14 +32,14 @@ ALLOWED_SETTINGS = [
     "behavior.presence.start_online",
     "behavior.presence.online_duration_sec",
     "behavior.presence.offline_interval_sec",
-    "behavior.presence.online_duration_jitter",
-    "behavior.presence.offline_interval_jitter",
     "behavior.presence.wake_on_at_message",
     "behavior.presence.wake_on_c2c",
     "behavior.presence.renew_on_reply",
     "behavior.presence.renew_per_reply_sec",
     "behavior.presence.renew_max_sec",
-    "behavior.presence.renew_jitter",
+    "behavior.presence.proactive_enabled",
+    "behavior.presence.proactive_per_minute",
+    "behavior.presence.proactive_per_day",
     "behavior.reply.segment_gap_sec",
     "behavior.reply.debounce_sec",
     "behavior.reply.debounce_max_sec",
@@ -192,6 +192,15 @@ class Config:
                 "reconcile": True,
             }
             changed = True
+        # 主动发送闸门三键：outbox 一直在读（带默认值），但旧配置与模板里曾缺项，
+        # 面板也改不了；补齐让模板成为唯一真相，存量配置下次启动自动带上
+        presence = self.data.setdefault("behavior", {}).setdefault("presence", {})
+        for key, default in (("proactive_enabled", True),
+                             ("proactive_per_minute", 6),
+                             ("proactive_per_day", 1000)):
+            if key not in presence:
+                presence[key] = default
+                changed = True
         return changed
 
     @property

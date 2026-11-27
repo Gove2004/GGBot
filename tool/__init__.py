@@ -62,6 +62,8 @@ class ToolExecutor:
         self.outbox = self.rt.outbox
         self.outbound = Outbound(cfg, storage, bot, outbox=self.outbox)
         self.registry = ToolRegistry(self.rt)
+        # 注册表建好后把工具名真值交给正文通道：[memory_add] 这类写进正文的占位要硬拦
+        self.outbound.tool_names = tuple(self.registry.tools)
         counts: dict[str, int] = {}
         for t in self.registry.tools.values():
             counts[t.category] = counts.get(t.category, 0) + 1
