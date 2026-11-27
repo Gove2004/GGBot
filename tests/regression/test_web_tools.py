@@ -13,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tool.web import web
+from tool.web import _browser, _fetch, _search, _ssrf
 
 
 class FakeResp:
@@ -90,7 +91,7 @@ def test_yuanbao_rows():
         calls.append((url, payload, headers, timeout))
         return body
 
-    with mock.patch.object(web, "_post_json", fake_post):
+    with mock.patch.object(_search, "_post_json", fake_post):
         rows = web._search("q", 3, {"api_key": "sk-test", "mode": 2, "timeout_sec": 15})
     assert rows[0] == {"title": "A & B", "url": "https://a.example/1", "snippet": "正文级摘录",
                        "published": "2026-09-29", "site": "A站"}, rows[0]
@@ -110,7 +111,7 @@ def test_yuanbao_params():
         seen.append(payload)
         return resp()
 
-    with mock.patch.object(web, "_post_json", fake_post):
+    with mock.patch.object(_search, "_post_json", fake_post):
         for k in (1, 5, 10, 11, 25, 60):
             web._search("王者荣耀 新英雄", k, {"api_key": "sk", "mode": 0, "site": "taptap.com"})
         assert [p["Cnt"] for p in seen] == [10, 10, 10, 20, 30, 50], seen
@@ -155,7 +156,7 @@ def test_yuanbao_errors():
     assert web._error_body('{"Response":{"Error":{"Code":"AuthFailure","Message":"签名不对"}}}') == ("AuthFailure", "签名不对")
     assert web._error_body("不是 json") == ("", "")
 
-    with mock.patch.object(web, "_post_json",
+    with mock.patch.object(_search, "_post_json",
                            lambda *a, **k: {"Response": {"Error": {"Code": "UnauthorizedOperation",
                                                                    "Message": "未授权操作。"}}}):
         try:
@@ -164,7 +165,7 @@ def test_yuanbao_errors():
             assert "API KEY 无效" in str(e) and "未授权操作" in str(e), e
         else:
             raise AssertionError("HTTP 200 带 Error 应报错")
-    with mock.patch.object(web, "_post_json", lambda *a, **k: resp()):
+    with mock.patch.object(_search, "_post_json", lambda *a, **k: resp()):
         assert web._search("q", 5, {"api_key": "sk"}) == [], "没有 Error 的空 Pages 才是真 0 条"
 
     def http_error(status: int, body: dict):
@@ -176,7 +177,7 @@ def test_yuanbao_errors():
             raise err
         return _open
 
-    with mock.patch.object(web.urllib.request, "urlopen",
+    with mock.patch.object(_search.urllib.request, "urlopen",
                            fake_urlopen(http_error(403, {"Code": "UnauthorizedOperation", "Message": "x"}))):
         try:
             web._post_json("https://api.wsa.cloud.tencent.com/SearchPro", {"Query": "q"}, {}, 5.0)
@@ -184,7 +185,7 @@ def test_yuanbao_errors():
             assert "API KEY 无效" in str(e) and "UnauthorizedOperation" in str(e), e
         else:
             raise AssertionError("403 应报错")
-    with mock.patch.object(web.urllib.request, "urlopen",
+    with mock.patch.object(_search.urllib.request, "urlopen",
                            fake_urlopen(urllib.error.URLError("name not resolved"))):
         try:
             web._post_json("https://x.example", {}, {}, 5.0)
@@ -192,7 +193,7 @@ def test_yuanbao_errors():
             assert "搜索服务连接失败" in str(e), e
         else:
             raise AssertionError("连不上应报错")
-    with mock.patch.object(web.urllib.request, "urlopen", lambda *a, **k: FakeResp(b"<html>not json", "text/html")):
+    with mock.patch.object(_search.urllib.request, "urlopen", lambda *a, **k: FakeResp(b"<html>not json", "text/html")):
         try:
             web._post_json("https://x.example", {}, {}, 5.0)
         except RuntimeError as e:
@@ -213,7 +214,7 @@ def test_api_key_gate():
         raise AssertionError("未启用不该走到请求")
 
     tool = web.WebSearch(FakeRt({"enabled": True, "api_key": ""}))
-    with mock.patch.object(web, "_post_json", boom):
+    with mock.patch.object(_search, "_post_json", boom):
         out = asyncio.run(tool.run({"query": "q"}, {}))
     assert not out["ok"] and "api_key" in out["error"], out
     print("[PASS] api_key_gate")
@@ -250,7 +251,7 @@ def test_quota_gate_in_run():
         n += 1
         return resp({"title": "王者荣耀 新英雄", "url": f"https://a.example/{n}", "passage": "新英雄"})
 
-    with mock.patch.object(web, "_post_json", fake_post):
+    with mock.patch.object(_search, "_post_json", fake_post):
         for _ in range(2):
             out = asyncio.run(tool.run({"query": "王者荣耀 新英雄"}, {}))
             assert out["ok"], out
@@ -260,13 +261,13 @@ def test_quota_gate_in_run():
 
     # 计数在文件里：新实例（= 进程重启）接着认
     tool2 = web.WebSearch(FakeRt(cfg, data_dir=tool._quota.path.parent))
-    with mock.patch.object(web, "_post_json", fake_post):
+    with mock.patch.object(_search, "_post_json", fake_post):
         again = asyncio.run(tool2.run({"query": "王者荣耀 新英雄"}, {}))
     assert not again["ok"] and n == 2, (again, n)
 
     # 填 0 = 不限：一直放行，也不写计数文件
     tool3 = web.WebSearch(FakeRt({"enabled": True, "api_key": "sk-x", "max_search_per_day": 0}))
-    with mock.patch.object(web, "_post_json", fake_post):
+    with mock.patch.object(_search, "_post_json", fake_post):
         for _ in range(3):
             assert asyncio.run(tool3.run({"query": "王者荣耀 新英雄"}, {}))["ok"]
     assert not tool3._quota.path.exists()
@@ -292,14 +293,14 @@ def test_relevance():
     def boom(*a, **k):
         raise AssertionError("不相干的结果不该再抓正文")
 
-    with mock.patch.object(web, "_post_json", lambda *a, **k: body), \
-            mock.patch.object(web, "_fetch", boom):
+    with mock.patch.object(_search, "_post_json", lambda *a, **k: body), \
+            mock.patch.object(_fetch, "_fetch", boom):
         out = asyncio.run(web.WebSearch(FakeRt(cfg)).run(
             {"query": "瑟克斯遗纪 游戏 TapTap", "read": "true"}, {}))
     assert len(out["results"]) == 2 and "不沾边" in out["note"], out
 
     # 相干时照原样返回，不带 note
-    with mock.patch.object(web, "_post_json", lambda *a, **k: body):
+    with mock.patch.object(_search, "_post_json", lambda *a, **k: body):
         ok = asyncio.run(web.WebSearch(FakeRt(cfg)).run({"query": "瑟 古代 拨弦 乐器"}, {}))
     assert "note" not in ok, ok
     print("[PASS] relevance")
@@ -326,7 +327,7 @@ def test_ssrf():
             continue
         raise AssertionError(f"应拒绝 {url}")
     fake = [(2, 1, 6, "", ("93.184.216.34", 443))]
-    with mock.patch.object(web.socket, "getaddrinfo", return_value=fake):
+    with mock.patch.object(_ssrf.socket, "getaddrinfo", return_value=fake):
         assert web._assert_public_url("https://example.com/x")
     print("[PASS] ssrf_guard")
 
@@ -337,11 +338,11 @@ def test_fetch():
     def fake_get(url, timeout, max_bytes):
         return 200, "text/html; charset=utf-8", page, url
 
-    with mock.patch.object(web, "_http_get", fake_get):
+    with mock.patch.object(_fetch, "_http_get", fake_get):
         data = web._fetch("https://example.com/x", {"fetch_max_chars": 500})
     assert data["title"] == "T" and data["truncated"] is True
     assert len(data["content"]) <= 500, len(data["content"])
-    with mock.patch.object(web, "_http_get", lambda *a, **k: (200, "application/pdf", b"%PDF", "https://example.com/x")):
+    with mock.patch.object(_fetch, "_http_get", lambda *a, **k: (200, "application/pdf", b"%PDF", "https://example.com/x")):
         try:
             web._fetch("https://example.com/x", {})
         except RuntimeError as e:
@@ -349,7 +350,7 @@ def test_fetch():
         else:
             raise AssertionError("非文本类型应拒绝")
     # 403 这类 WAF 拦截码仍按可渲染处理（交给浏览器兜底那条道）
-    with mock.patch.object(web, "_http_get", lambda *a, **k: (403, "text/html", b"<html>blocked</html>", "https://example.com/x")):
+    with mock.patch.object(_fetch, "_http_get", lambda *a, **k: (403, "text/html", b"<html>blocked</html>", "https://example.com/x")):
         try:
             web._fetch("https://example.com/x", {})
         except RuntimeError as e:
@@ -371,8 +372,8 @@ def test_search_read():
             raise RuntimeError("抓取超时")
         return {"url": url, "title": "T", "content": "正文" + url[-1], "truncated": False}
 
-    with mock.patch.object(web, "_post_json", lambda *a, **k: body), \
-            mock.patch.object(web, "_fetch", fake_fetch):
+    with mock.patch.object(_search, "_post_json", lambda *a, **k: body), \
+            mock.patch.object(_fetch, "_fetch", fake_fetch):
         out = asyncio.run(web.WebSearch(FakeRt(cfg)).run({"query": "q", "k": 4, "read": "true"}, {}))
     rows = out["results"]
     assert len(rows) == 4, rows
@@ -384,7 +385,7 @@ def test_search_read():
                                           "https://a.example/3"], seen
     assert {c for _, c in seen} == {1200}, seen
     # read 关掉时不抓正文
-    with mock.patch.object(web, "_post_json", lambda *a, **k: body):
+    with mock.patch.object(_search, "_post_json", lambda *a, **k: body):
         out2 = asyncio.run(web.WebSearch(FakeRt(cfg)).run({"query": "q"}, {}))
     assert all("content" not in r for r in out2["results"]), out2
     print("[PASS] search_read")
@@ -415,8 +416,8 @@ def test_browser_fallback():
 
     tool = web.WebFetch(FakeRt(cfg))
     urls = ["https://a.example/waf", "https://b.example/ok", "https://c.example/gone"]
-    with mock.patch.object(web, "_fetch", fake_fetch), \
-            mock.patch.object(web, "_render_pages", spy_rendered):
+    with mock.patch.object(_fetch, "_fetch", fake_fetch), \
+            mock.patch.object(_browser, "_render_pages", spy_rendered):
         many = asyncio.run(tool.run({"urls": urls}, {}))
         one = asyncio.run(tool.run({"url": "https://a.example/waf"}, {}))
     # 只有被 WAF 关在外面的那一条走浏览器；404 是真没了，不浪费一个浏览器
@@ -431,8 +432,8 @@ def test_browser_fallback():
     # 一次最多兜底 BROWSER_MAX_PAGES 页，剩下的留着原来的拦截错误
     calls.clear()
     waf = [f"https://x{i}.example/waf" for i in range(web.BROWSER_MAX_PAGES + 1)]
-    with mock.patch.object(web, "_fetch", fake_fetch), \
-            mock.patch.object(web, "_render_pages", spy_rendered):
+    with mock.patch.object(_fetch, "_fetch", fake_fetch), \
+            mock.patch.object(_browser, "_render_pages", spy_rendered):
         capped = asyncio.run(tool.run({"urls": waf}, {}))
     assert len(calls[0]) == web.BROWSER_MAX_PAGES, calls
     tail = capped["pages"][web.BROWSER_MAX_PAGES]
@@ -444,8 +445,8 @@ def test_browser_fallback():
             raise RuntimeError("没装 playwright（装法：pip install playwright）")
         return go()
 
-    with mock.patch.object(web, "_fetch", fake_fetch), \
-            mock.patch.object(web, "_render_pages", broken):
+    with mock.patch.object(_fetch, "_fetch", fake_fetch), \
+            mock.patch.object(_browser, "_render_pages", broken):
         dead = asyncio.run(tool.run({"url": "https://a.example/waf"}, {}))
     assert not dead["ok"] and "405" in dead["error"] and "playwright" in dead["error"], dead
 
@@ -457,8 +458,8 @@ def test_browser_fallback():
         return []
 
     off = web.WebFetch(FakeRt({**cfg, "browser_render": False}))
-    with mock.patch.object(web, "_fetch", fake_fetch), \
-            mock.patch.object(web, "_render_pages", never):
+    with mock.patch.object(_fetch, "_fetch", fake_fetch), \
+            mock.patch.object(_browser, "_render_pages", never):
         skipped = asyncio.run(off.run({"url": "https://a.example/waf"}, {}))
     assert not touched, touched
     assert not skipped["ok"] and "405" in skipped["error"], skipped
@@ -466,8 +467,8 @@ def test_browser_fallback():
     # 未显式配置 browser_render 时默认关闭：不能因为没写这个键就起 Chromium
     touched.clear()
     default_off = web.WebFetch(FakeRt({"fetch_max_chars": 6000, "timeout_sec": 15}))
-    with mock.patch.object(web, "_fetch", fake_fetch), \
-            mock.patch.object(web, "_render_pages", never):
+    with mock.patch.object(_fetch, "_fetch", fake_fetch), \
+            mock.patch.object(_browser, "_render_pages", never):
         default_skipped = asyncio.run(default_off.run({"url": "https://a.example/waf"}, {}))
     assert not touched, touched
     assert not default_skipped["ok"] and "405" in default_skipped["error"], default_skipped
@@ -477,15 +478,15 @@ def test_browser_fallback():
                   for i in range(1, 3)])
     scfg = {"api_key": "sk", "read_max_chars": 1200, "timeout_sec": 15,
             "browser_render": True}
-    with mock.patch.object(web, "_post_json", lambda *a, **k: body), \
-            mock.patch.object(web, "_fetch", fake_fetch), \
-            mock.patch.object(web, "_render_pages", spy_rendered):
+    with mock.patch.object(_search, "_post_json", lambda *a, **k: body), \
+            mock.patch.object(_fetch, "_fetch", fake_fetch), \
+            mock.patch.object(_browser, "_render_pages", spy_rendered):
         out = asyncio.run(web.WebSearch(FakeRt(scfg)).run({"query": "q", "read": True}, {}))
     assert all(r["content"].startswith("浏览器正文") for r in out["results"][:2]), out
 
-    with mock.patch.object(web, "_post_json", lambda *a, **k: body), \
-            mock.patch.object(web, "_fetch", fake_fetch), \
-            mock.patch.object(web, "_render_pages", broken):
+    with mock.patch.object(_search, "_post_json", lambda *a, **k: body), \
+            mock.patch.object(_fetch, "_fetch", fake_fetch), \
+            mock.patch.object(_browser, "_render_pages", broken):
         stale = asyncio.run(web.WebSearch(FakeRt(scfg)).run({"query": "q", "read": True}, {}))
     assert "旧快照" in stale["results"][0]["content_error"], stale
     print("[PASS] browser_fallback")
@@ -521,7 +522,7 @@ def test_guard_route():
 
     # 校验过了的文档请求才放行（这里挡掉 DNS，只验放行/拦截这条判断）
     ok = FakeRoute("https://example.com/x")
-    with mock.patch.object(web, "_assert_public_url", lambda u: u):
+    with mock.patch.object(_ssrf, "_assert_public_url", lambda u: u):
         asyncio.run(web._guard_route(ok))
     assert ok.action == "continue", ok.action
     print("[PASS] guard_route_ssrf")
@@ -536,7 +537,7 @@ def test_fetch_batch():
         return {"url": url, "title": "T", "content": "C", "truncated": False}
 
     tool = web.WebFetch(FakeRt(cfg))
-    with mock.patch.object(web, "_fetch", fake_fetch):
+    with mock.patch.object(_fetch, "_fetch", fake_fetch):
         one = asyncio.run(tool.run({"url": "https://a.example/ok"}, {}))
         many = asyncio.run(tool.run({"urls": ["https://a.example/ok", "https://b.example/ok",
                                              "https://c.example/bad", "  "]}, {}))
@@ -575,8 +576,8 @@ def test_thin_shell():
     calls = []
     tool = web.WebFetch(FakeRt(cfg))
     urls = ["https://a.example/spa", "https://b.example/json", "https://c.example/long"]
-    with mock.patch.object(web, "_fetch", shell_fetch), \
-            mock.patch.object(web, "_render_pages", fat_render):
+    with mock.patch.object(_fetch, "_fetch", shell_fetch), \
+            mock.patch.object(_browser, "_render_pages", fat_render):
         many = asyncio.run(tool.run({"urls": urls}, {}))
     assert calls == [["https://a.example/spa"]], calls        # 空壳那一条才值得再渲
     assert many["pages"][0]["content"].startswith("真正文"), many
@@ -590,8 +591,8 @@ def test_thin_shell():
             raise RuntimeError("没装 playwright（装法：pip install playwright）")
         return go()
 
-    with mock.patch.object(web, "_fetch", shell_fetch), \
-            mock.patch.object(web, "_render_pages", broken_render):
+    with mock.patch.object(_fetch, "_fetch", shell_fetch), \
+            mock.patch.object(_browser, "_render_pages", broken_render):
         dead = asyncio.run(tool.run({"url": "https://a.example/spa"}, {}))
     # 兜底起不来不能把已经拿到的一页正文换成错误：它本来就是抓到了的，只是薄
     assert dead["ok"] and dead["content"] == "Please wait...", dead

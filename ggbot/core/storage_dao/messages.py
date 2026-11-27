@@ -1,0 +1,258 @@
+"""消息与积压：两条时间线（read_state / reply_state）的读写。"""
+
+from __future__ import annotations
+
+import json
+
+from ggbot.core.storage_meta import (
+    READ_READ, READ_UNREAD, REPLY_ANSWERED, REPLY_BACKLOG, REPLY_FAILED,
+    REPLY_NONE, REPLY_SKIPPED, _now, _row_to_dict,
+)
+
+
+class MessageDAO:
+    """messages 表：落消息、去重、@ 补标、积压读入与回合消费、引用/发送者反查。"""
+
+    def add_message(
+        self,
+        session_id: str,
+        role: str,
+        sender: str,
+        content: str,
+        attachments: list | None = None,
+        msg_id: str | None = None,
+        msg_seq: int | None = None,
+        event_id: str | None = None,
+        is_at: bool = False,
+        passive_ok: bool | None = None,
+        read_state: str | None = None,
+        reply_state: str | None = None,
+        sender_name: str | None = None,
+        ts: str | None = None,
+    ) -> int:
+        """落一条消息；ts 默认取落库时刻，入站带平台事件时间时按事件时间记。
+
+        被动回复窗口卡的是「消息在平台上是什么时候发的」，不是「本进程什么时候收到」：
+        重启后重放的旧事件如果按 now 入库，就会拿走一个早就过期的 msg_id 去撞平台。
+        """
+        if passive_ok is None:
+            passive_ok = is_at
+        # 两条线各归各：助手的话是自己说的（已读、不需要回复），用户的话进来就是未读 + 待处理
+        if read_state is None:
+            read_state = READ_READ if role == "assistant" else READ_UNREAD
+        if reply_state is None:
+            reply_state = REPLY_NONE if role == "assistant" else REPLY_BACKLOG
+        with self._lock, self._conn() as c:
+            cur = c.execute(
+                "INSERT INTO messages(session_id, role, sender, sender_name, content, attachments, "
+                "msg_id, msg_seq, event_id, is_at, passive_ok, read_state, reply_state, ts) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    session_id,
+                    role,
+                    sender,
+                    sender_name,
+                    content,
+                    json.dumps(attachments or [], ensure_ascii=False),
+                    msg_id,
+                    msg_seq,
+                    event_id,
+                    1 if is_at else 0,
+                    1 if passive_ok else 0,
+                    read_state,
+                    reply_state,
+                    ts or _now(),
+                ),
+            )
+            return cur.lastrowid
+
+    def message_exists(self, msg_id: str) -> bool:
+        if not msg_id:
+            return False
+        with self._lock, self._conn() as c:
+            return c.execute("SELECT 1 FROM messages WHERE msg_id=?", (msg_id,)).fetchone() is not None
+
+    def mark_message_at(self, msg_id: str, event_id: str | None = None) -> bool:
+        """给已入库的那行补上 @ 标记，返回是否真的改过（没改过 = 本来就是 @ 或行不在）。
+
+        同一条群消息平台会推两次：全量事件先到时未必认出是被@本机器人，随后的 @ 事件才确定。
+        只挪标记、不插第二条，正文与状态都不动。
+        """
+        if not msg_id:
+            return False
+        with self._lock, self._conn() as c:
+            cur = c.execute(
+                "UPDATE messages SET is_at=1, passive_ok=1, "
+                "event_id=CASE WHEN ?<>'' AND (event_id IS NULL OR event_id='') THEN ? ELSE event_id END "
+                "WHERE msg_id=? AND role='user' AND is_at=0",
+                (event_id or "", event_id, msg_id),
+            )
+            return cur.rowcount > 0
+
+    def get_recent_messages(self, session_id: str, limit: int = 50) -> list[dict]:
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM messages WHERE session_id=? ORDER BY id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+        return [_row_to_dict(r) for r in reversed(rows)]
+
+    def latest_replyable_message(self, session_id: str, since: str) -> dict | None:
+        """本会话窗口内最近一条可被动回复的用户消息（被动回复锚点）。
+
+        ts 是 "YYYY-MM-DD HH:MM:SS"，字典序即时间序，所以过期判断直接拿字符串比。
+        """
+        if not session_id:
+            return None
+        with self._lock, self._conn() as c:
+            row = c.execute(
+                "SELECT msg_id, event_id, ts FROM messages WHERE session_id=? AND role='user' "
+                "AND passive_ok=1 AND msg_id IS NOT NULL AND msg_id<>'' AND ts>=? "
+                "ORDER BY id DESC LIMIT 1",
+                (session_id, since),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def find_message_id(self, session_id: str, needle: str) -> str | None:
+        """按正文关键词找本会话最近一条有 msg_id 的消息（用于引用回复）。"""
+        needle = (needle or "").strip()
+        if not session_id or not needle:
+            return None
+        with self._lock, self._conn() as c:
+            row = c.execute(
+                "SELECT msg_id FROM messages WHERE session_id=? AND instr(content, ?) > 0 "
+                "AND msg_id IS NOT NULL AND msg_id<>'' ORDER BY id DESC LIMIT 1",
+                (session_id, needle),
+            ).fetchone()
+        return row["msg_id"] if row else None
+
+    def find_sender_openid(self, name: str, session_id: str | None = None,
+                           tag: str | None = None) -> str | None:
+        """按昵称反查 openid：先找本会话发言者，再找全库，最后找显式权限成员。
+
+        上下文里的 @ 带 `#8位短 id`（见 util.text 的昵称标注）。同名的人不止一个时，
+        带 tag 按前缀取；只给纯昵称且命中多个不同 openid 就返回 None——宁可让模型看到
+        原文，也不能把 @小明 指到另一个小明头上。
+        """
+        name = (name or "").strip().lstrip("@")
+        if not name:
+            return None
+        tag = (tag or "").strip().lower()
+        like = f"{tag}%" if tag else None
+        with self._lock, self._conn() as c:
+            def pick(sql: str, params: tuple) -> tuple[bool, str | None]:
+                rows = c.execute(sql, params).fetchall()
+                ids = {r[0] for r in rows if r[0]}
+                if len(ids) > 1:
+                    return (True, None)   # 有歧义：这一层就停下，别往更大范围猜
+                return (bool(ids), next(iter(ids), None))
+
+            if session_id:
+                sql = ("SELECT DISTINCT sender FROM messages WHERE session_id=? AND role='user' "
+                       "AND sender_name=? AND sender IS NOT NULL AND sender<>''")
+                params: tuple = (session_id, name)
+                if like:
+                    sql += " AND sender LIKE ?"
+                    params += (like,)
+                found, oid = pick(sql, params)
+                if found:
+                    return oid
+            sql = ("SELECT DISTINCT sender FROM messages WHERE role='user' AND sender_name=? "
+                   "AND sender IS NOT NULL AND sender<>''")
+            params = (name,)
+            if like:
+                sql += " AND sender LIKE ?"
+                params += (like,)
+            found, oid = pick(sql, params)
+            if found:
+                return oid
+            sql = "SELECT DISTINCT openid FROM actors WHERE name=?"
+            params = (name,)
+            if like:
+                sql += " AND openid LIKE ?"
+                params += (like,)
+            found, oid = pick(sql, params)
+            return oid if found else None
+
+    def get_backlog_messages(self, session_id: str, limit: int = 1000) -> list[dict]:
+        """待处理积压：reply_state='waiting'，按到达顺序。"""
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM messages WHERE session_id=? AND reply_state=? "
+                "AND role='user' ORDER BY id ASC LIMIT ?",
+                (session_id, REPLY_BACKLOG, limit),
+            ).fetchall()
+        return [_row_to_dict(r) for r in rows]
+
+    def list_backlog_ids(self, session_id: str, exclude_msg_id: str | None = None) -> list[str]:
+        """本会话全部待处理消息的 msg_id（用于按上限读入后统一置已读）。"""
+        sql = ("SELECT msg_id FROM messages WHERE session_id=? AND reply_state=? "
+               "AND role='user' AND msg_id IS NOT NULL")
+        params: list[str] = [session_id, REPLY_BACKLOG]
+        if exclude_msg_id:
+            sql += " AND msg_id<>?"
+            params.append(exclude_msg_id)
+        with self._lock, self._conn() as c:
+            return [r["msg_id"] for r in c.execute(sql, params).fetchall()]
+
+    def mark_backlog_read(self, msg_ids: list[str]) -> int:
+        """只读不回：读进上下文 + 结束回复需求（上线读积压、在线窗口超上限时最旧的几条）。
+
+        只动还挂着 waiting 的行——已经回过的消息不能被"读一遍"抹掉结果。
+        """
+        if not msg_ids:
+            return 0
+        with self._lock, self._conn() as c:
+            # 逐条 UPDATE 累加行数：executemany 之后 SELECT changes() 只报最后一条语句
+            return sum(
+                c.execute(
+                    "UPDATE messages SET read_state=?, reply_state=? "
+                    "WHERE msg_id=? AND reply_state=?",
+                    (READ_READ, REPLY_NONE, m, REPLY_BACKLOG),
+                ).rowcount
+                for m in msg_ids
+            )
+
+    def finish_backlog(self, msg_ids: list[str], reply_state: str) -> None:
+        """回合消费掉这批：读进上下文 + 记下结果（answered / failed / skipped）。"""
+        if not msg_ids:
+            return
+        if reply_state not in (REPLY_ANSWERED, REPLY_FAILED, REPLY_SKIPPED):
+            raise ValueError(f"回合结果只能是 answered/failed/skipped，收到 {reply_state!r}")
+        with self._lock, self._conn() as c:
+            c.executemany(
+                "UPDATE messages SET read_state=?, reply_state=? "
+                "WHERE msg_id=? AND reply_state=?",
+                [(READ_READ, reply_state, m, REPLY_BACKLOG) for m in msg_ids],
+            )
+
+    def count_backlog(self, session_id: str | None = None) -> int:
+        with self._lock, self._conn() as c:
+            if session_id:
+                return c.execute(
+                    "SELECT COUNT(*) FROM messages WHERE reply_state=? AND session_id=?",
+                    (REPLY_BACKLOG, session_id),
+                ).fetchone()[0]
+            return c.execute(
+                "SELECT COUNT(*) FROM messages WHERE reply_state=?", (REPLY_BACKLOG,)
+            ).fetchone()[0]
+
+    def recent_messages_global(
+        self, limit: int = 100, session_id: str | None = None, role: str | None = None
+    ) -> list[dict]:
+        where, params = [], []
+        if session_id:
+            where.append("m.session_id=?")
+            params.append(session_id)
+        if role:
+            where.append("m.role=?")
+            params.append(role)
+        sql = (
+            "SELECT m.*, s.key AS skey FROM messages m JOIN sessions s ON s.id=m.session_id "
+            + ("WHERE " + " AND ".join(where) + " " if where else "")
+            + "ORDER BY m.id DESC LIMIT ?"
+        )
+        params.append(limit)
+        with self._lock, self._conn() as c:
+            rows = c.execute(sql, params).fetchall()
+        return [_row_to_dict(r) for r in reversed(rows)]
