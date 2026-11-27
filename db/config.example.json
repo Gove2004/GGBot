@@ -72,7 +72,13 @@
       "renew_max_sec": 600,
       "proactive_enabled": true,
       "proactive_per_minute": 6,
-      "proactive_per_day": 1000
+      "proactive_per_day": 1000,
+      "self_names": "童心然",
+      "wake_on_name": true,
+      "activity_extends_online": true,
+      "initiative_enabled": false,
+      "initiative_idle_sec": 1800,
+      "initiative_gap_sec": 3600
     },
     "backlog": {
       "max_scan_messages": 256,

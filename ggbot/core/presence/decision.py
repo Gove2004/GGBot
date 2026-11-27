@@ -98,6 +98,38 @@ class TurnDecider:
             return "error"
         return "silence"
 
+    async def run_initiative(self, sid: str, st: SessionState | None = None) -> str:
+        """空闲主动开口：没有触发者也没有任务，她自己想开口的一轮（默认关，见 inbound 闸门）。
+
+        与 run_task 共用同一条出站与记账：没有锚点 → 过主动频控闸门，被拦下返回 blocked。
+        权限主体取默认等级（没有触发者）；模型仍可 silence，结果状态口径同 run_task。
+        """
+        label = session_label(sid)
+        ctx, blocked = self._open_turn(sid, [], st)
+        if ctx is None:
+            logger.debug("主动开口被拦（%s），这一轮不开口", blocked, extra={"session": label})
+            return "blocked"
+        try:
+            # 没有触发者：权限主体取配置默认等级（resolve(None) 会落到禁止级，那是给空发送者的）
+            actor = {"openid": "", "name": "", "level": self.perms.default_level, "known": False}
+            ctx["actor"] = actor
+            if actor["level"] <= 0:
+                return "silence"
+            assembled = await self.context.assemble(sid, [], overflow=self.archiver.overflow,
+                                                    initiative=True)
+            if assembled.overflow_before_id is not None:
+                self.archiver.schedule(sid, assembled.overflow_before_id)
+            await agent_loop(self.llm, self.executor, assembled.messages, ctx,
+                             base_len=assembled.base_len)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("主动开口失败: %s", e, extra={"session": label})
+            return "error"
+        if ctx.get("sent_any"):
+            await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
+            logger.info("主动开口 说了一句", extra={"session": label})
+            return "sent"
+        return "silence"
+
     # ---------- 出站与回合 ----------
 
     def _open_turn(self, sid: str, msgs: list[dict],

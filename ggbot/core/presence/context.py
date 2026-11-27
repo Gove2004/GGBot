@@ -18,7 +18,9 @@ from ggbot.core.storage import REPLY_BACKLOG
 from ggbot.util.media import media_kind_label
 from ggbot.util.session import oid8, session_label
 
-from ggbot.core.presence.defaults import MEMORY_BLOCK, SYSTEM_TEMPLATE, TASK_BLOCK
+from ggbot.core.presence.defaults import (
+    INITIATIVE_BLOCK, MEMORY_BLOCK, SYSTEM_TEMPLATE, TASK_BLOCK,
+)
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -26,6 +28,8 @@ logger = logging.getLogger("ggbot.presence")
 MEMORY_HITS = 3
 MEMORY_MIN_SCORE = 0.35
 MEMORY_TIMEOUT_SEC = 5.0
+# 单条记忆正文截断：太短会把事实拦腰切断，模型拿到半句没法用
+MEMORY_LINE_CHARS = 160
 
 
 def sender_label(m: dict) -> str:
@@ -185,24 +189,69 @@ class ContextBuilder:
             logger.debug("记忆检索失败/超时，跳过注入: %s: %s", type(e).__name__, e,
                          extra={"session": session_label(sid)})
             return ""
-        lines = [f"- {(h.get('content') or '')[:80]}" for h in hits]
+        lines = self._memory_lines(hits)
         if not lines:
             return ""
         return MEMORY_BLOCK + "\n".join(lines)
 
+    @staticmethod
+    def _memory_lines(hits: list[dict]) -> list[str]:
+        """记忆条目 → 注入行：带归属/类别/时间或到期，正文放宽截断。
+
+        只给正文前 80 字时模型拿到的是半句事实，且不知道是谁的、什么时候的、有没有过期，
+        「记得住人」落不了地；方括号元信息让它能自然用上（叫谁、跟进哪件事、哪条已过期别信）。
+        """
+        lines = []
+        for h in hits:
+            content = (h.get("content") or "").strip()
+            if not content:
+                continue
+            meta = []
+            who = (h.get("subject") or "").strip()
+            if who:
+                meta.append(who)
+            kind = h.get("type") or h.get("kind") or ""
+            if kind:
+                meta.append("档案" if kind == "profile" else "事件")
+            exp = (h.get("expires_at") or "").strip()
+            ts = (h.get("ts") or "").strip()
+            if exp:
+                meta.append(f"到期{exp[:10]}")
+            elif ts:
+                meta.append(ts[:10])
+            head = f"[{'·'.join(meta)}] " if meta else ""
+            lines.append(f"- {head}{content[:MEMORY_LINE_CHARS]}")
+        return lines
+
+    def initiative_digest(self, sid: str) -> str:
+        """主动开口那轮的相关记忆：取本会话最近的事件条目（不按相关性检索）。
+
+        安静时想开口的由头是「最近听说/约定的事」，不是眼下这句话（眼下没有话）。
+        不记命中：主动想起不算被对话检索强化。
+        """
+        if self.memory is None:
+            return ""
+        hits = self.storage.list_memories(session_id=sid, kind="event", limit=MEMORY_HITS)
+        lines = self._memory_lines(hits)
+        return (MEMORY_BLOCK + "\n".join(lines)) if lines else ""
+
     # ---------- 组装 ----------
 
     async def assemble(self, sid: str, msgs: list[dict], *, overflow: int,
-                       task: dict | None = None) -> Assembled:
+                       task: dict | None = None, initiative: bool = False) -> Assembled:
         """请求顺序就是缓存顺序：人设在前、历史次之，相关记忆与本轮消息放最后。
 
         每轮只换尾巴，前缀才命中得了；窗口装满时把要消化的最旧一段一并报给调用方
         （这里不碰归档，只负责"该消化了"这个判断）。
         task 给了就是定时任务到点：本轮没有群友消息，尾巴换成那条任务的指令。
+        initiative 给了就是空闲主动开口：尾巴换成主动开口段，记忆取最近事件而非相关性检索。
         """
         ctx_msg = msgs[-1] if msgs else {}
-        query = (task.get("instruction") if task else ctx_msg.get("content")) or ""
-        digest = await self.memory_block(sid, query)
+        if initiative:
+            digest = await asyncio.to_thread(self.initiative_digest, sid)
+        else:
+            query = (task.get("instruction") if task else ctx_msg.get("content")) or ""
+            digest = await self.memory_block(sid, query)
         # SQLite 读放线程里：历史窗口每次都要查消息表和归档游标，别卡住事件循环的收发
         window, before_id = await asyncio.to_thread(
             self.history_window, sid, len(msgs), overflow)
@@ -214,8 +263,12 @@ class ContextBuilder:
                 messages.append({"role": "assistant", "content": h["content"]})
         if digest:
             messages.append({"role": "system", "content": digest})
-        tail = (TASK_BLOCK + fmt_task(task)) if task else (
-            "【本轮消息】（只回应这里的内容）\n" + fmt_user_messages(msgs))
+        if task:
+            tail = TASK_BLOCK + fmt_task(task)
+        elif initiative:
+            tail = INITIATIVE_BLOCK
+        else:
+            tail = "【本轮消息】（只回应这里的内容）\n" + fmt_user_messages(msgs)
         messages.append({"role": "user", "content": tail})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。
         # 128k 预算装 1024 条历史足够，这里只留一行做观测，不再按它压缩历史。
