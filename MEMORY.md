@@ -111,6 +111,9 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
     → 为什么以前不给名字：没有好名可给，宁可让群里已有的叫法兜着（「问怎么称呼照大家平时的叫法应」），也不敢让模型现编——现编必然前后不一致，
       今天说叫这个明天说叫那个。名字现在是人定的，就写死进静态前缀：每轮都一样，不影响缓存命中。
     → 只换掉那两条，闸门原样留着：不自我介绍、不编年龄住处、被追问是不是机器人打个哈哈岔开、没经历过的不说成经历过。「来历不用交代」这句被名字取代。
+  → 2026-11-27 删掉名字由来那一句（「爸爸追短剧时看中的」），问怎么称呼只应名、来历一句不留；同时从主人一封真实信件里提炼说话风格进【感觉】与【怎么说话】：心软念旧、敏感、自嘲「矫情」、冲动又打退堂鼓的底子，口癖是「呀/啊/吧」收尾、「可是可是/但是但是」叠转折、「好像」试探、欲言又止拖省略号、纠结时自问自答。
+    → 为什么删由来：它是人设里最后一处「来历」残留，留着模型就有机会往身世上编；名字本身够用。为什么从信里取风格：真人口癖有来源才稳定，凭空写的「语气词随手用」模型执行得很泛；但**只取口气不取经历**——信里的抑郁、休学、朋友名字一个都不进人设，「没经历过的不说成经历过」那道闸门原样。群聊仍是短句：自问自答一两句就打住，不铺成长篇（信是长文体，群聊不是）。
+    → 改动时注意：这是缓存前缀，本次改动线上前缀整体失效一次；`test_context_limits` 只钉「无占位符、无来历标识（GGBot/Gove/鹿LwL/v3）」，不锁具体措辞，改口气不用动测试。
       面板标题、日志、项目与包名照旧叫 GGBot——那是给操作者看的标识，不是她眼里的自己。
   → 改动时注意：`pm.context.system_prompt` 每轮现读，保存即生效不用重启；老配置没这个键要靠 `Config._migrate` 补空串
   （`set_by_path` 拒绝创建新键，不补就永远存不进去）；20000 字上限前端和后端各挡一道；这页不进 `PAGE_LIVE`，
@@ -134,6 +137,14 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：判定失败（没 LLM、`reconcile=false`、模型乱答、嵌入挂了）一律**退回直写 + 0.95 余弦去重**，
   绝不因为判不了就不记；`retire` 只在"状态已变/约定已完成/说法矛盾"时才给，不相干不许删——
   删错一条比多留一条近似记忆代价大得多。
+- **取代判定先埋点再谈优化**（2026-11-28）：`commit` 真触发判定那处留两条 DEBUG——
+  `记忆取代判定触发（累计第 N 次）: 新事实 X 条 · 候选旧条目 Y 条` 与 `记忆取代判定分布: …（覆盖 m/n 条）`，
+  进程内累计计数 `_reconcile_runs`（重启归零）。
+  → 为什么：这层每批多花一次 LLM 请求，值不值此前没有任何读数；先有触发频次/候选规模/判定分布，
+  才能拿线上日志决定要不要调候选阈值、改整批粒度或干脆关掉，而不是凭感觉动门控。
+  改动时注意：埋点**只观测、不改门控**（触发条件仍是 `any(pools) and self.m["reconcile"]`）；
+  测试用 `object.__new__(MemoryStore)` 造实例，计数用 `getattr(self, "_reconcile_runs", 0)` 兜底，
+  别假设 `__init__` 跑过；`test_memory_commit` 第 13 节钉住「触发一条 + 分布一条 + 关掉时零条」。
 - **遗忘扫描 `sweep` 按固定四步走：到期 → 事件淡出 → 超上限淘汰 → 近似重复合并**，一次只干一件事，日志一行按这四步报数。
   → 顺序是有意的：到期和淡出先把明显没用的清掉，剩下的才轮到按保留分腾上限，最后才做要过一遍全库向量的合并。
   改动时注意：**自动触发那次（累计写入够 `sweep_every_writes`）跳过第 4 步**——前三步纯本地筛选，合并是 O(n²) 的距离比较，
@@ -168,10 +179,11 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 形状必须连着**括号里那一小段标识**一起吞：8 位短 id（`[语音 6ce72460]`）、冒号后的表情名（入站 `[表情:偷笑]`）、空格后的文件名（`[图片 cat]`）。
   入站标记长什么样，模型就照抄什么样——旧形状只吞 id，模型把 `[表情:偷笑]` 写进正文时那串脏括号会原样发进群，又作为历史记录喂回下一轮，越用越像"这里允许写"。
   改动时注意：这套正则只用于出站正文与日志清洗，**入站内容不剥**（`[表情:偷笑]` 是"有人发了个表情"的唯一记录，剥了就等于删数据）。
-  → 已知缺口（2026-11-08 真实 LLM 抽测撞见，未修）：词表里只有媒体与沉默那几类词，模型把**工具名**写成正文方括号时不拦——
+  → 已知缺口（2026-11-08 真实 LLM 抽测撞见）：词表里只有媒体与沉默那几类词，模型把**工具名**写成正文方括号时不拦——
     `tests/regression/test_tool_usage.py` 里它没真调工具，而是把 `[memory_add] content: … subject: …` 当正文吐出来，这一串会原样发进群。
-    人设【怎么行动】已加一句「工具名是你自己看的，别把它说进群」挡着，但那是软约束；要硬挡得再加一条形状：
-    正文开头是方括号包着的注册表工具名 → 按畸形工具调用处理、回一条错误让模型重发，别当人话发出去。
+    **2026-11-28 已硬挡**：`text.tool_placeholder_res(names)` 按注册表真值构建拦截形状（名字由 `ToolExecutor` 建好注册表后注入 `outbound.tool_names`，不手写第二份名单，新增工具自动覆盖）；
+    整条都是工具名占位 → 拦下回错让模型直接调工具，夹在真话里 → 剔除余文照发，与媒体占位符同一套处理。断言在 `test_agent_fallback.py` 3.7。
+    人设【怎么行动】那句「工具名是你自己看的，别把它说进群」留着当软约束，硬挡兜底。
 - **QQ 官方自带表情发不出去，是平台限制、不是实现缺口**：发送侧只有 `msg_type=0` 文本 / `2` Markdown / `7` 富媒体，
   内嵌表情语法 `<emoji:id>` 官方写明「仅频道可用」（且只支持 type=1 系统表情），表情表态也只有频道支持（口径见 2026-11 官方《消息类型》《文本交互》）。
   → 群里/私聊收得到小黄人（`<faceType=1,…>` 还原成 `[表情:偷笑]`），发回去只能是表情包里的图片（`emoji_*` 三件套）
@@ -261,6 +273,12 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   拷走文件夹就能迁移。`silence` 单独成 `core`（回合控制，同目录还有归属专属的 `bash`），`schedule`→`remind`→`task`、`mail`→`email` 按能力域直命名，
   富媒体（语音克隆 / 生图）合在 `media`，表情从 `media` 底下升到顶层 `emoji`（它有自己的目录契约与素材目录，不该寄在"媒体"下），
   记忆与上下文合在 `memory`，联网（搜索 / 抓取 / 当前时间）单独成类，`kvdb` 只干"存一小段带名字的值"这一件事，`admin` 只有权限管理一个工具。
+- **工具提示词的权重按决策复杂度配，不追求等长**：2026-11-27 把 21 个工具的 `description` 与 `run()` 逐条对了一遍，没有事实性错配（说的边界代码都真在执行）。
+  字数分布：`task_add` 646 / `admin_manage` 412 最重，是因为它们把 `WHEN_HELP`/`REPEAT_HELP`、`LEVEL_ROSTER` 这些模型必须照着填的对照表注入进了描述，砍了就不会排任务/换算等级，重得有理由；
+  `time` 54 / `kv_del` 63 最轻，是因为它们没有决策点，垫长反而是噪声。
+  → 唯一真失衡的是配对工具 `fetch`（90）对 `search`（235）：search 写了失败处置（不沾边换词、额度用完别搜）与 read 交叉引用，fetch 什么都没有。已把 fetch 补到同一量级——不占搜索每日次数、search 开过 read 就别再 fetch 同几条、抓不到就直说别凭标题硬编。
+  另把两处硬上限提前写进参数说明（生图 prompt≤800 字 / refs≤3 张、语音 text>60 字会被拒），省得模型撞一次拒绝才知道边界。
+  改动时注意：描述是请求前缀的一部分，改一次线上前缀失效一次；别为了"看起来整齐"给简单工具垫话、也别把对照表从复杂工具里抽走。触发率只由 `test_tool_usage` 真实 LLM 观察（不执行、不硬断言），改描述后跑一遍看分布。
 - **`send_image` / `send_video`（转发现成的图或视频）与 `clear_context`（清空本会话上下文）已整体删除**：
   → 前两个是"把群里已有的东西原样再发一遍"，QQ 侧本来就允许用户自己转发，工具位与等级面白占着；要一张**新**图靠 `generate_image`。
   `clear_context` 是模型能自己动手抹掉一段对话历史的能力，这类"改机器状态"的动作只留在面板「会话」页与 `ggbot.cli clear`——
@@ -415,8 +433,15 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   这本序号账现在**在库里**（理由见上面「出站两本账落库」），别退回进程内的 dict；也不要把它当"已回复"计数往外暴露。
 - **@ 只在 markdown 消息生效**：wire 走 markdown，被平台拒就退回纯文本原文；库里始终存 `@昵称`。
 - **发送目标反查**：`sessions.key` 里才是完整 openid，内部主键 `session_id` 不等于它。
-- **在线状态机是拟人的**：上线时长/离线间隔带抖动，续期挂在「真发出去一条」上（一轮发三条就是三次，本轮累计有封顶），只向模型发请求不算续期、只保命；
+- **主动闸门三键纳管**（2026-11-28）：`proactive_enabled / proactive_per_minute / proactive_per_day` 一直在 `outbox.py` 被读（带默认 True/6/1000），但模板与白名单曾缺项、面板改不了，只能手改 config.json。
+  现已补进 `config.example.json` + `ALLOWED_SETTINGS` + 面板「在线作息」卡，`_migrate` 给存量配置自动补齐；白名单 36→39。模板是唯一真相，功能键不该脱管。
+- **聚合窗口是固定窗口，不是真·debounce**（2026-11-28 文档对齐）：`inbound._schedule_flush` 只在没有进行中任务时建任务，窗口自批次**首条**起算 5–10s，窗口内新消息并入同批、不重新计时。
+  README 原写「每条新消息重新计时」与代码不符，已改文档对齐代码、不改行为——热闹群里固定窗口比真 debounce 更稳（真 debounce 会被持续刷屏无限推迟回复）。
+- **在线状态机的时长是定值**：上线时长/离线间隔/续期就是配置里那个数，不做随机浮动；续期挂在「真发出去一条」上（一轮发三条就是三次，本轮累计有封顶），只向模型发请求不算续期、只保命；
   上线积压只读不回（`waiting → none`、置已读），自然上线时把最后一条积压投进窗口。
+  → 2026-11-27 砍掉三处 ±抖动（`online_duration_jitter` / `offline_interval_jitter` / `renew_jitter`）与首次上线的随机错开（原 `random.uniform(0.4, 1.0)`），`util/human.py` 整个删掉。
+    → 为什么：抖动是纯装饰，看不出区别，只让倒计时没法跟配置对表；白名单 39→36，面板三个抖动输入框与值班带的 ± 标注一并删。5–10s 聚合窗口（debounce）保留——那是攒批次的功能机制，不是装饰。
+    → 改动时注意：下限仍在 `state.py`（在线 ≥5s、离线 ≥10s，防配置写出 0）；`test_renew` 现在断言固定 30s、保命后剩 60s，别改回区间断言。
 - **入站去重两级：内存 `_seen` + 查库兜底**（`_route` 里 `_seen` 未命中再 `storage.message_exists(msg_id)`）。
   → 内存那层拦得住@事件与群全量事件的重复推送，但扛不过重启——每次发版都会重启一次进程，`_seen` 清空，
   平台在重启窗口重推同一条就会回第二遍。查库这层补的正是这个缝；`messages.msg_id` 单独建索引，
@@ -443,6 +468,22 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   真要复用就按线程缓存并给出明确的生命周期。这条由 `tests/regression/test_storage_fd.py` 锁住（450 轮读写后零长驻连接、fd/句柄不涨）。
 - **`Storage.close()` 不释放连接**（连接已随操作关闭），只做 `PRAGMA wal_checkpoint(TRUNCATE)` 把 WAL 归并回主库，
   让退出与测试清理后的库目录干净。
+- **storage 按域拆 mixin，调用面不变**（2026-11-28）：`storage.py` 只留连接管理（`__init__/_conn/close`）、
+  跨域 `reset_chat_data/reset_all_data/stats` 与组合类 `Storage`；六个域 mixin 在 `storage_dao/`
+  （sessions/messages/sends/actors/tasks/memories），共享 `SCHEMA`/状态常量/纯函数 helpers 在叶子模块 `storage_meta.py`。
+  → 为什么这么切：`test_storage_fd` 会 monkeypatch `ggbot.core.storage` 模块的 `sqlite3` 全局来数句柄，
+  所以 `import sqlite3` 与 `_conn` 必须留在 `storage.py` 这一处；mixin 只通过 `self._conn()/self._lock` 复用连接，
+  自己不 import sqlite3。常量与 helpers 放叶子模块是为了让 mixin 与入口都能 import 而不循环。
+  改动时注意：新增表方法放进对应域 mixin；跨多表的清理/统计放 `_StorageBase`；
+  对外仍从 `ggbot.core.storage` 取 `Storage/subject_key/REPLY_*/READ_*`（入口再导出），别改调用方 import。
+- **tool/web 按域拆模块，桩点跟着搬家**（2026-11-28）：`web.py` 只留 `WebSearch/WebFetch/get_tools/_with_content`，
+  实现拆到 `_ssrf`（公网校验/TLS/USER_AGENT/BLOCK_STATUSES）、`_html`（HTML→纯文本）、`_fetch`（纯 HTTP 通道）、
+  `_browser`（Chromium 兜底）、`_search`（元宝 SearchPro）、`_quota`（每日配额）；下划线开头不被工具发现扫到。
+  → 为什么跨模块调用写成「模块.属性」：回归用 `mock.patch.object` 打桩，被桩函数（`_post_json/_fetch/_http_get/_render_pages/_assert_public_url`）
+  若以 `from x import f` 的绑定被别模块调用，桩就落不到；所以 `_fetch._fetch_pages` 调 `_browser._render_pages`、
+  `_browser._guard_route` 调 `_ssrf._assert_public_url` 都走模块属性。测试桩目标已改到各自域模块。
+  改动时注意：`web.py` 再导出 `_search/_fetch` 等**函数名**会遮蔽同名模块绑定，入口内部引用模块要用别名
+  （`_search_mod/_fetch_mod`）；新增被桩函数时同步改测试桩目标，别只改实现。
 - **v3 起表结构只有 `SCHEMA` 一份，开库不迁移旧库**：`Storage.__init__` 就一行 `executescript(SCHEMA)`——建缺失的表/列/索引，
   仅此而已。以前那段「PRAGMA table_info 找缺列 → ALTER 补 → 把 `status` 折成两列重建表 → `UPDATE` 换 `fact`/`episode` 词」整体删掉。
   → 为什么删：这次升 v3 明确「不兼容线上数据」，服务器那份 v2 库本来就要清空重来；留着迁移分支等于为一份注定要删的数据
@@ -569,7 +610,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   同一句话在两种视图里说的是同一个口径；`memory.js` 只画后端给的数，别在前端按 `items.length` 自己估。
 - **仪表盘的倒计时配一条「值班带」，不是 `<progress>`。** `.duty-track` 是这一轮的名义窗口，填充是走过的比例，
   `renderDuty()` 用 `/api/shell` 里 `status` 的 `online_duration_sec` / `offline_interval_sec` 当分母、`remaining_sec` 反推已走时长，
-  抖动（`*_jitter`）和续期推后的秒数只写进右侧标签（`duty-window`），不进轨道。
+  续期推后的秒数只写进右侧标签（`duty-window`），不进轨道（±抖动标注已随时长抖动一起删）。
   → 续期把截止点往后推时面板拿不到窗口起点，轨道只能表达名义窗口；把续出来的时间画进轨道会显示"走过 120%"。
   改动时注意：轨道用 `<div>` + 内联 `width`/`left` 百分比，不用 `value/max`，所以 `prefers-reduced-motion` 下只需停动画不用换渲染路径；
   大数字读数超过 60s 就换 `分:秒`、超过 1h 换 `时:分`（`remainText()` 第二位给单位），别把三位数秒硬塞进等宽大字位。
@@ -660,7 +701,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] late_at           # @ 事件晚到不再被当重复丢掉：`mark_message_at` 只挪标记（一行不增、助手行不动、本来就是 @ 返回 False、已有 event_id 不被覆盖）；离线路径补标记后唤醒并只回一轮（被动锚点用的就是补上的 `event_id`）；在线路径那条不重复进窗口、批次里只出现一次、「收到」行只有全量那一条 @=0，@ 事件只留一行 `@ 事件晚到，补 @ 标记 id=…`
 [PASS] memory_storage    # 记忆存储层口径（v3 起不含旧库迁移）：`subject_key` 折叠空白、掐长度、空串归 None；按会话/人/类别筛与计数同一套条件；空白 subject 落库就是 None；`delete_memories_by` 三条件全空时一条不删；`update_memory(expires_at="")` 是取消到期不是写空；`search(touch=True)` 才加命中且可累加，面板式检索（不传 touch）计数不动
 [PASS] memory_sweep      # 遗忘扫描四步与顺序：合并阈值仍随条数放宽（0/49→0.95、50→0.94、120→0.93、450 与 1000 条封底 0.86），CLI/面板显式 `--threshold` 覆盖自动值；`retention` = 0.4 重要度 + 0.4 新鲜度（半衰期 forget_after_days）+ 0.2 命中（10 次封顶）；到期行删；event 安静过 90 天淡出，但 ★4 以上不淡、被命中过的按 3 倍（270 天）放宽、profile 永不按年龄淡；每人档案超 max_per_subject、整库超 max_memories 时按保留分从低往高腾；近似重复只留保留分高的一条（同分留新的）；`auto=True`（写入攒够顺手跑）跳过合并；库里没有向量时不做合并也不报错；日志行锁「记忆遗忘 到期 1 · 淡出 0 · 超限 0 · 合并 0（共 0 条）」
-[PASS] memory_commit     # 写入前的取代判定：没有 LLM / `reconcile=false` / 判定抛异常三种情况都退回直写、照样落库；一批多条只发一次判定请求；`update` 改写旧条目不新增、`drop` 一个字不写、`retire` 作废被推翻的旧条目；模型给乱编号（target 越界、retire 非数字）按「新增」处理不崩；同归属向量 ≥0.95 的重复在没走判定时并成一条；`expires_in_days` 落成 `expires_at` 且到期条目检索取不到；累计写入够 `sweep_every_writes` 顺手跑一次遗忘扫描
+[PASS] memory_commit     # 写入前的取代判定：没有 LLM / `reconcile=false` / 判定抛异常三种情况都退回直写、照样落库；一批多条只发一次判定请求；`update` 改写旧条目不新增、`drop` 一个字不写、`retire` 作废被推翻的旧条目；模型给乱编号（target 越界、retire 非数字）按「新增」处理不崩；同归属向量 ≥0.95 的重复在没走判定时并成一条；`expires_in_days` 落成 `expires_at` 且到期条目检索取不到；累计写入够 `sweep_every_writes` 顺手跑一次遗忘扫描；取代判定埋点（触发频次/候选数/判定分布两条 DEBUG，关掉 reconcile 时零条，只观测不改门控）
 [PASS] web_memories      # 记忆页接口：`GET /api/memories` 按 session/subject/kind 组合筛、回执带 `limits`（整库上限 / 每人档案 / 淡出天数）与每条的保留分、安静天数；`GET /api/memories/search` 看一眼不写命中；`POST /api/memories` 走 commit（假 LLM 判 update/retire 生效，回执 written/updated/dropped/retired）、空内容 400、只填日期 `2026-11-20` 补成当天 23:59:59；`PUT` 改 kind 非法 400、未知 id 404、空 body 400、`expires_at` 传空串取消到期；`POST /api/memories/sweep` 回四类计数并把该删的删干净；`DELETE /api/memories` 无条件 400、给条件时整组删到零；全部端点未登录 401
 [PASS] llm_chat          # LLM 真实调用（实测 DeepSeek deepseek-flash，thinking=disabled 生效）
 [PASS] tool_layout       # 根目录 tool/ 按分类包自动发现（core/admin/memory/media/emoji/task/kvdb/web/email 九个分类、共 21 个工具）+ 嵌套数据目录（media/audio、media/generate）+ config-less 工具 toggle 生效 + 正文通道不在 registry 里 + task 三件套与 kvdb 四件套各共享一份 config（附属工具不可单独启停）+ 旧分类不残留目录（chat/knowledge/mail/schedule/remind/fs）
@@ -709,7 +750,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] task_send         # 任务端到端跑完整回合（`tests/regression/test_task_send.py`：真 Storage + 真出站 + 真 ToolExecutor，只把 QQ 网关换成记参数的假 bot、模型循环换成脚本）：到点真的开一个回合并执行指令里要的工具（`fetch`/`kv_get`/`kv_set` 都真调用）；正文走被动优先（带锚点 msg_id、同锚点第二条 seq 递增），回满才转主动；群聊里模型写的 `@昵称` 在 wire 上换成真 @；上一场存的值下一场读得到（「汇报增量」这条线）；`silence` 算跑完且一次出站都不发，`blocked`/`error`/`denied` 按各自失败口径落账；周期项在真链路上跑完一场并把自己的到期推到下一格（从原定格子推，不从"现在"推）
 [PASS] kvdb              # 简单存储（`tests/regression/test_kvdb.py`，全离线）：存/取/列/删与 `kv_set` 回 `old`（算增量不用多一次 get）；会话之间互不可见（命名空间就是 `session_id`，模型选不了）；键带日期时 `kv_list` 取前缀即一条时间序、前缀里的 `%`/`_` 按字面量不当通配符、列表截断只截显示不改库；超上限明确报错，不静默截断也不挤掉旧数据；重启不丢、close 把 WAL 归并回主库；四件套共用一份 `tool/kvdb/config.json` 与数据目录
 [PASS] bash              # 宿主机命令的边界（`tests/regression/test_bash.py`，离线）：只有归属等级 L5 放行，L2/L4 在执行期被拒（schema 照样全量下发，与 admin_manage 同口径）；退出码、stderr、工作目录、输出空白如实带回；`work_dir` 可配、配错明确报错；超时按时返回不把调用方挂住且不残留程；超 `max_output_chars` 截断并显式补省略号（截断不去空白——缩进与换行本身可能就是要看的东西）；本项目配置里的真实密钥值在输出里变成 `***`，长度 <6 的短值不误伤；机器上没有 bash 时明确报错；schema 与配置目录口径
-[PASS] renew_flat        # 续期时机（`tests/regression/test_renew.py`）：**真发出去一条**才正式续期（`note_sent` → `st.renew()`，默认 30s 带抖动，本轮累计 ≤ `renew_max_sec`，每轮 `begin_round` 重新计）；只向模型发一次请求算"保命"（`note_request` → `keep_alive()`，把倒计时抬到至少还有一份在线时长，不累加）——请求发出去不代表一会儿会说话；离线时两种调用都不把截止点往前推（`reason` 不能写成一个没发生的续期）
+[PASS] renew_flat        # 续期时机（`tests/regression/test_renew.py`）：**真发出去一条**才正式续期（`note_sent` → `st.renew()`，固定 30s，本轮累计 ≤ `renew_max_sec`，每轮 `begin_round` 重新计）；只向模型发一次请求算"保命"（`note_request` → `keep_alive()`，把倒计时抬到至少还有一份在线时长，不累加）——请求发出去不代表一会儿会说话；离线时两种调用都不把截止点往前推（`reason` 不能写成一个没发生的续期）
 [PASS] presence_fail     # 发送失败隔离（失效会话把这批记成 `reply_state=failed`，不中断其余会话积压）
 [PASS] target_derive     # 发送目标反查（session_id 内部主键 ≠ openid，从 sessions.key 取完整 openid；c2c/group 双场景）
 [PASS] msg_seq           # 同一锚点的回复序号递增且不复用（下一格记在 `reply_anchors.next_seq` 里，回合内每发一段 +1），被动失败自动降级主动发送
