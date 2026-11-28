@@ -124,12 +124,15 @@ out = s.commit([fact("小林不吃香菜")])
 check("boom_falls_back", (out["written"], out["updated"]), (1, 0))
 check("boom_rows", contents(s), ["小明喜欢喝美式", "小林不吃香菜"])
 
-# ---------- 7) 关掉 reconcile：候选再相关也不判 ----------
+# ---------- 7) 关掉 reconcile：候选再相关也不判（判定被关，但写入侧去重仍在） ----------
 s = new_store(reconcile=False)
 s.commit([fact("小明喜欢喝美式")])
 s.llm = FakeLLM([{"i": 1, "action": "drop"}])
-out = s.commit([fact("小明喜欢喝美式")])
+out = s.commit([fact("小明养了一只猫")])
 check("reconcile_off", (out["written"], out["dropped"]), (1, 0))
+# 同一条的新说法：reconcile 关着也走写入侧去重，改写而不是再攒一条
+out2 = s.commit([fact("小明喜欢喝美式，尤其冰的")])
+check("reconcile_off_still_dedup", (out2["written"], out2["updated"]), (0, 1))
 
 # ---------- 8) 空内容 / 非法类别被收拾 ----------
 s = new_store()

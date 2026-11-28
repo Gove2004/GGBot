@@ -338,6 +338,36 @@ class MemoryStore:
                 best = (m, sim)
         return best
 
+    def _text_near(self, content: str, kind: str, subject: str | None,
+                   session_id: str | None, rows: list[dict],
+                   thr: float) -> tuple[dict, float] | None:
+        """关键词模式下的"同一条"判定：同作用域同类同归属里 bigram 包含度 ≥ thr 的最相似一条。
+
+        没配向量时原来写入完全不去重、合并直接跳过，重复只增不减；包含度用较小集合做分母，
+        "小明喜欢喝奶茶" 与 "小明喜欢喝奶茶，尤其冰的" 算同一条的新说法。
+        """
+        grams = bigrams(content)
+        if not grams:
+            return None
+        best: tuple[dict, float] | None = None
+        for m in rows:
+            if (m.get("type") or "profile") != kind:
+                continue
+            if (m.get("session_id") or None) != (session_id or None):
+                continue
+            if subject is not None:
+                if (m.get("subject") or None) != subject:
+                    continue
+            elif m.get("subject"):
+                continue
+            g = bigrams(m.get("content") or "")
+            if not g:
+                continue
+            sim = len(grams & g) / min(len(grams), len(g))
+            if sim >= thr and (best is None or sim > best[1]):
+                best = (m, sim)
+        return best
+
     # ---------- 写入 ----------
 
     def add(self, content: str, kind: str = "profile", importance: int = 1,
@@ -350,6 +380,17 @@ class MemoryStore:
         content = (content or "").strip()
         expires_at = normalize_expires(expires_at)
         if not self.enabled:
+            dup = self._text_near(content, kind, subject, session_id,
+                                  self.storage.get_all_memories(), DEDUP_SCORE)
+            if dup is not None:
+                m, sim = dup
+                self.storage.update_memory(
+                    m["id"], content=content,
+                    importance=max(int(m.get("importance") or 1), importance),
+                    embedding=b"",
+                )
+                logger.info("记忆去重（关键词包含度 %.3f），改写既有条目 %s", sim, m["id"])
+                return m["id"]
             return self.storage.add_memory(session_id, content, kind, importance, None,
                                           subject, expires_at)
         vec = self.embed(content).astype(np.float32)
@@ -367,11 +408,16 @@ class MemoryStore:
                                        subject, expires_at)
 
     def _candidates(self, fact: dict, vec, rows: list[dict]) -> list[dict]:
-        """一条新事实的相关旧条目：同作用域里的向量近邻 + 同一个人的档案。"""
+        """一条新事实的相关旧条目：同作用域里的向量近邻 + 同一个人最近的档案/事件。
+
+        同 subject 按时间倒序取：档案是滚动更新的，拿库序前几条会把旧状态送给模型、
+        最新那条反而看不到，于是"新说法改写旧说法"改不到点子上，重复越攒越多。
+        """
         scope = self._scope(rows, fact.get("session_id"))
         subject = fact.get("subject")
-        same_subject = [r for r in scope
-                        if subject and (r.get("subject") or None) == subject][:SUBJECT_POOL]
+        same_subject = sorted(
+            (r for r in scope if subject and (r.get("subject") or None) == subject),
+            key=lambda r: r.get("ts") or "", reverse=True)[:SUBJECT_POOL]
         if vec is not None:
             qn = float(np.linalg.norm(vec))
             scored = []
@@ -523,12 +569,15 @@ class MemoryStore:
             if vec is not None:
                 dup = self._nearest(vec.astype(np.float32), f["kind"], f["subject"],
                                    f["session_id"], DEDUP_SCORE, rows)
-                if dup is not None:
-                    extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
-                    self.update(dup[0]["id"], content, f["importance"], subject=f["subject"],
-                                **extra)
-                    updated += 1
-                    continue
+            else:
+                dup = self._text_near(content, f["kind"], f["subject"],
+                                      f["session_id"], rows, DEDUP_SCORE)
+            if dup is not None:
+                extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
+                self.update(dup[0]["id"], content, f["importance"], subject=f["subject"],
+                            **extra)
+                updated += 1
+                continue
             self.storage.add_memory(f["session_id"], content, f["kind"], f["importance"],
                                     vec.astype(np.float32).tobytes() if vec is not None else None,
                                     f["subject"], f["expires_at"])
@@ -630,14 +679,13 @@ class MemoryStore:
 
     def _merge(self, threshold: float | None, rows: list[dict], cfg: dict,
                now: datetime) -> list[str]:
-        """近似重复合并：余弦过阈值的算同一条，留保留分高的那条（同分留新的）。
+        """近似重复合并：过阈值的算同一条，留保留分高的那条（同分留新的）。
 
-        比较只在 `_merge_scope` 分出的组内进行：跨人的相似句子不合并，避免把
-        "小明的猫" 和 "小红的猫" 抹成一条。
+        有向量按余弦，没向量按 bigram 包含度——关键词模式原来直接跳过合并，
+        重复只增不减，是库变乱的主因之一。比较只在 `_merge_scope` 分出的组内进行：
+        跨人的相似句子不合并，避免把 "小明的猫" 和 "小红的猫" 抹成一条。
         """
-        if not self.enabled:
-            return []
-        vec_rows = [r for r in rows if r.get("embedding")]
+        vec_rows = [r for r in rows if r.get("embedding")] if self.enabled else list(rows)
         if len(vec_rows) < 2:
             return []
         thr = threshold if threshold is not None else _tidy_threshold(len(rows))
@@ -648,16 +696,25 @@ class MemoryStore:
         for group in groups.values():
             if len(group) < 2:
                 continue
-            mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in group])
-            norms = np.linalg.norm(mat, axis=1)
-            mat = mat / np.where(norms < 1e-9, 1.0, norms)[:, None]
+            if self.enabled:
+                mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in group])
+                norms = np.linalg.norm(mat, axis=1)
+                mat = mat / np.where(norms < 1e-9, 1.0, norms)[:, None]
+            else:
+                grams = [bigrams(r.get("content") or "") for r in group]
             gone: set[int] = set()
             cut = max(thr, DEDUP_SCORE) if (group[0].get("type") or "profile") == "profile" else thr
             for i in range(len(group)):
                 if i in gone:
                     continue
-                sims = mat[i + 1 :] @ mat[i]
-                for offset in np.flatnonzero(sims >= cut):
+                if self.enabled:
+                    sims = mat[i + 1 :] @ mat[i]
+                    offsets = np.flatnonzero(sims >= cut)
+                else:
+                    offsets = [j - i - 1 for j in range(i + 1, len(group))
+                               if grams[i] and grams[j]
+                               and len(grams[i] & grams[j]) / min(len(grams[i]), len(grams[j])) >= cut]
+                for offset in offsets:
                     j = int(offset) + i + 1
                     if j in gone:
                         continue

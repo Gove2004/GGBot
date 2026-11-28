@@ -221,9 +221,28 @@ q["subject"], q["session_id"] = "小明", "group:b"
 s = store([p, q], enabled=True)
 check("merge_same_subject_cross_session_kept", s.sweep(threshold=0.95)["merged"], 0)
 
-# ---------- 9) 未启用向量：只删不合并 ----------
-s = store([a, b, c], enabled=False)
-check("no_vector_no_merge", s.sweep()["merged"], 0)
+# ---------- 9) 未启用向量：按 bigram 包含度合并（原来直接跳过，重复只增不减） ----------
+ka = mk("KA", "profile", 5, subject="小明")
+ka["content"] = "小明喜欢喝奶茶"
+kb = mk("KB", "profile", 2, subject="小明")
+kb["content"] = "小明喜欢喝奶茶，尤其冰的"
+kc = mk("KC", "profile", 3, subject="小红")
+kc["content"] = "小红喜欢喝奶茶"
+s = store([ka, kb, kc], enabled=False)
+out = s.sweep()
+check("keyword_merge", (out["merged"], out["total"]), (1, 2))
+check("keyword_merge_keeps_important", s.storage.deleted, ["KB"])
+check("keyword_cross_subject_kept", [r["id"] for r in s.storage.rows], ["KA", "KC"])
+dup = s._text_near("小明喜欢喝奶茶", "profile", "小明", None, s.storage.rows, 0.95)
+check("text_near_hits", dup[0]["id"], "KA")
+
+# ---------- 9b) 取代候选同 subject 取最近，而不是库序前几条 ----------
+old = mk("OLD", "profile", 3, age=10, subject="小明")
+new = mk("NEW", "profile", 3, age=0, subject="小明")
+s = store([old, new], enabled=False)
+cand = s._candidates({"content": "小明换了口味", "subject": "小明", "session_id": None},
+                     None, s.storage.rows)
+check("candidates_recent_first", cand[0]["id"], "NEW")
 
 # ---------- 10) 日志行措辞 ----------
 records = []

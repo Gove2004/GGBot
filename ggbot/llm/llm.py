@@ -287,13 +287,14 @@ class LLMClient:
             data = data.get("memories") or data.get("items") or data.get("results") or []
         return data if isinstance(data, list) else []
 
-    def extract_memories(self, text: str, max_items: int = 6,
+    def extract_memories(self, text: str, max_items: int = 3,
                          session: str | None = None) -> list[dict]:
         """从一段历史对话中提炼值得长期记住的事实，用于窗口溢出时自动归档。
 
         返回结构化条目 {content, kind, subject, importance, expires_in_days}：
         kind 分 profile（某个人的当前状态）与 event（发生过的一件事），subject 是"关于谁"，
         expires_in_days 只给自带截止日的事（"周五交稿"），其余留 None 表示不过期。
+        宁缺毋滥：一段聊天通常只有一两条值得记，提多了库会被琐碎事实淹掉。
         """
         prompt = (
             "下面是聊天记录。请提取值得长期记住的信息，每条一个对象：\n"
@@ -301,9 +302,10 @@ class LLMClient:
             '- kind："profile" = 某个人的当前状态（叫法、身份、喜好、脾气、住处、最近在忙的事）；'
             '"event" = 发生过的一件事（约定、决定、已经发生的时刻）\n'
             "- subject：这条是关于谁的，写聊天记录里用的名字；说不清是谁就留空\n"
-            f"- importance：{IMPORTANCE_MIN}-{IMPORTANCE_MAX}，对方明确说过重要、或关系到约定就给高\n"
+            f"- importance：{IMPORTANCE_MIN}-{IMPORTANCE_MAX}，默认 2；关系到约定/状态变化给 3，对方明确说过重要给 4-5\n"
             '- expires_in_days：自带截止日期的事（如"周五交稿""下周三考试"）给天数，其余留空\n'
-            "不记寒暄、口头禅、玩笑和重复内容；不要猜测或编造。\n"
+            "宁缺毋滥：不记寒暄、口头禅、玩笑、一次性问答和重复内容；同一个人这一段只出一条 profile（写最新状态）；"
+            "没有后续意义的事不记；不要猜测或编造。\n"
             f"只输出 JSON 数组，最多 {max_items} 条；没有值得记的就输出 []。\n\n" + text
         )
         resp = self.chat(
