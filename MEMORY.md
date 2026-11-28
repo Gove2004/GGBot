@@ -672,6 +672,15 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 以前判断"这条到底发出去了没"要开日志页搜关键词：日志会轮转、发版即丢、还混着别的会话，而这是运维最想看的一列。
   改动时注意：`cli context` 末尾那 5 行读的是同一张表，别在面板里再拼一套口径；「清空上下文」
   （`DELETE /api/sessions/{sid}/context`）与 CLI `clear` 都走 `storage.clear_session_context`，连该会话的锚点与出站记录一起删。
+- **会话页三件事分清：清上下文 / 转为记忆 / 删会话（v3.6）。** 三者都不下发给模型，只在面板上按。
+  「转为记忆」`POST /api/sessions/{sid}/archive` → `HistoryArchiver.archive_all`：与满窗归档**同一条**提炼/写入路径
+  （`_to_memory` 现在回计数 dict、失败回 None，`_drain` 判 None），只是不受 `archive_overflow_messages` 限制，
+  一直分批消化到 `last_message_id` 为止；成功后才 `forget_session` + `clear_session_context`（游标归零）。
+  → 失败必须停在原地并回 409：先清上下文再提炼等于「记忆没写成、历史先没了」，这是不可逆的。
+  手动这一键不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[sid]`，免得满窗那条后台路径同时推同一个游标。
+  「删除会话」`DELETE /api/sessions/{sid}` → `storage.delete_session`：会话行 + 消息 + 锚点 + 出站 + **该会话的 tasks**，
+  **长期记忆保留**（记忆是跨会话资产，要清走记忆页）。任务必须一起删——它到点照着 session_id 找目标，
+  会话没了还留着就是往刚删掉的会话里发话，而下一条消息又会把会话建回来。
 - **「消息流」页换成「表情包」浏览页，`/api/messages` 也一起删了。** 消息流和会话详情读的是同一张 `messages` 表，
   跨会话那份没人翻（要看历史就进「会话与上下文」按会话看）；仪表盘要的「最近消息」现在由 `PAGES["dash"]` 里的 `_ds_recent`
   随这一页的快照一次给回（键名 `recent`），不再单独占一条 GET
@@ -752,6 +761,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] startup_online    # 重启后本会话首条消息直接上线（reason=startup、日志「启动上线」）、两条都进在线窗口不重复触发；start_online=false 时恢复离线积压语义（只入库等窗口/@ 唤醒）
 [PASS] backlog_reply     # 自然上线带上积压（`tests/regression/test_backlog_reply.py`）：到点上线时除最后一条全部置「已读 + 不需要回复」，最后一条（storage 行，字段够出站用）仍挂待处理并投进在线窗口；回复那段跑真链路（决策层 → 上下文组装 → Outbox/Outbound → 假网关），续期、`reply_state=answered`、助手消息入库、`sends` 回执一次验齐；非@ 且窗口里没有可回的消息就走主动发送；空积压不往窗口塞东西（本用例积压不含@/名字，话头只有最后一条；多话头方案已回退，见 presence_behavior）
 [PASS] presence_behavior # 在场感回退后的行为（`tests/regression/test_presence_behavior.py`）：群友说话不抬在线倒计时（活动续期已回退、`state.on_message` 不存在）；喊名唤醒保留（reason=wake-on-name、开关/空 `self_names` 可关）；自然上线只回最后一条、其余只读（多话头已回退）；记忆注入带 `[归属·类别·时间或到期]` 与 160 字截断且只留 `memory_block` 一条路径（`initiative_digest` 不存在）；主动回合入口与四个配置键均已移除、喊名两键仍在白名单
+[PASS] session_admin    # 会话管理接口（`tests/regression/test_session_admin.py`，临时库 + 桩 LLM/记忆）：`POST /api/sessions/{sid}/archive` 把 40 条按 16 一批消化成 3 批记忆（不受 overflow 限制、`archive_enabled=false` 也照做），回 batches/messages/written/cleared，成功后消息数与归档游标都归零、先 `forget_session` 再清库、`_tasks` 不留占位；空会话回 0 批也算成功；写入失败回 409 且历史与游标原样留着，修好后重试补完；游标已推进过时只消化剩下的 10 条；`DELETE /api/sessions/{sid}` 删掉会话行/消息/锚点/出站/该会话任务（回 messages/tasks），长期记忆与别的会话任务不动，再删 404，下次来消息重新建会话；两端点未登录 401、未知会话 404
 [PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、importance、expires_in_days），逐批走 `memory.commit`（取代判定），日志一行 `历史归档 64 条消息 → 记忆 新增 a · 改写 b · 作废 c`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空上下文连游标一起归零；后台任务不阻塞回复
 [PASS] web_ui_memory     # 记忆页浏览器实测（本地预览服务 + 无头窗口截图核对，1440×960 与 390×844，控制台无 JS 报错、无横向溢出）：标题一行给出「共 N 条 · 整库上限 800 · 每人档案 12 · 事件 90 天不用就淡出」（实测时的旧口径；现在标题只剩「整库上限 · 事件 N 天不用就淡出」两条，每人档案上限已删）；档案按人分组（关于 小林 / 未归属的档案）后接事件流水，每组末尾「清掉这一组」二次确认后整组删到零并 toast 条数；写入一条带 subject/类别/到期日 → 当场落到对应分组；改类别为 event 后条目挪到事件段；到期日已过的那条挂「已过」徽标；检索态按分数平铺不分组（行首多一列相关度）；「立即遗忘扫描」返回「到期 a · 淡出 b · 超限 c · 合并 d（剩 N 条）」；手机端表头隐藏、类别/命中/到期列折进行内，操作按钮仍点得到
 [PASS] web_tools         # 元宝 SearchPro：`Response.Pages` 里每条 JSON 字符串 → 行（逐条再解一次；标题/摘录去 HTML 实体、`date` 归一成 `published`、没 `url` 的丢掉、`passage` 缺才退 `content`）、参数口径（`Cnt` 按 k 向上取 10/20/30/40/50 五档并封顶 50、`Mode`/`Site` 没配不传、`mode` 非 0/1/2 拒绝、`Query` 超 1500 字节按字节截且半个汉字丢掉、`Authorization: Bearer` 与端点地址）、错误码翻人话（key 无效/未开通/欠费/太频繁/参数不合法，含 `{Code}` 与 `{Response.Error.Code}` 两种错误体、HTTP 403 与连不上/非 JSON）、**HTTP 200 + `Response.Error` = 报错**（没有 Error 的空 Pages 才回 `[]`）、`api_key` 没填不下发且一个请求都不发、每日配额（3 次放行第 4 次拦住且拦住那次不占额度、跨天归零、坏文件当 0、写不回仍放行、填 0 不限也不写文件、`run()` 到顶时一个请求都不发且换了实例=重启仍认）；HTML 正文提取与编码识别、超时/体积/字符限制、SSRF 拒绝回环/内网/保留地址与 file://；published 归一函数各格式都认（ISO、中英文月名、`2026-09-29 00:00:00`，认不出回空）；关键词字面重合度 <0.3 判为不沾边→返回 note 且不去抓正文（`……` 这类拆不出词的不判、空结果不误标），相干结果不带 note；search read=true 并发抓前 3 条正文（单页失败只标 content_error）；fetch urls 批量最多 5 个并回 N/M 成功；浏览器兜底（只拦到 BLOCK_STATUSES 那批码才走 `_render_pages`，404 不走；一次调用最多补 BROWSER_MAX_PAGES 页；没装 playwright 时错误里既留原状态码又给出装法；`browser_render=false` 一个浏览器都不起；`_guard_route` 用真 `_assert_public_url` 掐掉内网/元数据/`file://` 并 abort 图片字体，逐跳重做校验）；两条道都没进去时 `content_error` 带「旧快照」那句 
