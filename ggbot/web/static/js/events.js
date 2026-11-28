@@ -79,6 +79,12 @@ document.addEventListener("click", async (event) => {
     case "session-clear":
       clearSession(sid);
       break;
+    case "session-archive":
+      archiveSession(sid);
+      break;
+    case "session-delete":
+      deleteSession(sid);
+      break;
     case "memory-search":
       searchMemories();
       break;

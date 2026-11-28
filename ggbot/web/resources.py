@@ -116,6 +116,45 @@ async def session_clear(sid: str, request: Request):
     return {"ok": True, **removed}
 
 
+@router.post("/api/sessions/{sid}/archive")
+async def session_archive(sid: str, request: Request):
+    """整条会话的历史一次性提炼进长期记忆，成功后清空上下文（游标一起归零）。
+
+    提炼走的是满窗归档那条路径，只是不限消化量；中途失败就保留剩下的历史不清空，
+    免得「记忆没写成、上下文先没了」。
+    """
+    p = panel_of(request)
+    if not p.storage.get_session(sid):
+        raise HTTPException(status_code=404, detail="session not found")
+    archiver = getattr(p.presence, "archiver", None)
+    if archiver is None:
+        raise HTTPException(status_code=503, detail="归档未就绪（Presence 未装配）")
+    out = await archiver.archive_all(sid)
+    if not out["ok"]:
+        raise HTTPException(status_code=409, detail=out["error"])
+    if p.presence is not None:
+        await p.presence.forget_session(sid)
+    removed = p.storage.clear_session_context(sid)
+    logger.info("Web 会话转记忆 %s: %d 条消息 / %d 批 → 新增 %d · 改写 %d · 作废 %d，上下文已清空",
+                session_label(sid), out["messages"], out["batches"],
+                out["written"], out["updated"], out["retired"])
+    return {**out, "cleared": removed["messages"]}
+
+
+@router.delete("/api/sessions/{sid}")
+async def session_delete(sid: str, request: Request):
+    """删掉整条会话：会话行、消息、锚点、出站回执与它的定时任务；长期记忆保留。"""
+    p = panel_of(request)
+    if not p.storage.get_session(sid):
+        raise HTTPException(status_code=404, detail="session not found")
+    if p.presence is not None:
+        await p.presence.forget_session(sid)
+    removed = p.storage.delete_session(sid)
+    logger.info("Web 删除会话 %s: %d 条消息 · %d 个任务（记忆保留）",
+                session_label(sid), removed["messages"], removed["tasks"])
+    return {"ok": True, **removed}
+
+
 # ---------- 表情包 ----------
 # 素材目录是唯一真相，工具与面板读写同一份索引/向量/使用统计；这里只是开了第二条入口，
 # 写入全部走 EmojiLibrary（去重、上限、向量重算都在它身上，面板不另存一套状态）。

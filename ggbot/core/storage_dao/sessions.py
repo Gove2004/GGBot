@@ -103,6 +103,14 @@ class SessionDAO:
             ).fetchone()
         return dict(row) if row else None
 
+    def last_message_id(self, session_id: str) -> int:
+        """本会话最新一条消息的 id（没有消息时 0）：整会话归档要拿它当上界。"""
+        with self._lock, self._conn() as c:
+            row = c.execute(
+                "SELECT MAX(id) AS mx FROM messages WHERE session_id=?", (session_id,)
+            ).fetchone()
+        return int(row["mx"] or 0) if row else 0
+
     def clear_session_context(self, session_id: str) -> dict:
         """清空单个会话的上下文（消息、归档游标与出站记账），保留会话本身与记忆。"""
         with self._lock, self._conn() as c:
@@ -116,3 +124,20 @@ class SessionDAO:
                 (_now(), session_id),
             )
         return {"messages": n}
+
+    def delete_session(self, session_id: str) -> dict:
+        """整条会话删掉：会话行 + 消息 + 锚点 + 出站回执 + 该会话的定时任务。
+
+        任务一起删是因为它们到点会照着 session_id 找目标，会话没了还留着就是一到点
+        把话发进一个刚被删掉的会话（下一条消息又会把它建回来）。
+        **长期记忆保留**：记忆是跨会话的资产，删会话不该顺手抹掉它，要清走记忆页。
+        """
+        with self._lock, self._conn() as c:
+            n = c.execute("SELECT COUNT(*) FROM messages WHERE session_id=?", (session_id,)).fetchone()[0]
+            t = c.execute("SELECT COUNT(*) FROM tasks WHERE session_id=?", (session_id,)).fetchone()[0]
+            c.execute("DELETE FROM messages WHERE session_id=?", (session_id,))
+            c.execute("DELETE FROM reply_anchors WHERE session_id=?", (session_id,))
+            c.execute("DELETE FROM sends WHERE session_id=?", (session_id,))
+            c.execute("DELETE FROM tasks WHERE session_id=?", (session_id,))
+            c.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+        return {"messages": n, "tasks": t}

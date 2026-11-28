@@ -113,7 +113,9 @@ async function openSessionDetail(sid) {
           <div class="sid-line">${esc(s.id || sid)}</div>
         </div>
         <div class="row-actions">
+          <button class="btn ghost small" data-action="session-archive" data-sid="${esc(s.id || sid)}">转为记忆</button>
           <button class="btn danger small" data-action="session-clear" data-sid="${esc(s.id || sid)}">清空上下文</button>
+          <button class="btn danger small" data-action="session-delete" data-sid="${esc(s.id || sid)}">删除会话</button>
         </div>
       </div>
       <div class="detail-stats">
@@ -141,6 +143,43 @@ async function clearSession(sid) {
     toast(`已清空 ${r.messages || 0} 条消息`, "success");
     await reloadPage();
     openSessionDetail(sid);
+    refreshShell();
+  } catch (err) { toast(err.message, "error"); }
+}
+
+/* 整会话转记忆：提炼走满窗归档那条路径，成功后上下文清零。
+   条数多时要跑几十秒，按钮就地变成「提炼中…」并禁用，免得连点排两次。 */
+async function archiveSession(sid) {
+  const ok = await confirmAction("转为记忆",
+    "把这条会话的全部历史提炼进长期记忆，成功后清空上下文。条数多时要等一会儿，中途失败会保留剩下的历史。",
+    "转为记忆");
+  if (!ok) return;
+  const btn = qs(`[data-action="session-archive"][data-sid="${sid}"]`);
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "提炼中…"; }
+  try {
+    const r = await api(`/api/sessions/${encodeURIComponent(sid)}/archive`, { method: "POST" });
+    toast(`${r.messages || 0} 条消息 → 记忆 新增 ${r.written || 0} · 改写 ${r.updated || 0}，上下文已清空`, "success");
+    await reloadPage();
+    openSessionDetail(sid);
+    refreshShell();
+  } catch (err) {
+    toast(err.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
+
+/* 删会话连它的定时任务一起删：任务到点会照着会话 id 找目标，留着就是往删掉的会话里发话 */
+async function deleteSession(sid) {
+  const ok = await confirmAction("删除会话",
+    "将删除这条会话的消息、出站记录与它的定时任务，长期记忆保留。下次来消息会重新建立会话。",
+    "删除");
+  if (!ok) return;
+  try {
+    const r = await api(`/api/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
+    toast(`已删除会话：${r.messages || 0} 条消息 · ${r.tasks || 0} 个任务`, "success");
+    state.selectedSession = null;
+    await reloadPage();
     refreshShell();
   } catch (err) { toast(err.message, "error"); }
 }
