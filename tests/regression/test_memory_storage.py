@@ -81,7 +81,7 @@ st.close()
 # ---------- 3) 命中强化 ----------
 st2 = fresh_db("touch.db")
 mem = MemoryStore.__new__(MemoryStore)
-mem.cfg = SimpleNamespace(memory={"max_memories": 800, "max_per_subject": 12,
+mem.cfg = SimpleNamespace(memory={"max_memories": 800,
                                   "forget_after_days": 90, "sweep_every_writes": 50,
                                   "reconcile": False})
 mem.storage = st2

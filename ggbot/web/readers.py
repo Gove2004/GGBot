@@ -166,7 +166,6 @@ async def _ds_memories(p, q: _Q) -> dict:
     mcfg = p.memory.m
     out = {
         "limits": {"max_memories": mcfg["max_memories"],
-                   "max_per_subject": mcfg["max_per_subject"],
                    "forget_after_days": mcfg["forget_after_days"]},
         # 类别的取值与叫法、重要度的区间是记忆这一层的契约：
         # 面板的选项、徽章和 ★ 数都从这份生成，前端不留第二份手写数

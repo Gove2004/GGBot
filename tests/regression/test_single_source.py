@@ -68,7 +68,7 @@ cfg = Cfg(
     reply={}, model="stub", log_file=LOG,
     llm={"system_prompt": "", "base_url": "", "api_key": "", "model": "stub"},
     embedding={"enabled": False, "model": "", "base_url": "", "api_key": "", "batch_size": 8},
-    memory={"max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
+    memory={"max_memories": 800, "forget_after_days": 90,
             "sweep_every_writes": 50, "reconcile": False},
     data={"web": {"token": "tok", "log_level": "DEBUG"},
           "permissions": {"default_level": 2}},

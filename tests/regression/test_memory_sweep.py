@@ -4,7 +4,7 @@
 - 合并阈值仍随条数放宽（0.95 起，每 50 条降 0.01，最低 0.86），CLI 显式传值照用
 - retention：重要度打底 + 新鲜度衰减 + 命中加成，决定「谁先被腾掉」
 - 到期行删；事件安静过 forget_after_days 淡出，★4 以上与被命中过的放宽；档案不按年龄删
-- 每人档案超 max_per_subject、整库超 max_memories 时按保留分从低往高淘汰
+- 整库超 max_memories 时按保留分从低往高淘汰（容量只有这一把尺子，不再按人削档案）
 - 近似重复只留保留分高的一条；auto=True（写入攒够顺手跑）不做这步
 - 面板的容量读数 usage 与扫描同口径：到期与淡出先扣掉，最满的人按剔除超限后的分组算
 - 日志行措辞「记忆遗忘 到期 a · 淡出 b · 超限 c · 合并 d（共 N 条）」
@@ -61,7 +61,7 @@ def store(rows, cfg=None, enabled=False):
     m.storage = FakeStorage(rows)
     m.llm = None
     m._writes = 0
-    base = {"max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
+    base = {"max_memories": 800, "forget_after_days": 90,
             "sweep_every_writes": 50, "reconcile": False}
     base.update(cfg or {})
     m.cfg = SimpleNamespace(memory=base)
@@ -119,17 +119,17 @@ check("faded_ids", sorted(i for i in s.storage.deleted), ["e_mid", "e_old"])
 check("faded_counts", (out["expired"], out["faded"], out["over_cap"]), (0, 2, 0))
 check("fade_longen", HIT_LONGEN > 1, True)
 
-# ---------- 5) 每人档案上限：留保留分高的 ----------
+# ---------- 5) 容量只有一把尺子：不再按人削档案 ----------
 rows = [mk(f"p{i}", "profile", 1 + (i % 3), age=i * 30, subject="小明") for i in range(5)]
 rows.append(mk("other", "profile", 1, age=999, subject="小红"))
-s = store(rows, {"max_per_subject": 3})
+s = store(rows)
 out = s.sweep()
-check("per_subject_over", out["over_cap"], 2)
-check("per_subject_other_untouched", any(r["id"] == "other" for r in s.storage.rows), True)
-kept = sorted(r["id"] for r in s.storage.rows if r["subject"] == "小明")
-check("per_subject_kept_best", len(kept), 3)
+check("no_per_subject_cap", (out["over_cap"], out["total"]), (0, 6))
+# 旧配置里残留的 max_per_subject 直接忽略，不再偷偷削某个人的档案
+s = store(rows, {"max_per_subject": 3})
+check("legacy_per_subject_ignored", s.sweep()["over_cap"], 0)
 
-# ---------- 5b) 配额按 (subject, session) 分组：两个群各有一个「小明」时互不挤占 ----------
+# ---------- 5b) 整库超限按保留分腾，跨群同名的人各算各的 ----------
 def same_name_rows():
     rows = []
     for i in range(4):
@@ -143,19 +143,14 @@ def same_name_rows():
     return rows
 
 
-s = store(same_name_rows(), {"max_per_subject": 3})
+s = store(same_name_rows())
+check("same_name_no_cap_no_delete", s.sweep()["total"], 8)
+s = store(same_name_rows(), {"max_memories": 6})
 out = s.sweep()
-check("per_subject_scope_over", out["over_cap"], 2)
-check("per_subject_scope_a_kept",
-      len([r for r in s.storage.rows if r["session_id"] == "group:a"]), 3)
-check("per_subject_scope_b_kept",
-      len([r for r in s.storage.rows if r["session_id"] == "group:b"]), 3)
-check("per_subject_scope_total", out["total"], 6)
-
-# usage 与扫描同一口径：超限也要按档案算，不能把两个群算成一组 8 条
-u = store(same_name_rows(), {"max_per_subject": 3}).usage()
-check("usage_scope_over", u["over_cap"], 2)
-check("usage_scope_top", (u["top_subject"], u["top_count"]), ("小明", 3))
+check("global_cap_over", out["over_cap"], 2)
+# 腾掉的是保留分最低的两条（group:a 那批又老又低分），不是把某个人整组削掉
+check("global_cap_kept_b", len([r for r in s.storage.rows if r["session_id"] == "group:b"]), 4)
+check("global_cap_kept_a", len([r for r in s.storage.rows if r["session_id"] == "group:a"]), 2)
 
 # ---------- 6) 整库上限 ----------
 rows = [mk(f"m{i}", "profile", 1, age=i, subject=None) for i in range(6)]
@@ -169,17 +164,16 @@ rows = [
     mk("due", "profile", 3, subject="小明", expires=days_ago(1)),   # 已到期：还在库里，但不占上限
     mk("gone", "event", 2, age=200),                                # 事件淡出：同上
     mk("live", "profile", 4, subject="小明"),
-] + [mk(f"p{i}", "profile", 3, subject="小红") for i in range(4)]    # 小红 4 条 > 每人 3
-s = store(rows, {"max_per_subject": 3})
+] + [mk(f"p{i}", "profile", 3, subject="小红") for i in range(4)]
+s = store(rows, {"max_memories": 4})
 u = s.usage()
 check("usage_stored", u["stored"], 7)
 check("usage_expired", u["expired"], 1)
 check("usage_faded", u["faded"], 1)
 check("usage_countable", u["countable"], 5)
 check("usage_over_cap", u["over_cap"], 1)
-# 超限那条被剔出分组后，最满的人才落到上限上——读数说的是「扫描完会是什么样」
-check("usage_top", (u["top_subject"], u["top_count"], u["max_per_subject"]), ("小红", 3, 3))
-check("usage_limits", (u["max_memories"], u["max_per_subject"]), (800, 3))
+check("usage_limits", u["max_memories"], 4)
+check("usage_no_subject_keys", any(k in u for k in ("top_subject", "top_count", "max_per_subject")), False)
 check("usage_readonly", s.storage.deleted, [])
 check("usage_storage_untouched", len(s.storage.rows), 7)
 

@@ -187,8 +187,7 @@ class Config:
                 changed = True
         if "memory" not in self.data:
             self.data["memory"] = {
-                "max_memories": 400,
-                "max_per_subject": 6,
+                "max_memories": 800,
                 "forget_after_days": 30,
                 "sweep_every_writes": 50,
                 "reconcile": True,
@@ -238,12 +237,14 @@ class Config:
 
     @property
     def memory(self) -> dict:
-        """记忆层参数：遗忘（上限/淡出）与取代（写入判定）。缺省即用代码里的默认值，
-        读取处每次现读，所以面板/配置文件改了不用重启。"""
+        """记忆层参数：遗忘（整库上限/淡出）与取代（写入判定）。缺省即用代码里的默认值，
+        读取处每次现读，所以面板/配置文件改了不用重启。
+
+        容量只有一条整库上限：原来还有一条「每份档案上限」，两把尺子同时淘汰，
+        既难解释也会把某个人的档案整组削掉，已去掉（旧配置里的 max_per_subject 直接忽略）。"""
         m = self.data.get("memory", {}) or {}
         return {
-            "max_memories": max(50, int(m.get("max_memories", 400))),
-            "max_per_subject": max(1, int(m.get("max_per_subject", 6))),
+            "max_memories": max(50, int(m.get("max_memories", 800))),
             "forget_after_days": max(7, int(m.get("forget_after_days", 30))),
             "sweep_every_writes": max(10, int(m.get("sweep_every_writes", 50))),
             "reconcile": bool(m.get("reconcile", True)),

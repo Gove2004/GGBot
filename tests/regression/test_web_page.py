@@ -52,7 +52,7 @@ class Cfg:
         self.web_cfg = {"token": "tok", "cookie_secure": False, "trust_proxy": False}
         self.embedding = {"enabled": False, "model": "", "base_url": "", "api_key": "",
                           "batch_size": 8}
-        self.memory = {"max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
+        self.memory = {"max_memories": 800, "forget_after_days": 90,
                        "sweep_every_writes": 50, "reconcile": False}
         self.vision = {"enabled": False, "model": "", "base_url": ""}
         self.llm = {"system_prompt": "", "model": "stub"}
@@ -195,7 +195,7 @@ assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一�
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
 print(f"[PASS] 轮询：shell 1s + {live}")
 
-# ---- 8) memory.js：同名跨群不能并成一组，超限提示不能因 top_count 已剔到 cap 而消失 ----
+# ---- 8) memory.js：同名跨群不能并成一组，超限提示只看整库这一条上限 ----
 node = shutil.which("node")
 assert node, "memory.js 行为断言需要 node"
 script = f"""
@@ -226,11 +226,11 @@ if (!scopedFoot.includes('data-global="0"')) throw new Error("群组被误标成
 let html = "", cls = "";
 globalThis.qs = () => ({{set innerHTML(v) {{ html = v; }}, set className(v) {{ cls = v; }},
                         get innerHTML() {{ return html; }}, get className() {{ return cls; }}}});
-globalThis.state.memUsage = {{max_memories: 800, countable: 700, top_count: 3,
-                              max_per_subject: 3, top_subject: "小明",
+globalThis.state.memUsage = {{max_memories: 800, countable: 700,
                               over_cap: 2, expired: 0, faded: 0}};
 __mem.memCap();
-if (!html.includes("超限 2 条待清理")) throw new Error("超限提示被 top_count 静默隐藏: " + html);
+if (!html.includes("超限 2 条待清理")) throw new Error("超限提示没出: " + html);
+if (html.includes("档案")) throw new Error("容量提示还在说每份档案上限: " + html);
 if (!cls.includes("warn")) throw new Error("超限提示样式没出: " + cls);
 """
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)

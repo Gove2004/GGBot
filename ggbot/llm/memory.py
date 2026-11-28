@@ -6,7 +6,7 @@
 
 写入不再只是追加：一批新事实先找出库里的相关旧条目（向量近邻 + 同一个人的档案），
 整批一次交给 LLM 判「新增 / 改写某条 / 不写 / 顺带作废哪几条」，判不了才退回余弦去重直写。
-遗忘扫描（sweep）做四件事：到期删、事件淡出、单份档案与整库的超上限淘汰、近似重复合并。
+遗忘扫描（sweep）做四件事：到期删、事件淡出、整库超上限淘汰、近似重复合并。
 
 - 嵌入走云端 OpenAI 兼容接口（POST /embeddings），无本地模型依赖；向量存 SQLite（float32 BLOB）
 - 未配置 embedding 时自动降级为关键词检索与纯去重直写，不影响机器人启动
@@ -626,7 +626,11 @@ class MemoryStore:
     # ---------- 遗忘 ----------
 
     def _to_delete(self, rows: list[dict], cfg: dict, now: datetime) -> tuple[list[str], list[str], list[str]]:
-        """该删的三批：到期、事件淡出、超上限（每份档案 + 整库）。"""
+        """该删的三批：到期、事件淡出、整库超上限。
+
+        容量只有一把尺子（整库上限）：原来还按「每份档案」再削一遍，两把尺子同时淘汰，
+        既说不清谁先被删，也会把某个人的档案整组削掉。谁留下只由保留分决定。
+        """
         forget = cfg["forget_after_days"]
         expired, faded = [], []
         for r in rows:
@@ -641,19 +645,6 @@ class MemoryStore:
         alive = [r for r in rows if r["id"] not in gone]
 
         over: list[str] = []
-        # 配额按「档案」算，不按展示名算：两个群各有一个「小明」时，只按 subject
-        # 聚合会让两边的档案互相挤占，低分那组可能被整组淘汰。key 必须带上 session_id，
-        # 与 _merge_scope 的「跨群不合并」保持同一口径。
-        groups: dict[tuple[str, str], list[dict]] = {}
-        for r in alive:
-            subject = r.get("subject") or ""
-            if (r.get("type") or "profile") == "profile" and subject:
-                groups.setdefault((subject, r.get("session_id") or ""), []).append(r)
-        for _key, group in groups.items():
-            if len(group) > cfg["max_per_subject"]:
-                group.sort(key=lambda r: (retention(r, forget, now), r.get("ts") or ""))
-                over.extend(r["id"] for r in group[: len(group) - cfg["max_per_subject"]])
-        alive = [r for r in alive if r["id"] not in set(over)]
         if len(alive) > cfg["max_memories"]:
             alive.sort(key=lambda r: (retention(r, forget, now), r.get("ts") or ""))
             over.extend(r["id"] for r in alive[: len(alive) - cfg["max_memories"]])
@@ -729,7 +720,7 @@ class MemoryStore:
         return sorted(dropped)
 
     def sweep(self, threshold: float | None = None, auto: bool = False) -> dict:
-        """遗忘扫描：到期 → 事件淡出 → 单份档案与整库超上限 → 近似重复合并。
+        """遗忘扫描：到期 → 事件淡出 → 整库超上限 → 近似重复合并。
 
         auto=True（写入攒够时顺手跑）只做前三步：那些都是纯本地筛选；合并要过一遍全库向量，
         只在启动、面板「立即整理」和 CLI 这些后台场合做，免得拖慢对话回合。
@@ -756,22 +747,11 @@ class MemoryStore:
         """记忆页的容量读数：口径与 `_to_delete` 同一条，只是不动数据。
 
         `countable` 才是真正占整库上限的条数——到期和淡出的条目已经注定要腾走，
-        把它们算进「离上限还有多远」会让提示在扫描前一秒变成假警报。
-        每份档案按 (subject, session_id) 计数，和 `_to_delete` 的配额口径一致。"""
+        把它们算进「离上限还有多远」会让提示在扫描前一秒变成假警报。"""
         cfg = self.m
         now = datetime.now()
         rows = self.storage.capacity_rows()
         expired, faded, over = self._to_delete(rows, cfg, now)
-        doomed = set(expired) | set(faded) | set(over)
-        groups: dict[tuple[str, str], int] = {}
-        for r in rows:
-            if r["id"] in doomed:
-                continue
-            if (r.get("type") or "profile") == "profile" and r.get("subject"):
-                key = (r["subject"], r.get("session_id") or "")
-                groups[key] = groups.get(key, 0) + 1
-        top_key, top_count = max(groups.items(), key=lambda kv: (kv[1], kv[0]), default=(("", ""), 0))
-        top_subject = top_key[0]
         return {
             "stored": len(rows),
             "expired": len(expired),
@@ -779,9 +759,6 @@ class MemoryStore:
             "countable": len(rows) - len(expired) - len(faded),
             "over_cap": len(over),
             "max_memories": cfg["max_memories"],
-            "top_subject": top_subject,
-            "top_count": top_count,
-            "max_per_subject": cfg["max_per_subject"],
         }
 
     def panel_rows(self, rows: list[dict] | None = None) -> list[dict]:

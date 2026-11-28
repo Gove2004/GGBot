@@ -54,7 +54,7 @@ function renderMemories(d) {
   paintMemories(kind && d.searched ? items.filter((m) => m.kind === kind) : items, d.total, d.searched);
 }
 
-/* 临界提示只在记忆页出现：整库和「某个人」两条上限都会先撞。
+/* 临界提示只在记忆页出现：容量只有一条整库上限。
    读数用的是遗忘扫描的口径（countable 已经扣掉到期与淡出），
    所以这里说的「快到顶」就是扫描之前真的快到顶，不会是个假警报。 */
 function memCap() {
@@ -64,25 +64,16 @@ function memCap() {
   if (!u || !u.max_memories) return hide();
   const used = Number(u.countable || 0);
   const cap = Number(u.max_memories || 0);
-  const topCount = Number(u.top_count || 0);
-  const topCap = Number(u.max_per_subject || 0);
   const overCap = Number(u.over_cap || 0);
   const rate = cap ? used / cap : 0;
-  const subjOver = !!(u.top_subject && topCount > topCap);
-  const full = rate >= 1 || subjOver;
+  const full = rate >= 1;
   const pending = overCap > 0;
   const over = full || pending;
   if (!over && rate < 0.8) return hide();
   const parts = [`上限用量 <strong>${used} / ${cap}</strong>（${Math.round(rate * 100)}%）`];
   const resting = Number(u.expired || 0) + Number(u.faded || 0);
   if (resting) parts.push(`另有 ${resting} 条到期或淡出，扫描时先腾掉`);
-  // top_count 是 _to_delete 剔到 cap 之后的读数；超限条目已经被排除，不能只看它。
   if (overCap) parts.push(`超限 ${overCap} 条待清理`);
-  if (u.top_subject) {
-    parts.push(subjOver
-      ? `关于「${esc(u.top_subject)}」的档案 <strong>${topCount} / ${topCap}</strong>，已超单份档案上限`
-      : `最满的是「${esc(u.top_subject)}」${topCount} / ${topCap}`);
-  }
   if (over) parts.push("再写就要按保留分腾最弱的那批");
   el.className = "mem-cap " + (full ? "over" : "warn");
   const title = full ? "记忆已到上限 · " : pending ? "记忆有待清理 · " : "记忆接近上限 · ";
@@ -96,7 +87,7 @@ function memHead(total, isSearch) {
     ? `检索 “${esc(state.memoryQuery)}” · ${state.memItems.length} 条结果`
     : `长期记忆 · 共 ${total == null ? state.memItems.length : total} 条`;
   const limits = l.max_memories
-    ? ` · 整库上限 ${l.max_memories} · 每份档案 ${l.max_per_subject} · 事件 ${l.forget_after_days} 天不用就淡出`
+    ? ` · 整库上限 ${l.max_memories} · 事件 ${l.forget_after_days} 天不用就淡出`
     : "";
   qs("#mem-total").innerHTML = base + limits;
 }
@@ -124,7 +115,7 @@ function memRow(m) {
 }
 
 // 档案分组键必须是 (subject, session_id)：同名「小明」在两个群是两份档案，
-// 只按 subject 分组会把两群 4+4 条显示成一组 8 条，和「每份档案上限」对不上。
+// 只按 subject 分组会把两群 4+4 条显示成一组 8 条，两个人就被当成一个人。
 function memScopes(items, main) {
   const map = new Map();
   for (const m of items || []) {

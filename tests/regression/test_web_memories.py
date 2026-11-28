@@ -56,7 +56,7 @@ cfg = Cfg(
     db_path=WORK / "ggbot.db", temp_dir=WORK, tool_dir=WORK / "tool",
     reply={}, model="stub", log_file=WORK / "ggbot.log",
     embedding={"enabled": False, "model": "", "base_url": "", "api_key": "", "batch_size": 8},
-    memory={"max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
+    memory={"max_memories": 800, "forget_after_days": 90,
             "sweep_every_writes": 50, "reconcile": False},
     data={"web": {"token": "tok", "log_level": "DEBUG"}},
 )
@@ -95,7 +95,7 @@ def page(**kw):
 mid = storage.add_memory(G, "小明喜欢喝美式", "profile", 3, subject="小明")
 storage.add_memory(G, "上周一起爬了南山", "event", 2, subject="小明")
 d = page(limit=50)
-assert d["limits"] == {"max_memories": 800, "max_per_subject": 12, "forget_after_days": 90}, d
+assert d["limits"] == {"max_memories": 800, "forget_after_days": 90}, d
 assert d["total"] == 2, d
 row = next(x for x in d["items"] if x["id"] == mid)
 assert row["kind"] == "profile" and row["subject"] == "小明", row
@@ -106,8 +106,7 @@ print("[PASS] listing")
 # ---- 1b) 容量读数：整库口径，不受筛选影响 ----
 u = d["usage"]
 assert u == {"stored": 2, "expired": 0, "faded": 0, "countable": 2, "over_cap": 0,
-             "max_memories": 800, "top_subject": "小明", "top_count": 1,
-             "max_per_subject": 12}, u
+             "max_memories": 800}, u
 assert page(subject="阿泽")["usage"] == u, \
     "读数说的是整库，筛到空也不该跟着变 0"
 print("[PASS] usage")

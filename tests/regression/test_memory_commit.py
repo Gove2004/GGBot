@@ -54,7 +54,7 @@ def new_store(llm=None, reconcile=True, sweep_every=1000):
     storage = Storage(WORK)
     m = object.__new__(MemoryStore)
     m.cfg = SimpleNamespace(memory={
-        "max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
+        "max_memories": 800, "forget_after_days": 90,
         "sweep_every_writes": sweep_every, "reconcile": reconcile,
     })
     m.storage = storage
