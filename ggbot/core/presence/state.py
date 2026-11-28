@@ -105,19 +105,6 @@ class SessionState:
         self.online_deadline = max(self.online_deadline,
                                    time.monotonic() + self.online_span())
 
-    def on_message(self) -> None:
-        """在线时又有人说话：把在线倒计时抬到「至少再安静一个在线时长才下线」。
-
-        续期挂在「自己发出去」上只保证她说话时在场；但热闹群里她可能选择性沉默，
-        若只靠 renew 就会聊到一半消失、十分钟后又冒出来。有人接话就续、真安静满
-        一个在线时长才走，才像一个人留在群里。离线时不动（倒计时读 next_online）。
-        """
-        if not self.is_online or not self.p.get("activity_extends_online", True):
-            return
-        self.online_deadline = max(self.online_deadline,
-                                   time.monotonic() + self.online_span())
-        self.touch()
-
     def begin_round(self) -> None:
         """开新一轮：本轮的累计续期从零算起。"""
         self.renew_used = 0.0

@@ -18,9 +18,7 @@ from ggbot.core.storage import REPLY_BACKLOG
 from ggbot.util.media import media_kind_label
 from ggbot.util.session import oid8, session_label
 
-from ggbot.core.presence.defaults import (
-    INITIATIVE_BLOCK, MEMORY_BLOCK, SYSTEM_TEMPLATE, TASK_BLOCK,
-)
+from ggbot.core.presence.defaults import MEMORY_BLOCK, SYSTEM_TEMPLATE, TASK_BLOCK
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -223,35 +221,19 @@ class ContextBuilder:
             lines.append(f"- {head}{content[:MEMORY_LINE_CHARS]}")
         return lines
 
-    def initiative_digest(self, sid: str) -> str:
-        """主动开口那轮的相关记忆：取本会话最近的事件条目（不按相关性检索）。
-
-        安静时想开口的由头是「最近听说/约定的事」，不是眼下这句话（眼下没有话）。
-        不记命中：主动想起不算被对话检索强化。
-        """
-        if self.memory is None:
-            return ""
-        hits = self.storage.list_memories(session_id=sid, kind="event", limit=MEMORY_HITS)
-        lines = self._memory_lines(hits)
-        return (MEMORY_BLOCK + "\n".join(lines)) if lines else ""
-
     # ---------- 组装 ----------
 
     async def assemble(self, sid: str, msgs: list[dict], *, overflow: int,
-                       task: dict | None = None, initiative: bool = False) -> Assembled:
+                       task: dict | None = None) -> Assembled:
         """请求顺序就是缓存顺序：人设在前、历史次之，相关记忆与本轮消息放最后。
 
         每轮只换尾巴，前缀才命中得了；窗口装满时把要消化的最旧一段一并报给调用方
         （这里不碰归档，只负责"该消化了"这个判断）。
         task 给了就是定时任务到点：本轮没有群友消息，尾巴换成那条任务的指令。
-        initiative 给了就是空闲主动开口：尾巴换成主动开口段，记忆取最近事件而非相关性检索。
         """
         ctx_msg = msgs[-1] if msgs else {}
-        if initiative:
-            digest = await asyncio.to_thread(self.initiative_digest, sid)
-        else:
-            query = (task.get("instruction") if task else ctx_msg.get("content")) or ""
-            digest = await self.memory_block(sid, query)
+        query = (task.get("instruction") if task else ctx_msg.get("content")) or ""
+        digest = await self.memory_block(sid, query)
         # SQLite 读放线程里：历史窗口每次都要查消息表和归档游标，别卡住事件循环的收发
         window, before_id = await asyncio.to_thread(
             self.history_window, sid, len(msgs), overflow)
@@ -265,8 +247,6 @@ class ContextBuilder:
             messages.append({"role": "system", "content": digest})
         if task:
             tail = TASK_BLOCK + fmt_task(task)
-        elif initiative:
-            tail = INITIATIVE_BLOCK
         else:
             tail = "【本轮消息】（只回应这里的内容）\n" + fmt_user_messages(msgs)
         messages.append({"role": "user", "content": tail})

@@ -15,7 +15,6 @@ import random
 import re
 import threading
 import time
-from datetime import datetime, timedelta
 
 from ggbot.core.runtime_stats import runtime
 from ggbot.util.session import oid8, session_label
@@ -46,7 +45,6 @@ class InboundOrchestrator:
         self._busy: set[str] = set()  # 这一轮仍在跑 LLM/工具，下线不打断
         self._lock = threading.RLock()
         self._max_states = max_states
-        self._initiative_last: dict[str, float] = {}  # 每会话上次主动开口时刻（间隔闸门用）
 
     # ---------- 配置现读 ----------
 
@@ -71,7 +69,7 @@ class InboundOrchestrator:
     def _self_names(self) -> list[str]:
         """她应得的叫法（配置 presence.self_names，逗号/顿号/空格分隔）。
 
-        清空 = 关掉名字提及相关行为（喊名唤醒、积压里冲她来的话）；默认模板给「童心然」。
+        清空 = 关掉名字提及相关行为（喊名唤醒）；默认模板给「童心然」。
         """
         raw = str(self.p.get("self_names", "童心然") or "")
         return [x for x in re.split(r"[,，、;\s]+", raw) if x]
@@ -158,73 +156,32 @@ class InboundOrchestrator:
         return True
 
     async def go_online_with_backlog(self, st: SessionState) -> None:
-        """自然上线带上积压：旧消息只读进上下文，冲她来的话 + 最后一条当本轮要回的话头。
+        """自然上线带上积压：旧消息只读进上下文，最后一条当本轮要回的话头。
 
-        只回最后一条会把她离线期间被直接问到的话（喊名字、@）装作没看见；所以把积压里
-        冲她来的消息也挑出来一并投进在线窗口（合成一批回一次），其余置已读只进上下文。
-        上线瞬间又来新消息会和它们并成同一批次，不会对同一件事回两遍。
+        只回最后一条、其余只读：已读的历史会参与生成，所以离线期间聊了什么她看得到，
+        但不会对每条旧消息各回一遍。上线瞬间又来新消息会和它并成同一批次。
         """
         backlog = await asyncio.to_thread(self.backlog_of, st.sid)
         if not backlog:
             await self.go_online(st, "scheduled", seen=0)
             return
-        targets = [m for m in backlog
-                   if m.get("is_at") or self._mentions_self(m.get("content"))]
         last = backlog[-1]
-        if not any(t.get("msg_id") == last.get("msg_id") for t in targets):
-            targets.append(last)
-        exclude = [m["msg_id"] for m in targets if m.get("msg_id")]
-        seen = await asyncio.to_thread(self.read_backlog, st.sid, None, exclude)
+        seen = await asyncio.to_thread(self.read_backlog, st.sid, last.get("msg_id"))
         await self.go_online(st, "scheduled", seen=seen)
-        if len(targets) == 1:
-            logger.debug("上线带上最后一条积压，交给在线窗口回复", extra={"session": st.label})
-        else:
-            logger.debug("上线带上 %d 条积压话头（冲她来的+最后一条），交给在线窗口回复",
-                         len(targets), extra={"session": st.label})
-        for m in targets:
-            await self._append(st.sid, m)
+        logger.debug("上线带上最后一条积压，交给在线窗口回复", extra={"session": st.label})
+        await self._append(st.sid, last)
         self._schedule_flush(st)
 
     async def tick(self) -> None:
-        """扫一遍全部会话作息，触发到期的上线/下线；顺带看要不要主动开口。"""
+        """扫一遍全部会话作息，触发到期的上线/下线。"""
         now = time.monotonic()
         for st in list(self._states.values()):
-            if st.expired(now):
-                if st.is_online:
-                    await self.go_offline(st, "timeout")
-                else:
-                    await self.go_online_with_backlog(st)
-            await self._maybe_initiative(st, now)
-
-    # ---------- 空闲主动开口 ----------
-
-    def _has_fresh_event(self, sid: str) -> bool:
-        """本会话有没有近一天内的事件记忆：主动开口的由头是「最近听说/约定的事」。"""
-        cutoff = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-        rows = self.storage.list_memories(session_id=sid, kind="event", limit=5)
-        return any((r.get("ts") or "") >= cutoff for r in rows)
-
-    async def _maybe_initiative(self, st: SessionState, now: float) -> None:
-        """安静够久 + 距上次开口够间隔 + 有新鲜事件记忆 → 开一轮主动回合（默认关）。
-
-        只在离线且不在跑回合时考虑；真发出去了把上线倒计时压短（有人接话不用等整周期）。
-        主动额度由决策层出站闸门把关，这里不重复计数；被拦下也记一次间隔，避免反复撞闸门。
-        """
-        p = self.p
-        if not p.get("initiative_enabled", False) or st.is_online or st.sid in self._busy:
-            return
-        idle = max(0.0, float(p.get("initiative_idle_sec", 1800)))
-        gap = max(0.0, float(p.get("initiative_gap_sec", 3600)))
-        if now - st.last_active < idle:
-            return
-        if now - self._initiative_last.get(st.sid, 0.0) < gap:
-            return
-        if not await asyncio.to_thread(self._has_fresh_event, st.sid):
-            return
-        self._initiative_last[st.sid] = now
-        state = await self.decision.run_initiative(st.sid, st)
-        if state == "sent" and not st.is_online:
-            st.hurry_online(TASK_ONLINE_WITHIN_SEC)
+            if not st.expired(now):
+                continue
+            if st.is_online:
+                await self.go_offline(st, "timeout")
+            else:
+                await self.go_online_with_backlog(st)
 
     # ---------- 积压 ----------
 
@@ -232,19 +189,15 @@ class InboundOrchestrator:
         """还挂着「待处理」的用户消息（按到达顺序，最多扫 backlog_limit 条）。"""
         return self.storage.get_backlog_messages(sid, self.backlog_limit)
 
-    def read_backlog(self, sid: str, exclude_msg_id: str | None = None,
-                     exclude_ids: list[str] | None = None) -> int:
+    def read_backlog(self, sid: str, exclude_msg_id: str | None = None) -> int:
         """上线只读积压：读进上下文、结束回复需求，绝不回复。
 
         已读消息会作为历史参与后续生成，但不会单独触发 LLM 回合；
         被@唤醒时先读入旧积压再回复本条，因此回复里能自然看到离线期间的内容。
         超出积压上限的旧消息不读入上下文，但同样置为已读，避免永远挂在待处理里。
-        exclude_ids 是本轮要回的话头（多条），它们留着待处理交给在线窗口。
+        exclude_msg_id 是本轮要回的那条话头，它留着待处理交给在线窗口。
         """
         ids = self.storage.list_backlog_ids(sid, exclude_msg_id)
-        if exclude_ids:
-            skip = set(exclude_ids)
-            ids = [i for i in ids if i not in skip]
         read = self.storage.mark_backlog_read(ids)
         if read:
             logger.debug("离线积压已读 %d 条（只读不回）", read,
@@ -309,7 +262,6 @@ class InboundOrchestrator:
             return True
         # 在线：进入本会话抖动窗口聚合；窗口最多保留 online_limit 条，更早的只读不回
         st.activity += 1
-        st.on_message()
         overflow = await self._append(st.sid, inbound)
         if overflow:
             logger.debug("在线窗口超出上限 %d，最旧 %d 条只读不回",

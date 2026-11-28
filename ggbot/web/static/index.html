@@ -393,7 +393,7 @@
           </div>
 
           <div class="card">
-            <div class="card-head"><div><h2>在线作息</h2><p class="card-sub">上下线倒计时、活动续期、喊名唤醒与主动开口</p></div></div>
+            <div class="card-head"><div><h2>在线作息</h2><p class="card-sub">上下线倒计时、喊名唤醒与主动发送闸门</p></div></div>
             <div class="form-grid">
               <label class="field"><span>在线时长 (s)</span><input class="input" data-path="behavior.presence.online_duration_sec" data-kind="float" type="number" step="1"></label>
               <label class="field"><span>离线周期 (s)</span><input class="input" data-path="behavior.presence.offline_interval_sec" data-kind="float" type="number" step="1"></label>
@@ -401,17 +401,13 @@
               <label class="field"><span>单次续期上限 (s)</span><input class="input" data-path="behavior.presence.renew_max_sec" data-kind="float" type="number" step="10" min="0"></label>
               <label class="field"><span>主动每分钟上限</span><input class="input" data-path="behavior.presence.proactive_per_minute" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>主动每日上限</span><input class="input" data-path="behavior.presence.proactive_per_day" data-kind="int" type="number" step="10" min="0"></label>
-              <label class="field"><span>主动开口·安静阈值 (s)</span><input class="input" data-path="behavior.presence.initiative_idle_sec" data-kind="float" type="number" step="60" min="0"></label>
-              <label class="field"><span>主动开口·最小间隔 (s)</span><input class="input" data-path="behavior.presence.initiative_gap_sec" data-kind="float" type="number" step="60" min="0"></label>
               <label class="field wide"><span>她认得的名字（逗号分隔，空=不认名字）</span><input class="input" data-path="behavior.presence.self_names" data-kind="str"></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.start_online" data-kind="bool"><span>重启后首条消息立即上线</span></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_at_message" data-kind="bool"><span>@ 消息立即唤醒</span></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_c2c" data-kind="bool"><span>私聊立即唤醒</span></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_name" data-kind="bool"><span>离线时喊名字也唤醒</span></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.renew_on_reply" data-kind="bool"><span>回复后续期</span></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.activity_extends_online" data-kind="bool"><span>群友说话也给在线续期</span></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.proactive_enabled" data-kind="bool"><span>允许主动发送</span></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.initiative_enabled" data-kind="bool"><span>空闲时主动开口（默认关）</span></label>
             </div>
           </div>
 

@@ -42,10 +42,6 @@ ALLOWED_SETTINGS = [
     "behavior.presence.proactive_per_day",
     "behavior.presence.self_names",
     "behavior.presence.wake_on_name",
-    "behavior.presence.activity_extends_online",
-    "behavior.presence.initiative_enabled",
-    "behavior.presence.initiative_idle_sec",
-    "behavior.presence.initiative_gap_sec",
     "behavior.reply.segment_gap_sec",
     "behavior.reply.debounce_sec",
     "behavior.reply.debounce_max_sec",
@@ -205,11 +201,7 @@ class Config:
                              ("proactive_per_minute", 6),
                              ("proactive_per_day", 1000),
                              ("self_names", "童心然"),
-                             ("wake_on_name", True),
-                             ("activity_extends_online", True),
-                             ("initiative_enabled", False),
-                             ("initiative_idle_sec", 1800),
-                             ("initiative_gap_sec", 3600)):
+                             ("wake_on_name", True)):
             if key not in presence:
                 presence[key] = default
                 changed = True
