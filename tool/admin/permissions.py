@@ -77,12 +77,10 @@ class AdminManage(Tool):
     data_name = "admin"
     description = (
         f"调整成员在本机的权限等级（只有 {OWNER_LABEL} 可用）。"
-        f"action=grant 授予/升降级，action=revoke 收回（设为 0 {LEVEL_NAMES[0]}），"
-        "action=list 查看成员与等级，action=help 查看等级含义和说法示例。"
-        "target 可以填昵称、8 位 id 或完整 openid；昵称重名时会返回候选，不要猜。"
+        f"action=grant 授予/升降级，revoke 收回（设为 0 {LEVEL_NAMES[0]}），list 查看成员与等级，help 看等级含义与说法示例。"
+        "target 填昵称、8 位 id 或完整 openid；重名会返回候选，不要猜。"
         f"等级：{LEVEL_ROSTER}。"
-        "对方只描述能力时按这份对照换算成级别；说不清要哪一级就先问一句，或调 help "
-        "把档位列全让对方选，对方问“权限怎么分”就照 help 的内容回答。"
+        "对方只描述能力时按这份对照换算；说不清要哪级就先问一句，或调 help 把档位列全让对方选"
     )
     parameters = {
         "type": "object",

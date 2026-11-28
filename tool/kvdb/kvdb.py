@@ -52,11 +52,9 @@ class _KVTool(Tool):
 class KVSet(_KVTool):
     name = "kv_set"
     description = (
-        "往本会话的键值库存一条数据（重启不丢，别的会话看不到），用来记住每次汇报的数值、"
-        "做天天对比和增量。键要起得有规律：按天存就带日期（`网站价格:2026-11-06`，"
-        "日期先调 time 拿，别凭记忆猜），同一个指标长期只用一个键。"
-        "返回里带 old（被覆盖前的旧值），要算增量看它就够，不用再 kv_get 一次。"
-        "value 可以是数字，也可以是一段 JSON 文本（多个字段一起存）"
+        "存一条本会话键值（重启不丢、别的会话看不到），记汇报数值做对比与增量。"
+        "键要有规律：按天存带日期（日期先调 time 拿，别猜），同一指标长期只用一个键。"
+        "返回带 old（覆盖前的旧值），算增量看它就够，不用再 kv_get。value 可数字或一段 JSON 文本"
     )
     parameters = {
         "type": "object",
@@ -98,8 +96,8 @@ class KVGet(_KVTool):
     config_owner = False
     toggleable = False
     description = (
-        "读本会话键值库里的一条（kv_set 存进去的）。要对比上次的数据、算增量、"
-        "取回某天的记录时调用；found=false 就是还没存过，别把「没存过」当成 0"
+        "读本会话键值库里的一条（kv_set 存进去的）。对比上次数据、算增量、取某天记录时调用；"
+        "found=false 就是还没存过，别把「没存过」当成 0"
     )
     parameters = {
         "type": "object",
@@ -127,9 +125,8 @@ class KVList(_KVTool):
     config_owner = False
     toggleable = False
     description = (
-        "按前缀列出本会话存过的键值，按键名字典序排（带日期的键就是时间序），"
-        "用来取一条日序列看趋势、算这段时间的总增量。prefix 留空就是列出全部。"
-        "列表里每条值只给前一小段，要看全值用 kv_get"
+        "按前缀列本会话存过的键值（字典序，带日期的键即时间序），取一条日序列看趋势、算总增量；"
+        "prefix 留空列全部。每条值只给前一小段，看全值用 kv_get"
     )
     parameters = {
         "type": "object",
@@ -164,8 +161,8 @@ class KVDel(_KVTool):
     config_owner = False
     toggleable = False
     description = (
-        "删掉本会话键值库里的一条。存错了、或者旧数据不再需要时调用；"
-        "键不存在也返回成功（本来就没有）。删掉就找不回来，别拿它清整批数据"
+        "删本会话键值库里的一条；存错了或旧数据不再需要时调用，键不存在也返回成功。"
+        "删掉就找不回来，别拿它清整批数据"
     )
     parameters = {
         "type": "object",

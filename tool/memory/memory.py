@@ -13,9 +13,9 @@ from ggbot.util.text import to_str
 class MemorySearch(Tool):
     name = "memory_search"
     description = (
-        "在长期记忆中检索，返回与 query 相关的记忆条目（默认语义检索，未配置向量服务时按关键词匹配）。"
-        "每条带 kind：profile 是这个人的当前状态、event 是发生过的事；同一个人的状态以最新那条为准。"
-        "对方问“你还记得吗”“上次说的那个”，或你想不起某个群友、某件事、某个话题的细节时先查它，不要凭空猜"
+        "检索长期记忆（语义检索，未配向量服务时按关键词匹配）。"
+        "对方问“你还记得吗”“上次说的那个”、或你想不起某人某事某话题的细节时先查它，别凭空猜。"
+        "返回带 kind：profile=某人当前状态（以最新一条为准），event=发生过的事"
     )
     parameters = {
         "type": "object",
@@ -42,11 +42,10 @@ class MemoryAdd(Tool):
     name = "memory_add"
     min_level = 2
     description = (
-        "把值得长期记住的信息写入记忆库。kind=profile 记某个人的当前状态（叫法、喜好、脾气、住处、"
-        "在忙什么），kind=event 记发生过的一件事（约定、决定、已经发生的时刻）。"
-        "内容要自带主语、能独立看懂；subject 写这条是关于谁的。"
-        "同一件事的新说法会改写旧的那条，不用你先删；带截止日期的事（周五交稿、下周三考试）填 expires_in_days。"
-        "不要记琐碎寒暄。对方提到关于自己的新信息、或让你记住什么时，主动写入，不用等对方提醒"
+        "写入长期记忆：kind=profile 记某人当前状态（叫法、喜好、脾气、住处、在忙什么），"
+        "kind=event 记发生过的一件事（约定、决定、已发生的时刻）。"
+        "content 自带主语、能独立看懂；subject 写这条关于谁；自带截止日期的事填 expires_in_days。"
+        "同一件事的新说法会自动改写旧条，不用先删。对方提到自己的新信息或让你记住时主动写，别记琐碎寒暄"
     )
     parameters = {
         "type": "object",

@@ -274,11 +274,10 @@ class _EmojiTool(Tool):
 class SendEmoji(_EmojiTool):
     name = "send_emoji"
     description = (
-        "从本地表情库挑最贴的一张发出去，用来说语气、代替干打字。"
-        "query 写一句你想表达的东西+想要的画面（如「无语到想翻白眼」「恭喜对方，热烈一点」），"
-        "系统按语义匹配；库里没有贴近的会返回失败并附上几张相近素材的说法，"
-        "那时照着说话就行，别硬凑或反复换词试。"
-        "一次回复最多一张，同一句正文可以照发；对方在说正事时别用表情打岔"
+        "从本地表情库挑最贴的一张发出去，说语气、代替干打字。"
+        "query 写想表达的意思+想要的画面（如「无语到想翻白眼」「恭喜对方，热烈一点」），按语义匹配；"
+        "库里没有贴近的会返回失败并附几张相近素材的说法，照着说话就行，别硬凑或反复换词试。"
+        "一次回复最多一张，同一句正文可照发；对方说正事时别用表情打岔"
     )
     parameters = {
         "type": "object",
@@ -297,8 +296,8 @@ class ListEmoji(_EmojiTool):
     config_owner = False
     toggleable = False
     description = (
-        "看看表情库里有什么素材。query 留空按入库顺序列出全部（最多 limit 条），"
-        "给了 query 就按语义相似度排序并带上匹配分"
+        "看表情库里有什么素材：query 留空按入库顺序列全部（最多 limit 条），"
+        "给了 query 按语义相似度排序并带匹配分"
     )
     parameters = {
         "type": "object",
@@ -319,8 +318,7 @@ class SaveEmoji(_EmojiTool):
     toggleable = False
     description = (
         "把用户明确投喂并同意收藏的图片收进表情库（只接受 temp 目录下的图片路径）。"
-        "描述默认由识图自动生成，只在识图没开或识别不准时传 desc 覆盖。"
-        "群友随手发的图未经同意不要收藏"
+        "描述默认识图自动生成，识图没开或识别不准才传 desc 覆盖。群友随手发的图未经同意不要收藏"
     )
     parameters = {
         "type": "object",
