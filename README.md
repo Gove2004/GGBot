@@ -57,8 +57,8 @@ Copy-Item db\config.example.json db\config.json
 | `llm.base_url` / `llm.api_key` / `llm.model` | 是 | 任意 OpenAI 兼容服务；模型需支持 function calling |
 | `llm.system_prompt` | 否 | 人设整段（系统提示词）；留空 = 用 `ggbot/core/presence/defaults.py` 里的内置默认。日常改它不用碰配置文件：面板「人设」页读写就是这个键 |
 | `embedding.base_url` / `api_key` / `model` | 否 | 任意 OpenAI 兼容 `/embeddings`；缺任一项或 `enabled=false` 时记忆自动改用关键词检索，不影响启动 |
-| `memory.max_memories` / `max_per_subject` | 否 | 遗忘扫描的容量上限（默认 800 / 每份档案 12）：整库超出，或同一会话里同一个人的档案超出时，按保留分从低往高腾地方 |
-| `memory.forget_after_days` | 否 | 淡出天数与保留分的半衰期（默认 90）；`event` 很久没被提起就按这个删，最小 7 |
+| `memory.max_memories` / `max_per_subject` | 否 | 遗忘扫描的容量上限（默认 400 / 每份档案 6）：整库超出，或同一会话里同一个人的档案超出时，按保留分从低往高腾地方 |
+| `memory.forget_after_days` | 否 | 淡出天数与保留分的半衰期（默认 30）；`event` 很久没被提起就按这个删，最小 7 |
 | `memory.sweep_every_writes` | 否 | 累计写入多少条自动跑一次遗忘扫描（默认 50，最小 10；自动那次不做合并） |
 | `memory.reconcile` | 否 | 写入前的取代判定开关（默认 true）；关掉则退回余弦去重直写 |
 | `vision.base_url` / `api_key` / `model` | 否 | 任意支持图片输入的 OpenAI 兼容多模态模型；留空沿用 `llm` 三项（同厂商直接可用），`enabled=false` 时图片只保留 `[图片]` 占位 |
@@ -230,7 +230,7 @@ unit 里有 `LimitNOFILE=65535`：systemd 拉起的服务 soft nofile 默认只�
   },
   "embedding": { "enabled": true, "provider": "", "base_url": "https://你的服务商/v1",
                  "model": "embedding 模型名", "api_key": "...", "batch_size": 32 },
-  "memory": { "max_memories": 800, "max_per_subject": 12, "forget_after_days": 90,
+  "memory": { "max_memories": 400, "max_per_subject": 6, "forget_after_days": 30,
               "sweep_every_writes": 50, "reconcile": true },
   "vision": { "enabled": true, "base_url": "", "api_key": "", "model": "", "thinking": "",
               "prompt": "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。",
@@ -261,7 +261,7 @@ unit 里有 `LimitNOFILE=65535`：systemd 拉起的服务 soft nofile 默认只�
 
 `pricing` 是**每百万 tokens 的单价**（按服务商计费页填写，留 0 表示不估算）：`input_per_mtok`（未命中缓存的输入）、`cached_input_per_mtok`（缓存命中输入，缺省等于 input）、`output_per_mtok`（输出），`currency` 只影响日志里的符号。模板默认按 DeepSeek `deepseek-flash` 高峰价（输入 ¥2 / 缓存 ¥0.04 / 输出 ¥8）；`peak_hours` 是高峰时段（工作日、本地时间），时段外按 `off_peak_multiplier`（默认 0.5）折算，不需要分时计价就删掉这两个字段。DEBUG 日志按服务商返回的 `usage` 记录实际 token 与缓存命中；`prompt_tokens` 缺失时才退回本地估算。未配置单价时费用显示 `-`。识图请求同样按这套单价与分时规则计费，日志单独标注「识图」。
 
-`embedding` 的 `api_key` / `base_url` / `model` 任一为空，或 `enabled=false` 时，不启用向量检索：`memory_add` 照常入库，`memory_search` 退化为字符/二元组关键词匹配，不再请求外部服务。旧版配置里的 `deepseek` 段会在启动时自动改写为 `llm`。
+`embedding` 的 `api_key` / `base_url` / `model` 任一为空，或 `enabled=false` 时，不启用向量检索：`memory_add` 照常入库，`memory_search` 退化为字符/二元组关键词匹配，不再请求外部服务；写入去重与遗忘合并同样生效（按 bigram 包含度，口径同向量模式的阈值）。旧版配置里的 `deepseek` 段会在启动时自动改写为 `llm`。
 
 `vision` 的 `base_url` / `api_key` / `model` 留空即沿用 `llm`；`prompt` 是识图指令，`max_chars` 截断描述长度，`max_tokens` 限制识别输出，`timeout_sec` 为单次请求超时。`thinking` **不跟随对话**：与 `llm` 同一个 `base_url` 且未填写时固定 `disabled`（识图只要一句话，而 flash 这类推理模型开着思考会把 `max_tokens` 全花在推理上、正文返空），显式填 `enabled` 仍照发；换成别家识图服务商则默认不发该扩展字段。面板「设置 → 识图」里这一项留空即走默认禁用，改动保存即生效（识图参数每次现读）。识图失败（网络、额度、非图片）只记录警告并保留 `[图片]` 占位，不影响消息继续处理。
 
@@ -550,17 +550,17 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」：载
    - `event`（事件流水）：发生过的一件事——约定、决定、已经发生的时刻。按时间追加，靠到期与淡出退场
 
    > 类别的取值与叫法、重要度的区间只有 `ggbot/llm/memory.py` 一份（`KIND_LABELS` / `IMPORTANCE_MIN` / `IMPORTANCE_MAX`，脏值由 `kind_of` / `clamp_importance` 收进区间）：`memory_add` 的 schema、归档提示词里那行说明、CLI 的 `--kind/--importance`、面板的类别下拉与 ★ 数、400 提示语全从这一份拼出来。库里这一列仍叫 `type`，对外一律称 `kind`。
-   AI 通过 `memory_add` 主动沉淀、`memory_search` 回忆；窗口满时 Presence 还会把**窗口最旧的一段**按每批 `archive_batch_messages`（默认 64）条交给 LLM 提炼成结构化事实（每条带 kind/subject/importance/expires_in_days）写入记忆，一次事件最多消化 `archive_overflow_messages`（默认 512）条，后台执行、不阻塞回复；游标之后、这批之前的消息从此不进历史，窗口于是从 1024/1024 回到 512/1024。与本轮相关度 ≥0.35 的 top-3 记忆作为**历史之后、本轮之前的一条独立消息**注入（作用域「全局 + 本会话」，没命中就整段不注入；每条带 `[归属·类别·时间或到期]` 方括号元信息、正文截断 160 字）——它每轮都换，所以不能放进静态人设。
+   AI 通过 `memory_add` 主动沉淀、`memory_search` 回忆；窗口满时 Presence 还会把**窗口最旧的一段**按每批 `archive_batch_messages`（默认 64）条交给 LLM 提炼成结构化事实（每条带 kind/subject/importance/expires_in_days，**每批最多 3 条、宁缺毋滥**：同一个人一段只出一条 profile，没有后续意义的事不记）写入记忆，一次事件最多消化 `archive_overflow_messages`（默认 512）条，后台执行、不阻塞回复；游标之后、这批之前的消息从此不进历史，窗口于是从 1024/1024 回到 512/1024。与本轮相关度 ≥0.35 的 top-3 记忆作为**历史之后、本轮之前的一条独立消息**注入（作用域「全局 + 本会话」，没命中就整段不注入；每条带 `[归属·类别·时间或到期]` 方括号元信息、正文截断 160 字）——它每轮都换，所以不能放进静态人设。
 
-- **写入 = 先判取代**：一批新事实先各自找出库里相关的旧条目（同作用域向量近邻 ≥0.55 取前 5 条 ∪ 同 `subject` 的档案最多 8 条），**整批一次**交给 LLM 判 `new`（写进去）/ `update`（同一件事的新说法，改写那条）/ `drop`（不值得记）+ `retire`（这条让哪些旧条目作废，只允许「状态已变、约定已完成、说法互相矛盾」，不因"不太相关"就删）。判定失败（没配 LLM、模型乱答、嵌入挂了）不影响写入：退回余弦 ≥0.95 的直写去重，最多多留一条近似记忆，由 sweep 的合并那一步兜住。面板与 CLI 的「写入记忆」走的是同一条 `commit` 路径。
+- **写入 = 先判取代**：一批新事实先各自找出库里相关的旧条目（同作用域向量近邻 ≥0.55 取前 5 条 ∪ 同 `subject` **按时间倒序**最近 8 条——档案是滚动更新的，拿库序前几条会把旧状态送给模型、最新那条反而看不到），**整批一次**交给 LLM 判 `new`（写进去）/ `update`（同一件事的新说法，改写那条）/ `drop`（不值得记）+ `retire`（这条让哪些旧条目作废，只允许「状态已变、约定已完成、说法互相矛盾」，不因"不太相关"就删）。判定失败（没配 LLM、模型乱答、嵌入挂了）不影响写入：退回直写去重（余弦 ≥0.95；未配向量时按 bigram 包含度 ≥0.95），最多多留一条近似记忆，由 sweep 的合并那一步兜住。面板与 CLI 的「写入记忆」走的是同一条 `commit` 路径。
 - **强化 = 谁把它捞起来算谁想起来过**：只有聊天侧的读取记命中——上下文注入（top-3）与 `memory_search` 用 `touch=true`，命中一次 `hit_count+1` 并把 `last_hit_at` 推到当下；面板的浏览与检索**不记**（看一眼不该算想起来过），否则淡出永远追不上。
 - **检索**：`memory_search` / 上下文注入按余弦 top-k（未配 embedding 时按二元组关键词重合度），到期与淡出只看「离最后一次被提起过了多久」（`ts` 与 `last_hit_at` 取较晚的）
 - **保留分**：每条算一个 0~1 的 `retention = 0.4×重要度 + 0.4×新鲜度（半衰期 = `forget_after_days`）+ 0.2×命中次数（10 次封顶）`。面板「保留」列、CLI `memory list` 的「保留」都显示它——低分不代表"该删"，只是"超上限时要先腾的就是它"
 - **遗忘扫描 `sweep`**（按顺序做四件事）：
   1. **到期作废**：`expires_at` 过了直接删（约定、备考这类自带截止日期的事，写进去时就带期限）。到期时间只写日期（`2026-11-20`）按当天最后一秒算——面板日期框、CLI `--expires`、`memory_add` 的 `expires_in_days` 都是这个口径，`_as_ts` 认不出的字符串等于"没有到期"，所以归一只做在写入处一处
-  2. **事件淡出**：`event` 且 importance < ★4，离最后一次被提起超过 `forget_after_days`（默认 90）天就删；**命中过的事件门槛放宽 3 倍**（270 天）——被想起来过的东西不该按同一把尺子褪色；`profile` 不按年龄删
-  3. **超上限淘汰**：每份档案（同一会话里的同一个 subject）超出 `max_per_subject`（默认 12）时删保留分最低的几条，整库超出 `max_memories`（默认 800）时同样按保留分从低往高腾地方
-  4. **近似重复合并**：余弦过阈值的算同一条，留保留分高的（同分留新的）。**阈值随记忆条数自动放宽**——0.95 起步，每多 50 条降 0.01，最低 0.86（同厂商向量分布很挤，条数越多、真重复的两条落点越散，固定 0.95 只会让合并越来越无效；降到 0.86 封底是防止再往下就开始合并不相干的记忆），CLI `--threshold` 可显式覆盖
+  2. **事件淡出**：`event` 且 importance < ★4，离最后一次被提起超过 `forget_after_days`（默认 30）天就删；**命中过的事件门槛放宽 3 倍**（90 天）——被想起来过的东西不该按同一把尺子褪色；`profile` 不按年龄删
+  3. **超上限淘汰**：每份档案（同一会话里的同一个 subject）超出 `max_per_subject`（默认 6）时删保留分最低的几条，整库超出 `max_memories`（默认 400）时同样按保留分从低往高腾地方
+  4. **近似重复合并**：过阈值的算同一条，留保留分高的（同分留新的）；有向量按余弦、**未配向量按 bigram 包含度**（关键词模式原来直接跳过合并，重复只增不减）。**阈值随记忆条数自动放宽**——0.95 起步，每多 50 条降 0.01，最低 0.86（同厂商向量分布很挤，条数越多、真重复的两条落点越散，固定 0.95 只会让合并越来越无效；降到 0.86 封底是防止再往下就开始合并不相干的记忆），CLI `--threshold` 可显式覆盖
   触发时机：启动时跑一次、面板「立即遗忘扫描」、CLI `memory sweep`；此外累计写入够 `sweep_every_writes`（默认 50）条时自动跑一次，但**自动那次跳过第 4 步**——前三步是纯本地筛选，合并要过一遍全库向量，不该拖慢对话回合。日志一行给出「记忆遗忘 到期 a · 淡出 b · 超限 c · 合并 d（共 N 条）」
 - **`reconcile=false`**：关掉取代判定，写入退回纯余弦去重（四种遗忘与保留分照旧）
 - **取代判定埋点（只观测、不改门控）**：每次真触发判定留两条 DEBUG——`记忆取代判定触发（累计第 N 次）: 新事实 X 条 · 候选旧条目 Y 条` 与 `记忆取代判定分布: update a · new b · drop c（覆盖 m/n 条）`。用来回答「这层判定到底多久跑一次、每次看几条、判出来什么」，评估它值不值；关掉 reconcile 或没有候选时一条不留。计数是进程内累计（`_reconcile_runs`），重启归零
