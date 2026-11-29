@@ -28,7 +28,7 @@ for r in rows:
 by_cat = {k: sorted(v) for k, v in by_cat.items()}
 print(by_cat)
 assert by_cat == {
-    "core": ["bash", "silence"],
+    "core": ["bash", "send_to", "silence"],
     "admin": ["admin_manage"],
     "memory": ["memory_add", "memory_search"],
     "media": ["generate_image", "send_voice"],

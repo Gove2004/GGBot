@@ -1,0 +1,161 @@
+"""v3.7 跨会话统一回归：记忆全局可读/归并、其它会话动态注入、send_to 真跨会话发送。"""
+
+import asyncio
+import shutil
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.stdout.reconfigure(encoding="utf-8")
+
+from ggbot.core.outbox import Outbox  # noqa: E402
+from ggbot.core.presence import PresenceManager  # noqa: E402
+from ggbot.core.storage import READ_READ, REPLY_ANSWERED, REPLY_NONE, Storage  # noqa: E402
+from ggbot.llm.memory import MemoryStore  # noqa: E402
+from tool import ToolExecutor  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent / "_cross_test"
+shutil.rmtree(ROOT, ignore_errors=True)
+ROOT.mkdir(parents=True)
+FAIL = []
+
+
+def check(name, got, want):
+    ok = got == want
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}: {got!r} (期望 {want!r})")
+    if not ok:
+        FAIL.append(name)
+
+
+def new_store():
+    db = ROOT / "mem.db"
+    for p in (db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
+        p.unlink(missing_ok=True)
+    storage = Storage(db)
+    m = object.__new__(MemoryStore)
+    m.cfg = SimpleNamespace(memory={"max_memories": 800, "forget_after_days": 90,
+                                    "sweep_every_writes": 1000, "reconcile": False})
+    m.storage = storage
+    m.llm = None
+    m.enabled = False
+    m._writes = 0
+    m._reconcile_runs = 0
+    return m
+
+
+def fact(content, subject="小明"):
+    return {"content": content, "kind": "profile", "subject": subject, "importance": 3}
+
+
+class FakeBot:
+    def __init__(self):
+        self.calls = []
+
+    async def send_text(self, target, content, scene, msg_id=None, msg_seq=1, **kw):
+        self.calls.append({"target": target, "content": content, "scene": scene,
+                           "msg_id": msg_id})
+        return {"id": "fake"}
+
+
+class StubLLM:
+    @staticmethod
+    def estimate_tokens(t):
+        return len(t or "")
+
+    def estimate_messages_tokens(self, ms):
+        return sum(len(m.get("content") or "") for m in ms)
+
+
+class StubExec:
+    def __init__(self, outbox):
+        self.outbox = outbox
+
+    def schemas(self):
+        return []
+
+
+class StubMem:
+    def search(self, *a, **k):
+        return []
+
+
+async def main():
+    # ---------- 1) 记忆全局可读：A 群记的 B 群搜得到 ----------
+    m = new_store()
+    m.commit([fact("小明喜欢喝美式，不加糖")], session_id="group:a")
+    hits = m.search("小明喜欢喝什么", k=3, session_id="group:b")
+    check("memory_global_read", len(hits) >= 1, True)
+    # ---------- 2) 同 subject 跨群写入即归并（全局去重，不留两条） ----------
+    m.commit([fact("小明喜欢喝美式，不加糖")], session_id="group:b")
+    check("memory_cross_merge", len(m.storage.get_all_memories()), 1)
+    m.storage.close()
+
+    # ---------- 3) send_to 真跨会话发送 ----------
+    db = ROOT / "bot.db"
+    storage = Storage(db)
+    cfg = SimpleNamespace(db_path=db, temp_dir=ROOT / "temp", tool_dir=ROOT / "tool",
+                          reply={}, data={"permissions": {"default_level": 1}})
+    G = storage.get_or_create_session("group:G1", "group")
+    storage.add_message(G, "user", "oid-yi", "在吗", msg_id="m1",
+                        read_state=READ_READ, reply_state=REPLY_NONE, sender_name="乙")
+    bot = FakeBot()
+    ex = ToolExecutor(cfg, storage, None, bot)
+    check("send_to_registered", "send_to" in ex.registry.tools, True)
+    check("send_to_level", ex.registry.tools["send_to"].required_level(), 3)
+
+    ctx = {"session_id": G, "target": "G1", "scene": "group",
+           "actor": {"openid": "oid-jia", "level": 3, "name": "甲"}}
+    res = await ex.execute("send_to", {"to": "乙", "text": "甲让我提醒你开会"}, ctx)
+    check("send_to_ok", res.get("ok"), True)
+    check("send_to_target", bot.calls[0]["target"], "oid-yi")
+    check("send_to_scene", bot.calls[0]["scene"], "c2c")
+    check("send_to_proactive", bot.calls[0]["msg_id"], None)
+    tgt = storage.get_or_create_session("c2c:oid-yi", "c2c")
+    msgs = storage.get_recent_messages(tgt, 10)
+    check("send_to_lands_in_target", any(x["role"] == "assistant" for x in msgs), True)
+
+    low = dict(ctx, actor={"openid": "x", "level": 1, "name": "路人"})
+    res2 = await ex.execute("send_to", {"to": "乙", "text": "hi"}, low)
+    check("send_to_denied", res2.get("ok"), False)
+    res3 = await ex.execute("send_to", {"to": "查无此人", "text": "hi"}, ctx)
+    check("send_to_unknown", res3.get("ok"), False)
+
+    # ---------- 4) 其它会话动态注入 ----------
+    storage.add_message(G, "user", "oid-jia", "群裡最近聊装修", msg_id="m2",
+                        read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="甲")
+    C = storage.get_or_create_session("c2c:oid-jia", "c2c")
+    storage.add_message(C, "user", "oid-jia", "私聊问进度", msg_id="m3",
+                        read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="甲")
+    pm = PresenceManager(SimpleNamespace(presence={}, reply={},
+                                         backlog={"max_scan_messages": 256, "online_max_messages": 16},
+                                         context={}, llm={}),
+                         storage, StubLLM(), StubExec(Outbox(SimpleNamespace(
+                             presence={}, reply={}, backlog={}, context={}, llm={}), storage)),
+                         bot=None, memory=StubMem())
+    captured = {}
+    import ggbot.core.presence.decision as dmod
+
+    async def fake_loop(_l, _e, messages, ctx_, max_rounds=6, base_len=None):
+        captured["messages"] = messages
+        return ""
+
+    dmod.agent_loop = fake_loop
+    await pm.decision._agent_loop(C, [{"session_id": C, "content": "现在几点", "msg_id": "c1",
+                                       "sender": "oid-jia", "sender_name": "甲",
+                                       "is_at": True, "passive_ok": True}],
+                                  {"session_id": C})
+    aware = [x for x in captured["messages"]
+             if x["role"] == "system" and x["content"].startswith("其它会话最近动态")]
+    check("awareness_injected", len(aware), 1)
+    check("awareness_mentions_other", "group:G1" in aware[0]["content"], True)
+    storage.close()
+    shutil.rmtree(ROOT, ignore_errors=True)
+    if FAIL:
+        print("FAILURES:", FAIL)
+        sys.exit(1)
+    print("ALL PASS")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

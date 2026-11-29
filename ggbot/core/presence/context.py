@@ -245,6 +245,21 @@ class ContextBuilder:
                 messages.append({"role": "assistant", "content": h["content"]})
         if digest:
             messages.append({"role": "system", "content": digest})
+        # v3.7 跨会话感知：别的会话最近在说什么，紧凑摘要注入（不合并原始上下文，保前缀与隐私）
+        try:
+            others = [s for s in self.storage.list_sessions(limit=8)
+                      if s.get("id") != sid and (s.get("last_message") or "").strip()]
+        except Exception:  # noqa: BLE001
+            others = []
+        if others:
+            lines = []
+            for s in others[:4]:
+                label = s.get("key") or s.get("id") or "?"
+                txt = " ".join((s.get("last_message") or "").split())
+                lines.append(f"- {label}: {txt[:60]}")
+            messages.append({"role": "system",
+                             "content": "其它会话最近动态（仅供感知背景，不要主动复述或插话）:\n"
+                                        + "\n".join(lines)})
         if task:
             tail = TASK_BLOCK + fmt_task(task)
         else:

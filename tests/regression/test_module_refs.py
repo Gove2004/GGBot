@@ -65,7 +65,7 @@ def main():
                           tool_dir=ROOT / "tool", reply={})
     reg = ToolRegistry(ToolRuntime(cfg, st, memory=None, bot=None))
     tools = list(reg.tools.values())
-    assert len(tools) == 21, [t.name for t in tools]
+    assert len(tools) == 22, [t.name for t in tools]
     for t in tools:
         assert t.category in CATEGORIES - {"base", "__init__"}, (t.name, t.category)
         if t.data_name:
