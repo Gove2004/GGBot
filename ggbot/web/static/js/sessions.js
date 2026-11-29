@@ -121,7 +121,6 @@ async function openSessionDetail(sid) {
       <div class="detail-stats">
         <span class="stat-chip">消息 <b>${s.message_count || 0}</b></span>
         <span class="stat-chip">待处理 <b>${s.waiting_count || 0}</b></span>
-        <span class="stat-chip">最近发言 <b>${esc(fmtTs(s.last_ts || s.updated_at))}</b></span>
         <span class="stat-chip">作息 ${stateCell}</span>
       </div>
       <div class="detail-scroll">

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#070c10">
+<meta name="theme-color" content="#101315">
 <meta name="color-scheme" content="dark light">
 <title>GGBot 控制台 v{{VERSION}}</title>
 <link rel="icon" type="image/png" href="/static/img/ggbot.png">
@@ -21,8 +21,6 @@
 
 <!-- 登录 -->
 <div id="login" class="login-screen">
-  <div class="login-orb login-orb-a"></div>
-  <div class="login-orb login-orb-b"></div>
   <div class="login-card">
     <div class="brand-mark"><img src="/static/img/ggbot.png" alt="GGBot"></div>
     <h1>GGBot 控制台 <span class="ver-tag">v{{VERSION}}</span></h1>
@@ -112,10 +110,6 @@
 
     <div class="side-foot">
       <div class="side-live"><span id="side-dot" class="dot"></span><span id="side-state">运行中</span></div>
-      <div class="side-stat-row">
-        <div><strong id="side-online">—</strong><small>在线会话</small></div>
-        <div><strong id="side-pending">—</strong><small>待处理</small></div>
-      </div>
       <div class="side-ver" id="side-model">配置文件驱动</div>
     </div>
   </aside>
@@ -155,7 +149,6 @@
       <section id="page-dash" class="page">
         <div id="dash-hero" class="hero card">
           <div class="hero-main">
-            <div class="eyebrow">运行状态</div>
             <div class="hero-title">
               <span id="dash-dot" class="state-dot off"></span>
               <span id="dash-state">离线</span>
@@ -183,11 +176,11 @@
         </div>
 
         <div class="metrics">
-          <div class="metric"><span class="metric-label">在线会话</span><strong id="m-online">—</strong><span class="metric-foot">当前活跃</span></div>
-          <div class="metric"><span class="metric-label">积压待处理</span><strong id="m-pending">—</strong><span class="metric-foot">离线消息</span></div>
-          <div class="metric"><span class="metric-label">记忆条目</span><strong id="m-memories">—</strong><span class="metric-foot">长期记忆</span></div>
-          <div class="metric"><span class="metric-label">会话总数</span><strong id="m-sessions">—</strong><span class="metric-foot">群聊 + 私聊</span></div>
-          <div class="metric"><span class="metric-label">今日消息</span><strong id="m-today">—</strong><span class="metric-foot">收到 + 发出</span></div>
+          <div class="metric"><span class="metric-label">在线会话</span><strong id="m-online">—</strong></div>
+          <div class="metric"><span class="metric-label">积压待处理</span><strong id="m-pending">—</strong></div>
+          <div class="metric"><span class="metric-label">记忆条目</span><strong id="m-memories">—</strong></div>
+          <div class="metric"><span class="metric-label">会话总数</span><strong id="m-sessions">—</strong></div>
+          <div class="metric"><span class="metric-label">今日消息</span><strong id="m-today">—</strong></div>
         </div>
 
         <div class="grid-2">
@@ -198,7 +191,6 @@
             <div class="rt-group">
               <div class="rt-group-head"><h3>调用</h3><span class="muted small">重启归零</span></div>
               <div class="runtime-grid">
-                <div class="rt-item"><span>活跃会话</span><strong id="rt-sessions">—</strong></div>
                 <div class="rt-item"><span>收到消息</span><strong id="rt-received">—</strong></div>
                 <div class="rt-item"><span>发送消息</span><strong id="rt-sent">—</strong></div>
                 <div class="rt-item"><span>工具调用</span><strong id="rt-tools">—</strong></div>
@@ -210,8 +202,7 @@
               <div class="rt-group-head"><h3>开销</h3><span class="muted small" id="rt-price-hint">按 config.llm.pricing 估算</span></div>
               <div class="runtime-grid">
                 <div class="rt-item"><span>Tokens 合计</span><strong id="rt-tokens">—</strong></div>
-                <div class="rt-item"><span>输入</span><strong id="rt-prompt">—</strong></div>
-                <div class="rt-item"><span>输出</span><strong id="rt-completion">—</strong></div>
+                <div class="rt-item"><span>输入 / 输出</span><strong id="rt-io">—</strong></div>
                 <div class="rt-item"><span>缓存命中</span><strong id="rt-cache">—</strong></div>
                 <div class="rt-item"><span>费用</span><strong id="rt-cost">—</strong></div>
               </div>
@@ -261,7 +252,7 @@
         <div class="master-detail">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2>会话与上下文</h2><p class="card-sub">每个群 / 私聊独立作息</p></div>
+              <div><h2>会话</h2></div>
               <button class="btn ghost small" data-action="refresh-sessions">刷新</button>
             </div>
             <input id="sess-q" class="input search-input" placeholder="筛选会话 / 摘要…">
@@ -280,7 +271,7 @@
       <section id="page-memory" class="page hidden">
         <div class="card">
           <div class="card-head">
-            <div><h2>记忆</h2><p class="card-sub" id="mem-total">长期记忆 · 加载中…</p></div>
+            <div><h2 class="head-read" id="mem-total">长期记忆 · 加载中…</h2></div>
             <div class="head-ops">
               <button class="btn ghost small" data-action="memory-sweep">立即遗忘扫描</button>
             </div>
@@ -331,7 +322,7 @@
       <section id="page-emojis" class="page hidden">
         <div class="card">
           <div class="card-head">
-            <div><h2>表情包</h2><p class="card-sub" id="emoji-total">本地素材库 · 加载中…</p></div>
+            <div><h2 class="head-read" id="emoji-total">本地素材库 · 加载中…</h2></div>
             <div class="head-ops">
               <input id="emoji-q" class="input small-input search-input" placeholder="按描述 / 文件名…">
               <button class="btn ghost small" id="emoji-pick" data-action="emoji-pick">上传图</button>
@@ -342,7 +333,7 @@
           <div class="emoji-wrap">
             <div id="emoji-body" class="emoji-grid"><div class="empty">加载中…</div></div>
           </div>
-          <p class="card-sub">素材是一个统一库：图片直接丢进 <span class="mono">tool/emoji</span>（旧的 stickers/、user/ 子目录里的图也算同一个库），点「上传图」是同一件事的另一种做法。模型发消息时按 <span class="mono">desc</span> 这一句做语义匹配——点一张图就能改描述或连图片文件一起删掉，删了就真没了。</p>
+          <p class="card-sub">图片丢进 <span class="mono">tool/emoji</span> 或用「上传图」；模型按 <span class="mono">desc</span> 语义匹配。点图改描述或删文件，删了就真没了。</p>
         </div>
       </section>
 
@@ -489,7 +480,7 @@
 
         <div class="card">
           <div class="card-head">
-            <div><h2>工具门槛</h2><p class="card-sub">工具一律下发给模型，低于门槛的成员调用时直接失败；门槛放到最高一档的工具不下发、也无法被成员触发</p></div>
+            <div><h2>工具门槛</h2><p class="card-sub">低于门槛的成员调用直接失败；门槛放到最高一档的工具不下发</p></div>
           </div>
           <div class="table-wrap">
             <table class="table">
@@ -505,7 +496,7 @@
       <section id="page-tools" class="page hidden">
         <div class="card">
           <div class="card-head">
-            <div><h2>工具</h2><p class="card-sub">一切皆 Tool · 按能力域分类（目录名即分类，见 tool/&lt;分类&gt;/）· 每个 toolset 自包含代码 / 配置 / 数据，可单独启停</p></div>
+            <div><h2>工具集</h2><p class="card-sub">目录名即分类 · 每个 toolset 自包含代码 / 配置 / 数据，可单独启停</p></div>
             <div class="row-actions"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
           </div>
           <div id="tool-cats" class="chip-row"></div>
@@ -517,7 +508,7 @@
       <section id="page-logs" class="page hidden">
         <div class="card">
           <div class="card-head">
-            <div><h2>运行日志</h2><p class="card-sub"><span id="log-file">temp/logs/ggbot.log</span><span id="log-count"></span><span class="log-scope"> · 只读最近 2MB</span></p></div>
+            <div><h2 class="head-read"><span id="log-file">temp/logs/ggbot.log</span><span id="log-count"></span><span class="log-scope"> · 只读最近 2MB</span></h2></div>
             <div class="head-ops">
               <select id="log-level" class="sel small-input" title="只显示该等级及以上的日志">
                 <option value="DEBUG" selected>DEBUG ·全部</option><option value="INFO">INFO 及以上</option>
@@ -540,7 +531,7 @@
       <section id="page-task" class="page hidden">
         <div class="card">
           <div class="card-head">
-            <div><h2>定时任务</h2><p class="card-sub">到点跑完整的一轮：查网页、比上次、再决定说什么<span id="task-count"></span></p></div>
+            <div><h2 class="head-read">到点跑一个完整回合，说什么由模型定<span id="task-count"></span></h2></div>
             <div class="head-ops">
               <button class="btn ghost small" data-action="task-purge">清理历史</button>
               <button class="btn ghost small" data-action="task-sweep">按保留期清理</button>

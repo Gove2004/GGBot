@@ -55,8 +55,6 @@ function renderStatus(s) {
   qs("#app").classList.toggle("offline", !online);
   qs("#side-dot").className = `dot${online ? "" : " off"}`;
   qs("#side-state").textContent = online ? "在线" : "离线";
-  qs("#side-online").textContent = s.online_sessions != null ? s.online_sessions : "—";
-  qs("#side-pending").textContent = waiting;
 
   qs("#dash-hero").classList.toggle("online", online);
   qs("#dash-dot").className = `state-dot ${online ? "on" : "off"}`;
@@ -85,15 +83,18 @@ function renderStats(d) {
   const rt = d.runtime || {};
   const uptime = qs("#rt-uptime");
   if (uptime) uptime.textContent = rt.uptime_sec != null ? `运行 ${fmtUptime(rt.uptime_sec)}` : "运行时长 —";
-  qs("#rt-sessions").textContent = fmtNum(rt.sessions);
   qs("#rt-received").textContent = fmtNum(rt.received);
   qs("#rt-sent").textContent = fmtNum(rt.sent);
   qs("#rt-tools").textContent = fmtNum(rt.tool_calls);
   qs("#rt-llm").textContent = fmtNum(rt.llm_calls);
   qs("#rt-vision").textContent = fmtNum(rt.vision_calls);
   qs("#rt-tokens").textContent = fmtNum(rt.tokens);
-  qs("#rt-prompt").textContent = fmtNum(rt.prompt_tokens);
-  qs("#rt-completion").textContent = fmtNum(rt.completion_tokens);
+  // 输入/输出合成一格：两个数分开摆只是把同一件事说了两遍，明细留在 title 里
+  const io = qs("#rt-io");
+  if (io) {
+    io.textContent = `${fmtNum(rt.prompt_tokens)} / ${fmtNum(rt.completion_tokens)}`;
+    io.title = `输入 ${fmtNum(rt.prompt_tokens)} · 输出 ${fmtNum(rt.completion_tokens)} tokens`;
+  }
   const promptToks = Number(rt.prompt_tokens) || 0;
   const cachedToks = Number(rt.cached_tokens) || 0;
   const cache = qs("#rt-cache");
