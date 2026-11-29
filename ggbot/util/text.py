@@ -83,3 +83,21 @@ def to_str(v) -> str:
     if isinstance(v, str):
         return v
     return json.dumps(v, ensure_ascii=False)
+
+
+# 上下文标签只该出现在输入里：历史每条带 [群聊xxxxxxxx]/[私聊xxxxxxxx] + [我]/[昵称#id]。
+# 模型会照抄这个格式进回话（可能换成全角括号、标签后再跟个冒号），出站前把行首的这类标签
+# 剥掉（[引用 …] 不带 #id，不会被误剥）。
+CONTEXT_TAG_RE = re.compile(
+    r"^\s*[\[【]\s*(?:(?:群聊|私聊|系统)\s*[0-9A-Za-z]{1,12}|我|"
+    r"[^\]#\n【】]{1,32}#[0-9A-Fa-f]{8})\s*[\]】]\s*[：:]?\s*"
+)
+
+
+def strip_context_tags(s: str) -> str:
+    """剥掉行首照抄的上下文标签（可叠多层），其余正文原样保留。"""
+    while True:
+        m = CONTEXT_TAG_RE.match(s)
+        if not m:
+            return s
+        s = s[m.end():]

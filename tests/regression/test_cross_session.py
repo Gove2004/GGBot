@@ -52,7 +52,8 @@ class FakeBot:
     def __init__(self):
         self.calls = []
 
-    async def send_text(self, target, content, scene, msg_id=None, msg_seq=1, **kw):
+    async def send_text(self, target, content, scene, msg_id=None, msg_seq=1,
+                        event_id=None, **kw):
         self.calls.append({"target": target, "content": content, "scene": scene,
                            "msg_id": msg_id})
         return {"id": "fake"}
@@ -150,6 +151,27 @@ async def main():
     check("global_history_cross_session", len(aware) >= 1, True)
     check("no_digest_block", any(x["content"].startswith("其它会话最近动态")
                                  for x in captured["messages"]), False)
+    # ---------- 5) 模型照抄上下文标签进回话：出站剥掉 ----------
+    from ggbot.core.outbound import Outbound
+    ob = Outbound(cfg, storage, bot, ex.outbox)
+    bot.calls.clear()
+    r = await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                       "actor": ctx["actor"]},
+                      "[群聊G1] [我] 你好呀\n[群聊G1] [我] 第二句")
+    check("tag_strip_ok", r.get("ok"), True)
+    check("tag_strip_wire", [c["content"] for c in bot.calls], ["你好呀", "第二句"])
+    # 全角括号 + 标签后跟冒号：同样剥干净，不把冒号留给正文
+    bot.calls.clear()
+    await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                   "actor": ctx["actor"]},
+                  "【群聊G1】【我】：你好呀")
+    check("tag_strip_fullwidth", bot.calls[0]["content"], "你好呀")
+    # 引用标记不被误剥
+    bot.calls.clear()
+    await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                   "actor": ctx["actor"], "msg_id": "m1"},
+                  "[群聊G1] [我] [引用 在吗] 在的")
+    check("tag_strip_keeps_quote", bot.calls[0]["content"], "在的")
     storage.close()
     shutil.rmtree(ROOT, ignore_errors=True)
     if FAIL:

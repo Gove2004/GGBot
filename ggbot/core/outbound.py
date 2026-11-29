@@ -18,6 +18,7 @@ from ggbot.util.text import (
     PLACEHOLDER_INLINE_RE,
     PLACEHOLDER_RE,
     QUOTE_RE,
+    strip_context_tags,
     to_str,
     tool_placeholder_res,
 )
@@ -38,7 +39,7 @@ class Outbound:
         self.tool_names: tuple[str, ...] = ()
 
     async def send(self, ctx: dict, content) -> dict:
-        content = to_str(content).strip()
+        content = strip_context_tags(to_str(content).strip())
         sid = ctx.get("session_id")
         extra = {"session": session_label(sid)}
         content, reference = self._parse_quote(content, ctx)
@@ -79,7 +80,8 @@ class Outbound:
         is_group = ctx.get("scene") == "group"
         # 模型偶尔用换行/空行把多句拼进一条，这里拆成多条依次发送，
         # 避免出现"A 空行 B"式的整段回复
-        segments = [s.strip() for s in re.split(r"\n+", display) if s.strip()] or [display]
+        segments = [strip_context_tags(s.strip()) for s in re.split(r"\n+", display) if s.strip()]
+        segments = [s for s in segments if s] or [display]
         reply_cfg = getattr(self.cfg, "reply", {}) or {}
         gap = max(0.0, float(reply_cfg.get("segment_gap_sec", 2) or 0))
         for i, seg in enumerate(segments):

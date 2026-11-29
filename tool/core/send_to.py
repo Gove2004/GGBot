@@ -16,6 +16,7 @@ import logging
 import re
 
 from ggbot.util.session import session_label
+from ggbot.util.text import strip_context_tags
 
 from ..base import Tool
 
@@ -44,7 +45,7 @@ class SendTo(Tool):
 
     async def run(self, args: dict, ctx: dict) -> dict:
         to = str(args.get("to") or "").strip()
-        text = str(args.get("text") or "").strip()
+        text = strip_context_tags(str(args.get("text") or "").strip())
         if not to or not text:
             return {"ok": False, "error": "to 与 text 都不能为空"}
 
