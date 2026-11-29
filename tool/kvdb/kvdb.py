@@ -1,7 +1,7 @@
 """键值库工具：把每次汇报的数据留下来，下次能对比、能算增量、能取出一条日序列。
 
 四个动作共用 tool/kvdb/config.json 与 tool/kvdb/kv.db（见 _kv_store.py）。
-命名空间由服务端按 ctx.session_id 定，模型无从指定，所以跨会话读不到别人的数据。
+v3.7 起全局一个命名空间：群与群、群与私聊共用同一本台账，模型无从指定命名空间。
 """
 
 from __future__ import annotations
@@ -11,11 +11,11 @@ import asyncio
 from ..base import Tool
 from ggbot.util.logging_setup import clip
 from ggbot.util.text import to_str
-from ._kv_store import DATA_KEY, KVStore
+from ._kv_store import DATA_KEY, GLOBAL_NS, KVStore
 
 DEFAULT_CONFIG = {
     "enabled": True,
-    "max_keys": 500,          # 每个会话最多存几条：超了要先 kv_del，不静默挤掉旧数据
+    "max_keys": 500,          # 整库最多存几条：超了要先 kv_del，不静默挤掉旧数据
     "max_key_chars": 100,
     "max_value_chars": 4000,
     "max_list_items": 50,
@@ -33,9 +33,8 @@ class _KVTool(Tool):
         self.store = store
 
     def _ns(self, ctx: dict) -> tuple[str, str]:
-        """命名空间 = 会话；拿不到就不许读写（没有会话的数据无处归属）。"""
-        ns = str(ctx.get("session_id") or "").strip()
-        return (ns, "") if ns else ("", "缺少会话标识，无法读写键值库")
+        """v3.7 全局台账：不再按会话隔离，所有会话读写同一个命名空间。"""
+        return GLOBAL_NS, ""
 
     def _key(self, args: dict) -> tuple[str, str]:
         key = str(args.get("key") or "").strip()
@@ -52,7 +51,7 @@ class _KVTool(Tool):
 class KVSet(_KVTool):
     name = "kv_set"
     description = (
-        "存一条本会话键值（重启不丢、别的会话看不到），记汇报数值做对比与增量。"
+        "存一条全局键值（重启不丢、所有会话共用），记汇报数值做对比与增量。"
         "键要有规律：按天存带日期（日期先调 time 拿，别猜），同一指标长期只用一个键。"
         "返回带 old（覆盖前的旧值），算增量看它就够，不用再 kv_get。value 可数字或一段 JSON 文本"
     )
@@ -84,11 +83,11 @@ class KVSet(_KVTool):
             total = await asyncio.to_thread(self.store.count, ns)
             max_keys = max(1, int(cfg.get("max_keys", 500) or 500))
             if total >= max_keys:
-                return {"ok": False, "error": f"本会话已存 {total} 条（上限 {max_keys}），先 kv_del 清掉不要的旧键"}
+                return {"ok": False, "error": f"键值库已存 {total} 条（上限 {max_keys}），先 kv_del 清掉不要的旧键"}
         res = await asyncio.to_thread(self.store.put, ns, key, value)
         return {"ok": True, "key": key, "value": value, "old": res["old"],
                 "created": res["created"], "updated_at": res["updated_at"],
-                "note": "已存进本会话的键值库" + ("（新建）" if res["created"] else "（覆盖了旧值，old 就是被覆盖前的）")}
+                "note": "已存进全局键值库" + ("（新建）" if res["created"] else "（覆盖了旧值，old 就是被覆盖前的）")}
 
 
 class KVGet(_KVTool):
@@ -96,7 +95,7 @@ class KVGet(_KVTool):
     config_owner = False
     toggleable = False
     description = (
-        "读本会话键值库里的一条（kv_set 存进去的）。对比上次数据、算增量、取某天记录时调用；"
+        "读全局键值库里的一条（kv_set 存进去的，所有会话共用）。对比上次数据、算增量、取某天记录时调用；"
         "found=false 就是还没存过，别把「没存过」当成 0"
     )
     parameters = {
@@ -115,7 +114,7 @@ class KVGet(_KVTool):
         row = await asyncio.to_thread(self.store.get, ns, key)
         if row is None:
             return {"ok": True, "key": key, "found": False, "value": None,
-                    "note": "本会话没存过这个键"}
+                    "note": "还没存过这个键"}
         return {"ok": True, "key": key, "found": True, "value": row["value"],
                 "updated_at": row["updated_at"]}
 
@@ -125,7 +124,7 @@ class KVList(_KVTool):
     config_owner = False
     toggleable = False
     description = (
-        "按前缀列本会话存过的键值（字典序，带日期的键即时间序），取一条日序列看趋势、算总增量；"
+        "按前缀列全局存过的键值（字典序，带日期的键即时间序），取一条日序列看趋势、算总增量；"
         "prefix 留空列全部。每条值只给前一小段，看全值用 kv_get"
     )
     parameters = {
@@ -153,7 +152,7 @@ class KVList(_KVTool):
         return {"ok": True, "total": total, "shown": len(rows), "prefix": prefix,
                 "items": [{"key": r["key"], "value": clip(r["value"], width),
                            "updated_at": r["updated_at"]} for r in rows],
-                "note": f"本会话共 {total} 条，这次给出 {len(rows)} 条（按键名排序）"}
+                "note": f"全局共 {total} 条，这次给出 {len(rows)} 条（按键名排序）"}
 
 
 class KVDel(_KVTool):
@@ -161,7 +160,7 @@ class KVDel(_KVTool):
     config_owner = False
     toggleable = False
     description = (
-        "删本会话键值库里的一条；存错了或旧数据不再需要时调用，键不存在也返回成功。"
+        "删全局键值库里的一条；存错了或旧数据不再需要时调用，键不存在也返回成功。"
         "删掉就找不回来，别拿它清整批数据"
     )
     parameters = {

@@ -1,4 +1,4 @@
-"""kvdb 的回归：存/取/列/删、会话隔离、上限、前缀序列与重启不丢（全程离线）。
+"""kvdb 的回归：存/取/列/删、全局台账、上限、前缀序列与重启不丢（全程离线）。
 
 盯的是「拿它做天天数据」这条路能不能走通：
 - 键带日期时 kv_list 取前缀就是一条时间序的序列；
@@ -79,22 +79,21 @@ async def test_set_get_roundtrip():
     print("OK: 存取与覆盖返回旧值")
 
 
-async def test_namespace_isolation():
+async def test_global_namespace():
     ts = tools()
     await call(ts, "kv_set", {"key": "同名键", "value": "本群"})
     other = await call(ts, "kv_get", {"key": "同名键"}, sid=OTHER)
-    assert other["found"] is False, other
+    assert other["found"] is True and other["value"] == "本群", other
+    # 别的群覆盖就是覆盖全局那一条（v3.7 不再隔离）
     await call(ts, "kv_set", {"key": "同名键", "value": "别的群"}, sid=OTHER)
-    assert (await call(ts, "kv_get", {"key": "同名键"}))["value"] == "本群"
-    assert (await call(ts, "kv_get", {"key": "同名键"}, sid=OTHER))["value"] == "别的群"
-    # 列表与条数也只看本会话
-    assert (await call(ts, "kv_list", {"prefix": "同名键"}, sid=OTHER))["total"] == 1
-    # 没有会话标识就一律拒绝：数据无处归属
-    for name, args in (("kv_set", {"key": "k", "value": "v"}), ("kv_get", {"key": "k"}),
-                       ("kv_list", {}), ("kv_del", {"key": "k"})):
+    assert (await call(ts, "kv_get", {"key": "同名键"}))["value"] == "别的群"
+    assert (await call(ts, "kv_list", {"prefix": "同名键"}, sid=OTHER))["shown"] == 1
+    # 没有会话标识也照样读写：全局台账不依赖会话
+    for name, args in (("kv_set", {"key": "无会话键", "value": "v"}), ("kv_get", {"key": "无会话键"}),
+                       ("kv_list", {}), ("kv_del", {"key": "无会话键"})):
         r = await ts[name].run(args, {"actor": {"openid": "u", "level": 5}})
-        assert not r["ok"] and "会话" in r["error"], (name, r)
-    print("OK: 会话之间互不可见")
+        assert r["ok"], (name, r)
+    print("OK: 全局一本台账，跨会话共用")
 
 
 async def test_prefix_series_and_escaping():
@@ -131,7 +130,13 @@ async def test_prefix_series_and_escaping():
 
 async def test_caps_are_explicit():
     ts = tools(max_keys=2, max_key_chars=5, max_value_chars=10)
-    caps = "group:g_caps"  # 单独一个会话：条数上限不受前面几项测试存的数据影响
+    # 全局台账：先清掉前面几项测试留下的键，条数上限才从空库算（直接走存储层，不受键长上限拦）
+    from tool.kvdb._kv_store import GLOBAL_NS, KVStore
+    cleaner = KVStore(FakeRT())
+    for item in cleaner.list(GLOBAL_NS, "", 1000):
+        cleaner.delete(GLOBAL_NS, item["key"])
+    cleaner.close()
+    caps = "group:g_caps"
 
     async def put(args):
         return await ts["kv_set"].run(args, ctx(caps))
@@ -162,12 +167,13 @@ async def test_caps_are_explicit():
 
 
 async def test_survives_restart():
+    from tool.kvdb._kv_store import GLOBAL_NS
     ts = tools()
     await call(ts, "kv_set", {"key": "重启前", "value": "还在"})
     # 换一个 store 实例（相当于进程重启）读同一个库文件
     store2 = KVStore(FakeRT())
-    assert store2.get(GROUP, "重启前")["value"] == "还在"
-    assert store2.get(OTHER, "重启前") is None
+    assert store2.get(GLOBAL_NS, "重启前")["value"] == "还在"
+    assert store2.get(GLOBAL_NS, "重启前") is not None
     store2.close()
     wal = ROOT / "kvdb" / "kv.db-wal"
     assert not wal.exists() or not wal.read_bytes(), "收尾后 WAL 该归并回主库"
@@ -189,7 +195,7 @@ async def test_schema_and_levels():
 
 
 asyncio.run(test_set_get_roundtrip())
-asyncio.run(test_namespace_isolation())
+asyncio.run(test_global_namespace())
 asyncio.run(test_prefix_series_and_escaping())
 asyncio.run(test_caps_are_explicit())
 asyncio.run(test_survives_restart())

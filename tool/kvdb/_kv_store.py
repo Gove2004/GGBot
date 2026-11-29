@@ -1,10 +1,10 @@
-"""kvdb 的存储层：一个自包含的 SQLite 库（tool/kvdb/kv.db），按会话分命名空间。
+"""kvdb 的存储层：一个自包含的 SQLite 库（tool/kvdb/kv.db），v3.7 起全局一个命名空间。
 
 单独一个库而不是塞进 db/ggbot.db，是为了守住 toolset 自包含：整目录复制就能把数据一起迁移
 （和表情素材同一口径）。`*.db` 已被 .gitignore 与部署同步清单全局排除，不用为它加条目。
 
 键按字典序排：带日期的键（`网站价格:2026-11-06`）天然就是时间序，取前缀即得一条日序列。
-命名空间就是 session_id，所以群与群、群与私聊之间互不可见，工具侧不接受命名空间参数。
+v3.7 起所有会话共用 GLOBAL_NS 一个命名空间（旧按会话分的行在首次连接时归并进全局，同键留较新的）。
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 DATA_KEY = "kvdb"
+GLOBAL_NS = "global"
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS kv(
     ns TEXT NOT NULL,
@@ -42,6 +43,7 @@ class KVStore:
     def __init__(self, rt):
         self.rt = rt
         self._lock = threading.RLock()
+        self._migrated = False
 
     @property
     def db_path(self) -> Path:
@@ -58,10 +60,25 @@ class KVStore:
         try:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute(SCHEMA)
+            if not self._migrated:
+                self._merge_legacy_ns(conn)
+                self._migrated = True
             yield conn
             conn.commit()
         finally:
             conn.close()
+
+    @staticmethod
+    def _merge_legacy_ns(conn) -> None:
+        """v3.7 一次性归并：旧按会话分的行并进全局命名空间，同键留 updated_at 较新的。"""
+        conn.execute(
+            "INSERT INTO kv(ns, key, value, updated_at) "
+            "SELECT ?, key, value, updated_at FROM kv WHERE ns<>? "
+            "ON CONFLICT(ns, key) DO UPDATE SET value=excluded.value, "
+            "updated_at=excluded.updated_at WHERE excluded.updated_at>kv.updated_at",
+            (GLOBAL_NS, GLOBAL_NS),
+        )
+        conn.execute("DELETE FROM kv WHERE ns<>?", (GLOBAL_NS,))
 
     def get(self, ns: str, key: str) -> dict | None:
         with self._lock, self._conn() as c:
