@@ -1,24 +1,26 @@
-/* GGBot 控制台 —— 「值班中控台」：主色就是机器人的在线色，离线时值班带和侧栏发光边一起转冷
+/* GGBot 控制台 —— 平面低饱和：一块安静的读数板，不做玻璃拟态
  *
  * 颜色只有这一处：:root 定暗色，[data-theme="light"] 把同一批令牌反转。
  * 其余五张样式表里不该再出现任何字面色值——出现一个，浅色主题就漏一块。
  *
- * 信号色写成「通道 + alpha」：rgba(var(--live-ch), .26)。
- * → 淡底、描边、光晕全从同一个通道算出来，换主题只改通道值，
- *   不会留下「浅底下顶着一层暗色主题淡彩」这种谁都看不见的色。 */
+ * 三条规矩（改版后新增前两条）：
+ * 1. 表面一律实底，不用渐变、不用点阵背板、不用辉光；层次靠 1px 描边与一档底色差表达。
+ * 2. 信号色只用来「说一件事」（在线/待处理/失败），不铺大面积淡底，也不做投影光晕。
+ * 3. 淡底仍写成 rgba(var(--live-ch), .1)：换主题只改通道值，淡底自己跟着变。
+ */
 :root {
   color-scheme: dark;
 
-  /* 信号色通道：一个色只说一件事 */
-  --live-ch: 46, 230, 168;    /* 在线 / 成功 / 品牌主色 */
-  --info-ch: 110, 168, 255;   /* 结构蓝：链接、次级数据、群聊 */
-  --violet-ch: 167, 139, 250; /* 私聊 */
-  --amber-ch: 255, 180, 84;   /* 待处理 / 需留意 */
-  --rose-ch: 255, 111, 130;   /* 失败 / 逾期 */
-  --idle-ch: 108, 130, 150;   /* 离线 / 中性 */
-  --teal-ch: 77, 216, 232;    /* 分类色：九个工具分类，信号色只有六种，联网与存储各补一个 */
-  --lime-ch: 176, 227, 87;    /* 分类色：简单存储（kvdb） */
-  --pink-ch: 240, 140, 200;   /* 分类色：表情包（emoji） */
+  /* 信号色通道：一个色只说一件事。暗色这批比原来去饱和一档，落在中性灰底上不刺眼 */
+  --live-ch: 96, 190, 152;    /* 在线 / 成功 / 品牌主色 */
+  --info-ch: 124, 162, 214;   /* 结构蓝：链接、次级数据、群聊 */
+  --violet-ch: 158, 140, 212; /* 私聊 */
+  --amber-ch: 214, 170, 98;   /* 待处理 / 需留意 */
+  --rose-ch: 219, 124, 136;   /* 失败 / 逾期 */
+  --idle-ch: 130, 140, 150;   /* 离线 / 中性 */
+  --teal-ch: 104, 184, 196;   /* 分类色：九个工具分类，信号色只有六种，联网与存储各补一个 */
+  --lime-ch: 168, 196, 108;   /* 分类色：简单存储（kvdb） */
+  --pink-ch: 206, 148, 182;   /* 分类色：表情包（emoji） */
   /* 通道是唯一的真值来源，实心色由它拼出来——改色只改上面一行，实心色不会跟着漏 */
   --live: rgb(var(--live-ch));
   --info: rgb(var(--info-ch));
@@ -29,70 +31,53 @@
   --teal: rgb(var(--teal-ch));
   --lime: rgb(var(--lime-ch));
   --pink: rgb(var(--pink-ch));
-  --live-deep: #17b98a;       /* 主色实底的渐变收尾（主按钮、勾选块） */
-  --live-ink: #04231b;        /* 主色实底上的文字 */
+  --live-ink: #0d1a15;        /* 主色实底上的文字 */
 
-  /* 表面色：从页面底到浮层，一层比一层亮；嵌进卡片的暗格单独一档 */
-  --bg: #070c10;
-  --bg-soft: #0b1219;
-  --panel-solid: #101922;
-  --panel-2: #16212d;
-  --body-grad: linear-gradient(180deg, #08111a, #060a0f 72%);
-  --card-grad: linear-gradient(168deg, rgba(23, 34, 47, .9), rgba(12, 18, 26, .94));
-  --side-grad: linear-gradient(180deg, #0d1620, #080e15 55%, #060b11);
-  --topbar-grad: linear-gradient(180deg, rgba(11, 18, 26, .92), rgba(8, 13, 19, .7));
-  --hero-mid: rgba(17, 26, 36, .88);   /* 值班带渐变的中段与收尾，浅色主题要跟着抬亮 */
-  --hero-end: rgba(13, 20, 28, .92);
-  --float-bg: rgba(12, 19, 27, .95);   /* 吸底保存条：浮在内容上的实底 */
-  /* 提示条比卡片更要「盖住」下面的字，alpha 单独一档 .98，不跟着卡片阶梯走 */
-  --float-grad: linear-gradient(180deg, rgba(24, 35, 47, .98), rgba(13, 20, 28, .98));
-  --head-bg: #111a24;                   /* 吸顶表头必须实底，不然滚上来的行会透过去 */
-  --recess: rgba(6, 11, 17, .45);      /* 暗格：读数块、胶囊、缩略图底 */
-  --recess-deep: rgba(6, 11, 17, .6);  /* 槽：值班带轨道 */
-  --console-bg: rgba(4, 8, 12, .66);   /* 日志控制台 */
-  --scrim: rgba(3, 7, 12, .72);        /* 弹窗遮罩 / 抽屉遮罩 */
+  /* 表面色：中性灰，四档实底，从页面底到浮层一层比一层亮 */
+  --bg: #101315;
+  --bg-soft: #15181b;
+  --panel-solid: #171a1d;
+  --panel-2: #1e2226;
+  --float-bg: #1b1f23;                  /* 吸底保存条 / toast：浮在内容上的实底 */
+  --head-bg: #1b1f23;                   /* 吸顶表头必须实底，不然滚上来的行会透过去 */
+  --recess: rgba(0, 0, 0, .16);         /* 暗格：读数块、胶囊、缩略图底 */
+  --recess-deep: rgba(0, 0, 0, .26);    /* 槽：值班带轨道 */
+  --console-bg: rgba(0, 0, 0, .2);      /* 日志控制台 */
+  --scrim: rgba(8, 10, 12, .66);        /* 弹窗遮罩 / 抽屉遮罩 */
 
-  /* 描边、淡线、顶部那道 1px 边 */
-  --border: #26374c;
-  --border-soft: #1b2836;
-  --border-hover: #36506e;   /* 悬停时抬起一档的描边：按钮/输入/卡片原本各写了一个近似值 */
-  --line: rgba(255, 255, 255, .07);        /* 极淡的分隔线，也当值班带的刻度 */
-  --grid-dot: rgba(255, 255, 255, .045);   /* 页面底那点阵 */
-  --edge-top: rgba(255, 255, 255, .05);    /* 抬起的表面顶部内边线 */
-  --hairline: rgba(255, 255, 255, .03);      /* 更淡的一档：行分隔线、压在暗格上的内边线 */
-  --edge-top-on-live: rgba(255, 255, 255, .4);  /* 主色实底上的内高光 */
-  --wash-hover: rgba(255, 255, 255, .035); /* 悬停时给表面抬的一层 */
-  --zebra: rgba(255, 255, 255, .017);      /* 长表偶数行 */
-  --btn-sheen: rgba(255, 255, 255, .05);   /* 按钮表面的上半截高光 */
-  --btn-sheen-hover: rgba(255, 255, 255, .07);
-  --field-inset: inset 0 1px 2px rgba(0, 0, 0, .2);
-  --scroll-thumb: #24323f;
-  --scroll-thumb-hover: #33475a;
+  /* 描边与淡线：平面风格的层次几乎全靠这两档 */
+  --border: #333a41;
+  --border-soft: #262c32;
+  --border-hover: #48525c;
+  --line: rgba(255, 255, 255, .08);
+  --hairline: rgba(255, 255, 255, .04);
+  --wash-hover: rgba(255, 255, 255, .045);
+  --zebra: rgba(255, 255, 255, .022);
+  --scroll-thumb: #333a41;
+  --scroll-thumb-hover: #48525c;
 
   /* 文字：正文只有三档墨色，其余按语义取 */
-  --text: #e8eef7;
-  --muted: #93a6bb;
-  --faint: #7b90a3;   /* 最淡的一档也得过 4.5：#617689 压在日志暗格上只有 4.0，而这一档还要经得起 .btn、.metric 悬停时抬亮的那层底 */
+  --text: #e7e9eb;
+  --muted: #a4abb2;
+  --faint: #8d959d;
 
   /* 语义墨色：读数、正文、以及「跟着信号色走的那批字」都从这里取。
      暗色是亮字、浅色是暗字——只有这套令牌能同时喂两个主题。 */
-  --ink-strong: #f4f9ff;    /* 大数字与卡片主标题 */
-  --ink-body: #cbdaea;      /* 日志正文、聊天气泡、摘要框 */
-  --ink-live: #d8f5ea;      /* 成功/在线读数的字色 */
-  --ink-info: #c6dcff;      /* 群聊标签 */
-  --ink-violet: #ddd2ff;    /* 私聊标签 */
-  --ink-amber: #ffd27a;
-  --ink-rose: #ff9ba8;
-  --ink-off: #7f93a8;       /* DEBUG 这类「不上报」的行 */
-  --sel-ink: #fff;          /* 选区文字 */
+  --ink-strong: #f3f5f6;
+  --ink-body: #d5d9dd;
+  --ink-live: #cfe8dd;
+  --ink-info: #cddcf3;
+  --ink-violet: #dcd3f2;
+  --ink-amber: #eed7ab;
+  --ink-rose: #f0c6cb;
+  --ink-off: #98a0a8;
+  --sel-ink: #fff;
 
   /* 图标：data-URI 里的颜色吃不到 var()，只能整条换成对应主题的描边色 */
-  --chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237f93a8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
-  --search-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237b90a3' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='m20 20-3.5-3.5'/></svg>");
+  --chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238d959d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+  --search-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238d959d' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='m20 20-3.5-3.5'/></svg>");
 
-  /* 字号阶梯：九档，相邻档至少差 1px——之前 21 个字号里有 10/10.5/11/11.5/12/12.5
-     六档挤在 2.5px 里，看着就是「哪儿都不太对」。11px 是含中文的最小档，再小糊。
-     1 仪器小标签 · 2 次级说明 · 3 辅助正文 · 4 正文 · 5 卡片标题
+  /* 字号阶梯：九档。1 小标签 · 2 次级说明 · 3 辅助正文 · 4 正文 · 5 卡片标题
      6 页标题 · 7 读数 · 8 hero 状态 · 9 倒计时 */
   --fs-1: 11px;
   --fs-2: 12px;
@@ -113,31 +98,27 @@
   --s-6: 24px;
   --s-7: 32px;
 
-  --radius: 16px;
-  --radius-sm: 10px;
-  --radius-xs: 8px;
-  --ring: 0 0 0 3px rgba(var(--live-ch), .18);
+  /* 圆角收到三档小值：平面风格里大圆角会把每块都变成「卡片糖」 */
+  --radius: 10px;
+  --radius-sm: 8px;
+  --radius-xs: 6px;
+  --ring: 0 0 0 2px rgba(var(--live-ch), .3);
   --mono: "Cascadia Mono", "JetBrains Mono", Consolas, "Courier New", monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  --shadow-sm: 0 6px 20px rgba(0, 0, 0, .26);
-  --shadow-md: 0 14px 40px rgba(0, 0, 0, .36);
-  --shadow-lg: 0 30px 80px rgba(0, 0, 0, .52);
-  --shadow-up: 0 -10px 30px rgba(0, 0, 0, .3);
-  /* 抽屉的投影只出现在移动端把侧栏推开的瞬间，方向朝右（内容区在右），不能借用通用的向下投影 */
-  --shadow-drawer: 20px 0 60px rgba(0, 0, 0, .5);
+  /* 投影只留给真正浮起来的东西（弹窗、toast、移动抽屉），卡片一律不投影 */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, .22);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, .3);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, .42);
+  --shadow-drawer: 12px 0 32px rgba(0, 0, 0, .4);
 }
 
 /* ================= 浅色主题 =================
- * 只有这一处反转：表面色压白、墨色压暗、信号色通道变深。
- * → 通道变深不是审美选择，是必需的：#2ee6a8 这种荧光绿落在白底上对比度只有 1.6:1，
- *   当正文色根本读不出来；那批 alpha .09 的淡底也从通道算，通道一变淡底自动跟着变浅。
- * 层次换了撑法：暗色靠「比底亮」表示抬起来，浅色靠顶部一道淡暗线 + 更柔的投影，
- *   同一套令牌，两种读法。 */
+ * 只有这一处反转：表面压白、墨色压暗、信号通道变深。
+ * → 通道变深不是审美选择，是必需的：亮绿落在白底上只有 1.6:1，当正文色读不出来。 */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --live-ch: 8, 114, 78;      /* 七个信号通道全部按 ≥4.5:1 反解过：暗色那批荧光值落在浅底上只有 1.6~2.9:1，
-                                 同一通道还兼着主按钮的实底，白色字落在 #0a8a5e 上也只差一点，取到 .0872 亮度两边才都过 */
+  --live-ch: 8, 114, 78;
   --info-ch: 30, 99, 188;
   --violet-ch: 103, 72, 184;
   --amber-ch: 143, 87, 6;
@@ -146,67 +127,49 @@
   --teal-ch: 10, 110, 128;
   --lime-ch: 88, 128, 21;
   --pink-ch: 158, 60, 120;
-  --live-deep: #065c3f;
   --live-ink: #ffffff;
 
-  --bg: #e9eef5;
-  --bg-soft: #f7f9fc;
+  --bg: #f1f2f4;
+  --bg-soft: #f7f8f9;
   --panel-solid: #ffffff;
-  --panel-2: #eef2f8;
-  --body-grad: linear-gradient(180deg, #f4f7fb, #e6ecf4 72%);
-  --card-grad: linear-gradient(168deg, #ffffff, #f2f6fb);
-  --side-grad: linear-gradient(180deg, #ffffff, #f3f7fb 55%, #eaf0f7);
-  --topbar-grad: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(246, 249, 252, .8));
-  --hero-mid: rgba(255, 255, 255, .9);
-  --hero-end: rgba(244, 248, 252, .94);
-  --float-bg: rgba(255, 255, 255, .96);
-  --float-grad: linear-gradient(180deg, #ffffff, #eef3fa);
+  --panel-2: #eceef1;
+  --float-bg: #ffffff;
   --head-bg: #ffffff;
-  --recess: rgba(15, 32, 50, .045);
-  --recess-deep: rgba(15, 32, 50, .07);
-  --console-bg: rgba(15, 32, 50, .05);
-  --scrim: rgba(15, 32, 50, .38);
+  --recess: rgba(20, 24, 28, .04);
+  --recess-deep: rgba(20, 24, 28, .07);
+  --console-bg: rgba(20, 24, 28, .045);
+  --scrim: rgba(20, 24, 28, .34);
 
-  --border: #c4d0de;
-  --border-soft: #dfe7ef;
-  --border-hover: #9ab0c8;
-  --line: rgba(15, 32, 50, .1);
-  --grid-dot: rgba(15, 32, 50, .06);
-  --edge-top: rgba(15, 32, 50, .06);
-  --hairline: rgba(15, 32, 50, .035);
-  --edge-top-on-live: rgba(255, 255, 255, .32);
-  --wash-hover: rgba(15, 32, 50, .05);
-  --zebra: rgba(15, 32, 50, .035);
-  --btn-sheen: rgba(255, 255, 255, .85);
-  --btn-sheen-hover: rgba(255, 255, 255, .98);
-  --field-inset: inset 0 1px 2px rgba(15, 32, 50, .06);
-  --scroll-thumb: #bcccdd;
-  --scroll-thumb-hover: #93a9bf;
+  --border: #ccd1d7;
+  --border-soft: #e1e4e8;
+  --border-hover: #a8b0b9;
+  --line: rgba(20, 24, 28, .1);
+  --hairline: rgba(20, 24, 28, .05);
+  --wash-hover: rgba(20, 24, 28, .045);
+  --zebra: rgba(20, 24, 28, .028);
+  --scroll-thumb: #c6ccd3;
+  --scroll-thumb-hover: #a8b0b9;
 
-  --text: #1c2a38;
-  --muted: #35465a;       /* 浅色的三档墨色靠亮度差分开：faint 为过 4.5 压深之后，muted 不同步往下走就和它糊成一档 */
-  --faint: #4d5b68;       /* 时间戳、sid 这类最小一档：浅色落在 .05 的暗格上，#586674 只剩 4.3，压深一档到 5.1 */
-  --ink-strong: #0d1a26;
-  --ink-body: #23364a;
+  --text: #1e2226;
+  --muted: #4a5158;
+  --faint: #5c646c;
+  --ink-strong: #14181c;
+  --ink-body: #2a3138;
   --ink-live: #05583e;
-  --ink-info: #17539f;    /* 群聊标签的字：落在同色 .08 淡底上，通道那个蓝只剩 4.1 */
+  --ink-info: #17539f;
   --ink-violet: #5b3fb0;
   --ink-amber: #7a4508;
   --ink-rose: #8d2035;
-  --ink-off: #4e5c6b;       /* DEBUG 这类「不上报」的行：浅色要让 11px 的小字也过 4.5:1，
-                               所以 faint / muted / ink-off 三档整体压深，彼此靠亮度差而不是透明度分。
-                               语义墨色整体比通道深一档：级别小牌、危险按钮的字都落在同色 .07~.1 的淡底上，
-                               直接用通道当字色只剩 4.0~4.3，淡底把底压暗了——字要走在底之下才够差 */
+  --ink-off: #4e5c6b;
   --sel-ink: #16232f;
 
-  --chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234d5b68' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
-  --search-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%234d5b68' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='m20 20-3.5-3.5'/></svg>");
+  --chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235c646c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+  --search-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235c646c' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='m20 20-3.5-3.5'/></svg>");
 
-  --shadow-sm: 0 6px 20px rgba(15, 32, 50, .10);
-  --shadow-md: 0 14px 40px rgba(15, 32, 50, .13);
-  --shadow-lg: 0 30px 80px rgba(15, 32, 50, .18);
-  --shadow-up: 0 -10px 30px rgba(15, 32, 50, .10);
-  --shadow-drawer: 20px 0 60px rgba(15, 32, 50, .22);
+  --shadow-sm: 0 2px 8px rgba(20, 24, 28, .08);
+  --shadow-md: 0 8px 24px rgba(20, 24, 28, .12);
+  --shadow-lg: 0 18px 48px rgba(20, 24, 28, .16);
+  --shadow-drawer: 12px 0 32px rgba(20, 24, 28, .18);
 }
 
 * { box-sizing: border-box; }
@@ -215,16 +178,7 @@ body {
   margin: 0;
   color: var(--text);
   font: var(--fs-4)/1.6 var(--sans);
-  background-color: var(--bg);
-  /* 点阵 + 左上「在线」辉光 + 右下结构蓝辉光：
-     辉光固定在侧栏一侧，滚动时不跟着漂，读起来像一块仪表盘背板而不是一张壁纸 */
-  background-image:
-    radial-gradient(circle at 1px 1px, var(--grid-dot) 1px, transparent 1.6px),
-    radial-gradient(900px 520px at 6% -14%, rgba(var(--live-ch), .10), transparent 62%),
-    radial-gradient(820px 480px at 98% 108%, rgba(var(--info-ch), .085), transparent 60%),
-    var(--body-grad);
-  background-size: 22px 22px, auto, auto, auto;
-  background-attachment: fixed;
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -241,18 +195,17 @@ code { font-family: var(--mono); font-size: var(--fs-2); color: var(--live); }
 .mono { font-family: var(--mono); font-size: var(--fs-2); }
 .grow { flex: 1 1 auto; min-width: 0; }
 
-/* 面板小标题：等宽 + 字距，是这套界面的「仪器」口音 */
+/* 小标题：等宽 + 字距，克制的一档灰，不再用主色喊 */
 .eyebrow {
-  color: var(--live);
+  color: var(--faint);
   font: 700 var(--fs-1)/1.4 var(--mono);
-  letter-spacing: 1.4px;
+  letter-spacing: 1.2px;
   text-transform: uppercase;
 }
 
 /* 数字一律等宽对齐，跳动时不抖版 */
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.2px; }
 
-/* ================= 焦点 ================= */
 :focus-visible {
   outline: 2px solid rgba(var(--live-ch), .6);
   outline-offset: 2px;

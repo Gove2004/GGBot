@@ -15,8 +15,8 @@
     clip-path: inset(50%); white-space: nowrap;
   }
   .app.rail .nav-item svg { width: 19px; height: 19px; }
-  .app.rail .nav-item.active::before { left: -12px; }
-  .app.rail .side-live span:last-child, .app.rail .side-stat-row, .app.rail .side-ver { display: none; }
+  .app.rail .nav-item.active::before { left: -8px; }
+  .app.rail .side-live span:last-child, .app.rail .side-ver { display: none; }
   .app.rail .side-foot { align-items: center; padding: var(--s-4) 0; }
 }
 
@@ -70,7 +70,7 @@
   .page-heading h1 { font-size: var(--fs-5); }
 
   .content { padding: var(--s-3) var(--s-3) var(--s-5); padding-bottom: calc(var(--s-5) + env(safe-area-inset-bottom)); }
-  .card { padding: var(--s-4) var(--s-3); border-radius: 15px; }
+  .card { padding: var(--s-3); }
   .card-head { margin-bottom: var(--s-3); gap: var(--s-2); }
   .card-head .head-ops { width: 100%; gap: 6px; }
   .head-ops .small-input {
@@ -103,8 +103,7 @@
   .memory-tools #mem-add-expires { width: auto; flex: 1 1 118px; }
 
   /* 读数带在手机上收两列：分隔线还是靠那条 1px 的 gap，字号跟桌面同一档 */
-  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .metric { padding: var(--s-3); }
+  .metric { flex: 1 1 45%; padding: var(--s-3); }
 
   .runtime-card { padding: var(--s-4); }
   .rt-item { padding: var(--s-2) var(--s-3); }
@@ -163,7 +162,7 @@
   .login-card h1 { font-size: var(--fs-7); }
 
   .modal-root { padding: var(--s-3); }
-  .modal { max-height: calc(100dvh - 20px); border-radius: 16px; }
+  .modal { max-height: calc(100dvh - 20px); }
   .modal-head { padding: var(--s-3) var(--s-4); }
   .modal-body { padding: var(--s-4); }
   .modal-foot { padding: var(--s-3) var(--s-4); }
@@ -188,5 +187,4 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   .toast-bar { animation: none; }
-  .dot::after, .state-dot.on::after, .brand-mark::after { animation: none; }
 }
