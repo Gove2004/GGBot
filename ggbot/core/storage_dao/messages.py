@@ -97,6 +97,31 @@ class MessageDAO:
             ).fetchall()
         return [_row_to_dict(r) for r in reversed(rows)]
 
+    def get_recent_messages_global(self, limit: int = 1024, after_id: int = 0) -> list[dict]:
+        """v3.7 全局时间线：跨所有会话、全局游标之后的最近 limit 条（按 id 升序返回）。
+
+        上下文不再按会话切墙：一条合并的时间线让 A 群的话 B 群也看得到；
+        锚在全局游标上追加式增长（游标只在归档消化时前移），保住缓存前缀。
+        待处理（waiting）不进历史——它们在各自的本轮里。
+        """
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM messages WHERE reply_state<>? AND id>? ORDER BY id DESC LIMIT ?",
+                (REPLY_BACKLOG, int(after_id), max(1, int(limit))),
+            ).fetchall()
+        return [_row_to_dict(r) for r in reversed(rows)]
+
+    def get_archive_batch_global(self, after_id: int, before_id: int, limit: int) -> list[dict]:
+        """全局待归档历史：id 在 (after_id, before_id) 之间、跨会话、按时间正序。"""
+        if limit <= 0 or before_id <= after_id:
+            return []
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM messages WHERE id>? AND id<? ORDER BY id ASC LIMIT ?",
+                (int(after_id), int(before_id), int(limit)),
+            ).fetchall()
+        return [_row_to_dict(r) for r in rows]
+
     def latest_replyable_message(self, session_id: str, since: str) -> dict | None:
         """本会话窗口内最近一条可被动回复的用户消息（被动回复锚点）。
 

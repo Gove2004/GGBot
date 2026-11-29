@@ -114,13 +114,15 @@ async def main():
 
     messages = captured["messages"]
     assert messages[0] == {"role": "system", "content": SYSTEM_TEMPLATE}, "首段必须是原样静态人设"
-    assert messages[-1]["content"].startswith("【本轮消息】"), messages[-1]
+    assert messages[-1]["content"].startswith("你收到了一条新消息"), messages[-1]
     assert all("{memory_digest}" not in m["content"] and "{tool_hints}" not in m["content"]
                for m in messages), "人设不再带占位符"
     body = messages[1:-2]
     assert len(body) == 128, len(body)
-    assert body[-1] == {"role": "assistant", "content": "第79轮回答：" + "好" * 40}, body[-1]
-    assert body[0]["role"] == "user" and body[0]["content"].startswith("[小明#u1] 第16轮问题")
+    assert body[-1] == {"role": "assistant",
+                        "content": "[群聊TESTGROU] [我] 第79轮回答：" + "好" * 40}, body[-1]
+    assert body[0]["role"] == "user" and body[0]["content"].startswith(
+        "[群聊TESTGROU] [小明#u1] 第16轮问题"), body[0]
     assert "更早的对话摘要" not in json_dumps(messages), "请求里不再有摘要段"
     digest = messages[-2]
     assert digest["role"] == "system" and digest["content"].startswith(MEMORY_BLOCK), digest
@@ -139,7 +141,7 @@ async def main():
     assert captured["messages"][-2]["role"] == "assistant", "无命中时记忆段整个消失"
     print("[PASS] memory_block_optional", "无命中就不多出这一段")
 
-    # 前缀稳定性：跨会话逐字节一致的可缓存前缀只有「静态人设 + 全量工具列表」两段
+    # 前缀稳定性 + 全局合并时间线：人设段跨会话逐字节一致，历史里两个会话的标签都在
     sid2 = storage.get_or_create_session("c2c:U2", "c2c")
     storage.add_message(sid2, "user", "u2", "私聊历史", msg_id="pv1",
                         read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="小红")
@@ -149,9 +151,11 @@ async def main():
         {"session_id": sid2})
     other = captured["messages"]
     assert other[0]["content"] == SYSTEM_TEMPLATE, "人设段不含任何每轮变量"
-    assert other[1] == {"role": "user", "content": "[小红#u2] 私聊历史"}, other[1]
-    assert other[-1]["content"].startswith("【本轮消息】")
-    print("[PASS] cache_prefix_stable", "人设段跨会话逐字节一致")
+    assert other[-1]["content"].startswith("你收到了一条新消息")
+    joined = json_dumps(other[1:-1])
+    assert "[群聊TESTGROU]" in joined and "[私聊U2]" in joined, "全局时间线应带两个会话的标签"
+    assert "其它会话最近动态" not in joined, "摘要注入已去掉（改靠合并时间线）"
+    print("[PASS] cache_prefix_stable", "人设段跨会话逐字节一致 + 全局合并历史")
 
     # 离线积压：300 条待处理，扫描上限 256 条进上下文，置已读却是全部 300 条
     for i in range(300):

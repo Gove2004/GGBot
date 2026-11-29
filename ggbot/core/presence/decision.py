@@ -169,7 +169,7 @@ class TurnDecider:
         assembled = await self.context.assemble(sid, msgs, overflow=self.archiver.overflow,
                                                 task=task)
         if assembled.overflow_before_id is not None:
-            # 窗口已满：把最旧一段交给后台分批写入记忆，不阻塞本轮回复
-            self.archiver.schedule(sid, assembled.overflow_before_id)
+            # 全局窗口已满：把最旧一段交给后台分批写入记忆，不阻塞本轮回复
+            self.archiver.schedule_global(assembled.overflow_before_id)
         return await agent_loop(self.llm, self.executor, assembled.messages, ctx,
                                 base_len=assembled.base_len)

@@ -53,6 +53,20 @@ class SessionDAO:
                 "UPDATE sessions SET archived_upto=? WHERE id=?", (int(message_id), session_id)
             )
 
+    def get_global_cursor(self) -> int:
+        """v3.7 全局时间线游标（meta 表）：全局历史窗口只装它之后的消息，追加式保缓存前缀。"""
+        with self._lock, self._conn() as c:
+            row = c.execute("SELECT v FROM meta WHERE k='global_cursor'").fetchone()
+            return int(row["v"] or 0) if row else 0
+
+    def set_global_cursor(self, message_id: int) -> None:
+        with self._lock, self._conn() as c:
+            c.execute(
+                "INSERT INTO meta(k, v) VALUES('global_cursor', ?) "
+                "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                (str(int(message_id)),),
+            )
+
     def get_archive_batch(
         self, session_id: str, after_id: int, before_id: int, limit: int
     ) -> list[dict]:

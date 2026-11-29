@@ -1,7 +1,7 @@
-"""上下文组装：一次请求 = 全量工具列表 + 静态人设 + 历史窗口 + 相关记忆 + 本轮消息。
+"""上下文组装：一次请求 = 全量工具列表 + 静态人设 + 全局合并历史（带群/用户标签）+ 相关记忆 + 新消息。
 
-前两段所有会话逐字节相同，是厂商上下文缓存的前缀；后三段每轮都换，所以一律排在后面。
-最后一段有两种：群友发来的消息，或定时任务到点的指令（两者都只占这一个位置）。
+前两段所有会话逐字节相同，是厂商上下文缓存的前缀；历史是一条跨会话追加式时间线（同样保前缀），
+记忆与新消息每轮都换，排在最后。最后一段有两种：群友发来的新消息，或定时任务到点的指令。
 这里只负责"拼出发给模型的 messages"，不决定发不发消息、也不动数据库里的状态。
 """
 
@@ -49,10 +49,10 @@ def sender_label_plain(m: dict) -> str:
 
 
 def fmt_user_messages(msgs: list[dict]) -> str:
-    """把一条或多条入站消息格式化为模型输入（优先昵称，缺失用 8 位 id）。"""
+    """把一条或多条入站消息格式化为模型输入：[群聊/私聊xxx] [昵称#id] 内容。"""
     lines = []
     for m in msgs:
-        parts = [f"[{sender_label(m)}]"]
+        parts = [f"[{session_label(m.get('session_id'))}]", f"[{sender_label(m)}]"]
         if m.get("is_at"):
             parts.append("(艾特了你)")
         content = m.get("content") or ""
@@ -141,17 +141,16 @@ class ContextBuilder:
     # ---------- 各段 ----------
 
     def history_window(self, sid: str, turn_count: int, overflow: int) -> tuple[list[dict], int | None]:
-        """归档游标之后的最近 history_limit 条，并给出满窗时要消化的位置。
+        """v3.7 全局合并时间线：全局游标之后的最近 history_limit 条（跨会话、带标签由调用方加）。
 
-        多取一些候选是为了剔除本轮还在等的消息后，窗口仍然装得满；
-        本轮的 pending（reply_state=waiting）不进历史——它就在今次的「本轮消息」里。
+        锚在全局游标上追加式增长，游标只在归档消化时前移，所以缓存前缀稳定；
+        满窗时给出要消化的全局位置。本轮 pending 不进历史——它就在今次的新消息里。
+        sid 保留只为兼容调用签名，窗口不再按会话切。
         """
         fetch_n = self.history_limit + max(10, turn_count)
-        history = self.storage.get_recent_messages(sid, fetch_n)
-        cursor = self.storage.get_archive_cursor(sid)
-        rows = [h for h in history
-                if (h.get("reply_state") or "") != REPLY_BACKLOG and h["id"] > cursor]
-        window = rows[-self.history_limit:] if self.history_limit > 0 else []
+        cursor = self.storage.get_global_cursor()
+        history = self.storage.get_recent_messages_global(fetch_n, cursor)
+        window = history[-self.history_limit:] if self.history_limit > 0 else []
         keep_from = len(window) - overflow
         before_id = window[keep_from]["id"] if (len(window) >= self.history_limit and keep_from > 0) else None
         return window, before_id
@@ -234,42 +233,32 @@ class ContextBuilder:
         ctx_msg = msgs[-1] if msgs else {}
         query = (task.get("instruction") if task else ctx_msg.get("content")) or ""
         digest = await self.memory_block(sid, query)
-        # SQLite 读放线程里：历史窗口每次都要查消息表和归档游标，别卡住事件循环的收发
+        # SQLite 读放线程里：历史窗口每次都要查消息表和全局游标，别卡住事件循环的收发。
+        # v3.7：一条跨会话合并、锚在全局游标上的时间线（每条带群/用户标签）。
         window, before_id = await asyncio.to_thread(
             self.history_window, sid, len(msgs), overflow)
+        display = window
         messages = [{"role": "system", "content": self.system_prompt}]
-        for h in window:
+        for h in display:
+            where = session_label(h.get("session_id"))
             if h["role"] == "user":
-                messages.append({"role": "user", "content": f"[{sender_label(h)}] {h['content']}"})
+                messages.append({"role": "user",
+                                 "content": f"[{where}] [{sender_label(h)}] {h['content']}"})
             else:
-                messages.append({"role": "assistant", "content": h["content"]})
+                messages.append({"role": "assistant",
+                                 "content": f"[{where}] [我] {h['content']}"})
         if digest:
             messages.append({"role": "system", "content": digest})
-        # v3.7 跨会话感知：别的会话最近在说什么，紧凑摘要注入（不合并原始上下文，保前缀与隐私）
-        try:
-            others = [s for s in self.storage.list_sessions(limit=8)
-                      if s.get("id") != sid and (s.get("last_message") or "").strip()]
-        except Exception:  # noqa: BLE001
-            others = []
-        if others:
-            lines = []
-            for s in others[:4]:
-                label = s.get("key") or s.get("id") or "?"
-                txt = " ".join((s.get("last_message") or "").split())
-                lines.append(f"- {label}: {txt[:60]}")
-            messages.append({"role": "system",
-                             "content": "其它会话最近动态（仅供感知背景，不要主动复述或插话）:\n"
-                                        + "\n".join(lines)})
         if task:
             tail = TASK_BLOCK + fmt_task(task)
         else:
-            tail = "【本轮消息】（只回应这里的内容）\n" + fmt_user_messages(msgs)
+            tail = "你收到了一条新消息（只回应这里的内容）\n" + fmt_user_messages(msgs)
         messages.append({"role": "user", "content": tail})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。
         # 128k 预算装 1024 条历史足够，这里只留一行做观测，不再按它压缩历史。
         total = await asyncio.to_thread(self.llm.estimate_messages_tokens, messages)
         logger.debug("上下文预算: 历史 %d/%d 条 · 估算 %d/%d tokens",
-                     len(window), self.history_limit, total, self.budget_tokens,
+                     len(display), self.history_limit, total, self.budget_tokens,
                      extra={"session": session_label(sid)})
-        return Assembled(messages=messages, base_len=1 + len(window), window=window,
+        return Assembled(messages=messages, base_len=1 + len(display), window=display,
                          digest=digest, overflow_before_id=before_id)

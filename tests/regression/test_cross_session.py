@@ -146,9 +146,10 @@ async def main():
                                        "is_at": True, "passive_ok": True}],
                                   {"session_id": C})
     aware = [x for x in captured["messages"]
-             if x["role"] == "system" and x["content"].startswith("其它会话最近动态")]
-    check("awareness_injected", len(aware), 1)
-    check("awareness_mentions_other", "group:G1" in aware[0]["content"], True)
+             if x["role"] != "system" and "[群聊G1]" in x["content"]]
+    check("global_history_cross_session", len(aware) >= 1, True)
+    check("no_digest_block", any(x["content"].startswith("其它会话最近动态")
+                                 for x in captured["messages"]), False)
     storage.close()
     shutil.rmtree(ROOT, ignore_errors=True)
     if FAIL:

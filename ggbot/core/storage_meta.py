@@ -92,6 +92,10 @@ CREATE TABLE IF NOT EXISTS tasks(
     fail_count INTEGER NOT NULL DEFAULT 0,
     last_error TEXT
 );
+CREATE TABLE IF NOT EXISTS meta(
+    k TEXT PRIMARY KEY,
+    v TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_messages_msg_id ON messages(msg_id);
 -- 面板每秒要数待回、今日、积压、总数：没有这些索引，每次都是 messages 全表扫
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);

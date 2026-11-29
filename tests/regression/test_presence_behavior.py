@@ -105,6 +105,12 @@ async def main():
         def get_archive_cursor(self, sid):
             return 0
 
+        def get_global_cursor(self):
+            return 0
+
+        def get_recent_messages_global(self, limit=1024, after_id=0):
+            return []
+
     hits = [
         {"content": "喜欢喝奶茶" * 30, "subject": "u9", "type": "profile", "ts": "2026-11-01 10:00:00"},
         {"content": "约好周末开黑", "subject": "", "type": "event", "expires_at": "2026-12-01 00:00:00"},
@@ -117,7 +123,7 @@ async def main():
     assert not hasattr(ctx, "initiative_digest"), "主动回合的记忆分支应已删除"
     asm = await ctx.assemble("group:C", [{"sender": "u9", "sender_name": "小星", "content": "在吗"}],
                              overflow=0)
-    assert asm.messages[-1]["content"].startswith("【本轮消息】")
+    assert asm.messages[-1]["content"].startswith("你收到了一条新消息")
     print("OK 记忆整合：元信息保留，注入只留 memory_block 一条路径")
 
     # ---------- 空闲主动开口已回退 ----------

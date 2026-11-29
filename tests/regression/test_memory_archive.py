@@ -110,7 +110,7 @@ async def run_round(pm, sid):
 
 
 async def settle(pm, sid):
-    task = pm.archiver._tasks.get(sid)
+    task = pm.archiver._tasks.get(pm.archiver.GLOBAL_KEY)
     if task is not None:
         await task
 
@@ -136,6 +136,13 @@ async def main():
     for p in (db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
         p.unlink(missing_ok=True)
     storage = Storage(db)
+    _fresh_dbs = [db]
+
+    def fresh():
+        """v3.7 全局时间线跨会话：每段换一只空库，全局游标才从 0 起。"""
+        p = db.with_name(f"_archive_test_{len(_fresh_dbs)}.db")
+        _fresh_dbs.append(p)
+        return Storage(p)
 
     # ---------- 默认口径：满 1024 消化 512，分 8 批 ----------
     default = make_pm(storage, {})
@@ -157,6 +164,8 @@ async def main():
     print("[PASS] clamp", "128 窗口 + 16 批量 → 消化 112 条上限；128 窗口 + 200 批量 → 不归档")
 
     # ---------- 锯齿：满窗 128 → 消化最旧 64 → 窗口 64 → 再攒满 → 再消化 ----------
+    # v3.7 全局时间线：每段用独立库，全局游标从 0 起
+    storage = fresh()
     sid = storage.get_or_create_session("group:SAWTOOTH", "group")
     ids = seed(storage, sid, 128)
     mem = StubMemory()
@@ -165,32 +174,52 @@ async def main():
 
     h1 = await run_round(pm, sid)
     assert len(h1) == 128, len(h1)
-    assert sid in pm.archiver._tasks, "满窗那轮应调度后台归档"
+    assert pm.archiver.GLOBAL_KEY in pm.archiver._tasks, "满窗那轮应调度后台归档"
     await settle(pm, sid)
     assert len(llm.calls) == 4, f"64 条按 16 一批 = 4 次提炼，实际 {len(llm.calls)}"
-    assert storage.get_archive_cursor(sid) == ids[63], storage.get_archive_cursor(sid)
+    assert storage.get_global_cursor() == ids[63], storage.get_global_cursor()
     assert len(mem.facts) == 8 and sorted({f["kind"] for f in mem.facts}) == ["event", "profile"]
-    assert mem.batches[0][1] == sid and mem.facts[0]["subject"] == "小明"
+    assert mem.batches[0][1] is None and mem.facts[0]["subject"] == "小明"
     assert "小明" in llm.calls[0]
 
     # 下一轮：窗口真的缩到 64，且留下的正是原先最新的一半（尾巴逐字节不动 → 缓存前缀稳定）
     h2 = await run_round(pm, sid)
     assert len(h2) == 64, len(h2)
     assert h2 == h1[-64:], "缩窗后保留的必须是消化前最新的那一半"
-    assert sid not in pm.archiver._tasks, "窗口没满不应再调度"
-    assert storage.get_archive_cursor(sid) == ids[63], "没满不动游标"
+    assert pm.archiver.GLOBAL_KEY not in pm.archiver._tasks, "窗口没满不应再调度"
+    assert storage.get_global_cursor() == ids[63], "没满不动游标"
 
     # 再攒 64 条 → 又满 → 又消化 64 → 窗口回到 64
     ids += seed(storage, sid, 64, start=64)
     h3 = await run_round(pm, sid)
     assert len(h3) == 128, len(h3)
     await settle(pm, sid)
-    assert storage.get_archive_cursor(sid) == ids[127], storage.get_archive_cursor(sid)
+    assert storage.get_global_cursor() == ids[127], storage.get_global_cursor()
     h4 = await run_round(pm, sid)
     assert len(h4) == 64 and h4 == h3[-64:], "第二轮锯齿同样只换最旧的一半"
     print("[PASS] sawtooth", "满窗128→消化最旧64(4批)→窗口64→攒满→再消化，尾巴不变")
 
+    # ---------- 某一批写失败：游标停在原地，下一轮从同一批重试 ----------
+    storage.set_global_cursor(ids[127])
+    seed(storage, sid, 64, start=128)          # 重新攒满 128
+    mem.fail = True
+    llm.calls.clear()
+    hf = await run_round(pm, sid)
+    assert len(hf) == 128, len(hf)
+    await settle(pm, sid)
+    assert len(llm.calls) == 1, "失败后不再往下批"
+    assert storage.get_global_cursor() == ids[127], "写入失败不应推进游标"
+    mem.fail = False
+    llm.calls.clear()
+    await run_round(pm, sid)
+    await settle(pm, sid)
+    assert len(llm.calls) == 4, len(llm.calls)
+    assert storage.get_global_cursor() == ids[191], storage.get_global_cursor()
+    print("[PASS] archive_retry", "失败停在首批不推进游标，下一轮同一批重试补完")
+    storage.close()
+
     # ---------- 游标远远落后：先把没进过窗口的最旧历史补进记忆，不跳过 ----------
+    storage = fresh()
     sid_lag = storage.get_or_create_session("group:LAG", "group")
     ids_lag = seed(storage, sid_lag, 700)
     mem_lag = StubMemory()
@@ -199,15 +228,17 @@ async def main():
     hl = await run_round(pm_lag, sid_lag)
     assert len(hl) == 128, len(hl)
     await settle(pm_lag, sid_lag)
-    assert len(llm_lag.calls) == 4 and storage.get_archive_cursor(sid_lag) == ids_lag[63]
+    assert len(llm_lag.calls) == 4 and storage.get_global_cursor() == ids_lag[63]
     # 游标还在窗口之前，所以窗口仍满、下一轮接着从最旧消化，直到追上锯齿
     hl2 = await run_round(pm_lag, sid_lag)
     assert len(hl2) == 128, "游标未进入窗口前不缩窗"
     await settle(pm_lag, sid_lag)
-    assert storage.get_archive_cursor(sid_lag) == ids_lag[127], storage.get_archive_cursor(sid_lag)
+    assert storage.get_global_cursor() == ids_lag[127], storage.get_global_cursor()
     print("[PASS] cursor_catchup", "700 条旧库：从最旧一批批补进记忆，追上后才开始缩窗")
+    storage.close()
 
     # ---------- 代码默认（1024 / 512 / 64）：满窗一次正好 8 批 ----------
+    storage = fresh()
     sid8 = storage.get_or_create_session("group:BATCH8", "group")
     ids8 = seed(storage, sid8, 1024)
     mem8, llm8 = StubMemory(), StubLLM()
@@ -216,30 +247,14 @@ async def main():
     assert len(h8) == 1024, len(h8)
     await settle(pm8, sid8)
     assert len(llm8.calls) == 8, len(llm8.calls)
-    assert storage.get_archive_cursor(sid8) == ids8[511], storage.get_archive_cursor(sid8)
+    assert storage.get_global_cursor() == ids8[511], storage.get_global_cursor()
     h8b = await run_round(pm8, sid8)
     assert len(h8b) == 512 and h8b == h8[-512:], "1024/1024 → 512/1024"
     print("[PASS] default_8_batches", "1024 满窗消化最旧 512 = 8 批 × 64，窗口回到 512/1024")
-
-    # ---------- 某一批写失败：游标停在原地，下一轮从同一批重试 ----------
-    storage.set_archive_cursor(sid, ids[127])
-    seed(storage, sid, 64, start=128)          # 重新攒满 128
-    mem.fail = True
-    llm.calls.clear()
-    hf = await run_round(pm, sid)
-    assert len(hf) == 128, len(hf)
-    await settle(pm, sid)
-    assert len(llm.calls) == 1, "失败后不再往下批"
-    assert storage.get_archive_cursor(sid) == ids[127], "写入失败不应推进游标"
-    mem.fail = False
-    llm.calls.clear()
-    await run_round(pm, sid)
-    await settle(pm, sid)
-    assert len(llm.calls) == 4, len(llm.calls)
-    assert storage.get_archive_cursor(sid) == ids[191], storage.get_archive_cursor(sid)
-    print("[PASS] archive_retry", "失败停在首批不推进游标，下一轮同一批重试补完")
+    storage.close()
 
     # ---------- 关掉归档：窗口满也不消化，窗口就一直顶格 128 ----------
+    storage = fresh()
     sid_off = storage.get_or_create_session("group:DISABLED", "group")
     seed(storage, sid_off, 128)
     mem_off, llm_off = StubMemory(), StubLLM()
@@ -247,8 +262,8 @@ async def main():
     ctx_off["archive_enabled"] = False
     pm_disabled = make_pm(storage, ctx_off, mem_off, llm_off)
     hd = await run_round(pm_disabled, sid_off)
-    assert len(hd) == 128 and sid_off not in pm_disabled.archiver._tasks
-    assert not llm_off.calls and storage.get_archive_cursor(sid_off) == 0
+    assert len(hd) == 128 and pm_disabled.archiver.GLOBAL_KEY not in pm_disabled.archiver._tasks
+    assert not llm_off.calls and storage.get_global_cursor() == 0
     print("[PASS] archive_disabled", "开关关闭：不消化也不缩窗，历史照旧顶格")
 
     # ---------- 清空上下文把游标一起归零 ----------
@@ -259,8 +274,9 @@ async def main():
     print("[PASS] clear_resets_cursor", "清上下文连同游标一起回到 0")
 
     storage.close()
-    for p in (db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
-        p.unlink(missing_ok=True)
+    for p in _fresh_dbs:
+        for q in (p, Path(str(p) + "-wal"), Path(str(p) + "-shm")):
+            q.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

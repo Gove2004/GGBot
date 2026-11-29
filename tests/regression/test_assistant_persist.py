@@ -87,10 +87,10 @@ async def test_context_split():
         decision_mod.agent_loop = orig
 
     msgs = captured["messages"]
-    assert msgs[1] == {"role": "user", "content": "[CTXUSER0] 旧问题A"}, msgs[1]
-    assert msgs[2] == {"role": "assistant", "content": "旧回答A"}, msgs[2]
-    assert msgs[3] == {"role": "user", "content": "[CTXUSER0] 旧问题B"}, msgs[3]
-    assert msgs[-1]["content"].startswith("【本轮消息】"), msgs[-1]
+    assert msgs[1] == {"role": "user", "content": "[私聊CTXUSER0] [CTXUSER0] 旧问题A"}, msgs[1]
+    assert msgs[2] == {"role": "assistant", "content": "[私聊CTXUSER0] [我] 旧回答A"}, msgs[2]
+    assert msgs[3] == {"role": "user", "content": "[私聊CTXUSER0] [CTXUSER0] 旧问题B"}, msgs[3]
+    assert msgs[-1]["content"].startswith("你收到了一条新消息"), msgs[-1]
     assert "新问题C" in msgs[-1]["content"] and "旧问题A" not in msgs[-1]["content"], msgs[-1]
     print("[PASS] context_split  历史与本轮分开，待处理的那条只出现在本轮")
     storage.close()

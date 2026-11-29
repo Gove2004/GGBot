@@ -76,6 +76,68 @@ class HistoryArchiver:
 
         task.add_done_callback(_done)
 
+    # ---------- v3.7 全局时间线归档 ----------
+
+    GLOBAL_KEY = "__global__"
+
+    def schedule_global(self, before_id: int) -> None:
+        """全局窗口满时调度一次后台消化；全局已有任务在跑就这轮跳过。"""
+        if not self.enabled:
+            return
+        running = self._tasks.get(self.GLOBAL_KEY)
+        if running is not None and not running.done():
+            return
+        cursor = self.storage.get_global_cursor()
+        batch = self.storage.get_archive_batch_global(cursor, before_id, self.batch)
+        if not batch:
+            return
+        task = asyncio.create_task(self._drain_global(before_id))
+        self._tasks[self.GLOBAL_KEY] = task
+
+        def _done(t: asyncio.Task) -> None:
+            if self._tasks.get(self.GLOBAL_KEY) is t:
+                self._tasks.pop(self.GLOBAL_KEY, None)
+
+        task.add_done_callback(_done)
+
+    async def _drain_global(self, before_id: int) -> None:
+        left = self.overflow
+        while left > 0:
+            cursor = self.storage.get_global_cursor()
+            batch = self.storage.get_archive_batch_global(
+                cursor, before_id, min(self.batch, left))
+            if not batch:
+                return
+            left -= len(batch)
+            if await self._to_memory_global(batch) is None:
+                return
+
+    async def _to_memory_global(self, batch: list[dict]) -> dict | None:
+        """把一批全局最旧历史提炼进记忆（记忆本身全局），推进全局游标。"""
+        tally = {"messages": len(batch), "written": 0, "updated": 0, "retired": 0}
+        transcript = fmt_archive(batch)
+        if not transcript:
+            self.storage.set_global_cursor(batch[-1]["id"])
+            return tally
+        try:
+            facts = await asyncio.to_thread(self.llm.extract_memories, transcript, session="全局")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("全局历史归档提炼失败 n=%d: %s", len(batch), e)
+            return None
+        if not facts:
+            self.storage.set_global_cursor(batch[-1]["id"])
+            return tally
+        try:
+            out = await asyncio.to_thread(self.memory.commit, facts, None)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("全局历史归档写入记忆失败: %s", e)
+            return None
+        self.storage.set_global_cursor(batch[-1]["id"])
+        logger.info("全局历史归档 %d 条消息 → 记忆 新增 %d · 改写 %d · 作废 %d",
+                    len(batch), out["written"], out["updated"], out["retired"])
+        return {**tally, "written": out["written"], "updated": out["updated"],
+                "retired": out["retired"]}
+
     async def _drain(self, sid: str, before_id: int) -> None:
         """分批消化窗口最旧的历史：一次事件最多 overflow 条。"""
         left = self.overflow
