@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from ggbot.util.text import strip_context_tags
+
 from ..base import Tool
 
 logger = logging.getLogger("ggbot.tools.voice_clone")
@@ -125,7 +127,7 @@ class VoiceClone(Tool):
         raise last_error or RuntimeError("MiMo 语音合成失败")
 
     async def run(self, args: dict, ctx: dict) -> dict:
-        text = str(args.get("text") or "").strip()
+        text = strip_context_tags(str(args.get("text") or "").strip())
         if not text:
             return {"ok": False, "error": "text 为空"}
         limit = max(1, int(self.config.get("max_chars", 60) or 60))

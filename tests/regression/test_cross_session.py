@@ -172,6 +172,44 @@ async def main():
                    "actor": ctx["actor"], "msg_id": "m1"},
                   "[群聊G1] [我] [引用 在吗] 在的")
     check("tag_strip_keeps_quote", bot.calls[0]["content"], "在的")
+    # 句中照抄也剔除（两侧文字用空格隔开）
+    bot.calls.clear()
+    await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                   "actor": ctx["actor"]},
+                  "嗯 [群聊G1] [我] 我来了")
+    check("tag_strip_inline", bot.calls[0]["content"], "嗯 我来了")
+    # 发送者标签照抄也剥
+    bot.calls.clear()
+    await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                   "actor": ctx["actor"]},
+                  "[群聊G1] [小明#54019C24] 你好")
+    check("tag_strip_sender", bot.calls[0]["content"], "你好")
+    # 纯数字 id 的方括号正文不误剥（id 需含字母才认作发送者标签）
+    bot.calls.clear()
+    await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                   "actor": ctx["actor"]},
+                  "[版本#20241129] 更新了")
+    check("tag_strip_no_false_positive", bot.calls[0]["content"], "[版本#20241129] 更新了")
+    # ---------- 6) send_voice 的 text 同样出站清洗 ----------
+    from unittest import mock
+    voice = ex.registry.tools["send_voice"]
+    seen = {}
+
+    def fake_synth(text):
+        seen["text"] = text
+        p = ROOT / "probe.wav"
+        p.write_bytes(b"")
+        return p
+
+    async def fake_send_media(_ctx, _ft, _src, _label):
+        return {"ok": True}
+
+    with mock.patch.object(voice, "_synth", fake_synth), \
+            mock.patch("tool.media.voice_clone._to_silk", lambda p: p), \
+            mock.patch.object(voice.rt, "send_media", fake_send_media):
+        r = await voice.run({"text": "[群聊G1] [我] 晚安啦"}, ctx)
+    check("voice_strip_tags", seen.get("text"), "晚安啦")
+    check("voice_send_ok", r.get("ok"), True)
     storage.close()
     shutil.rmtree(ROOT, ignore_errors=True)
     if FAIL:

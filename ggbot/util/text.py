@@ -86,18 +86,35 @@ def to_str(v) -> str:
 
 
 # 上下文标签只该出现在输入里：历史每条带 [群聊xxxxxxxx]/[私聊xxxxxxxx] + [我]/[昵称#id]。
-# 模型会照抄这个格式进回话（可能换成全角括号、标签后再跟个冒号），出站前把行首的这类标签
-# 剥掉（[引用 …] 不带 #id，不会被误剥）。
-CONTEXT_TAG_RE = re.compile(
-    r"^\s*[\[【]\s*(?:(?:群聊|私聊|系统)\s*[0-9A-Za-z]{1,12}|我|"
-    r"[^\]#\n【】]{1,32}#[0-9A-Fa-f]{8})\s*[\]】]\s*[：:]?\s*"
+# 模型会照抄这个格式进回话（可能换成全角括号、标签后再跟个冒号），出站前把这类标签剥掉。
+# 发送者短 id 要求 8 位十六进制且至少含一个字母：`[版本#20241129]` 这种纯数字正文不会被误剥
+# （QQ openid 是十六进制串，纯数字前缀极少；用字母作判据换掉正文被吃掉的更大风险）。
+_INNER = r"[ \t]*"
+_TAG_WORD = (
+    rf"(?:群聊|私聊|系统){_INNER}[0-9A-Za-z]{{1,12}}"
+    r"|我"
+    rf"|[^\]#\n【】]{{1,32}}#{_INNER}(?=[0-9A-Fa-f]{{0,7}}[A-Fa-f])[0-9A-Fa-f]{{8}}"
 )
+_BRACKETED_TAG = rf"[\[【]{_INNER}(?:{_TAG_WORD}){_INNER}[\]】]"
+# 行首：可叠多层（`[群聊x] [我] 正文`），标签后允许跟一个冒号
+CONTEXT_TAG_RE = re.compile(rf"^\s*{_BRACKETED_TAG}{_INNER}[：:]?{_INNER}")
+# 句中照抄：同样的标签夹在正文里也剔除，替换成一个空格避免两侧文字粘住
+INLINE_CONTEXT_TAG_RE = re.compile(rf"{_INNER}{_BRACKETED_TAG}{_INNER}[：:]?{_INNER}")
 
 
 def strip_context_tags(s: str) -> str:
-    """剥掉行首照抄的上下文标签（可叠多层），其余正文原样保留。"""
+    """剥掉照抄进正文的上下文标签：行首可叠多层，句中出现也剔除，其余正文原样保留。"""
     while True:
         m = CONTEXT_TAG_RE.match(s)
         if not m:
-            return s
+            break
         s = s[m.end():]
+    if INLINE_CONTEXT_TAG_RE.search(s):
+        out = []
+        for line in s.split("\n"):
+            if INLINE_CONTEXT_TAG_RE.search(line):
+                line = INLINE_CONTEXT_TAG_RE.sub(" ", line)
+                line = re.sub(r"[ \t]{2,}", " ", line).strip()
+            out.append(line)
+        s = "\n".join(out)
+    return s
