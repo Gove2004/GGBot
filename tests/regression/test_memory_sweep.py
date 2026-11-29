@@ -207,13 +207,13 @@ y = mk("y", "event", 5, vec=unit(1.0))
 y["session_id"] = "group:b"
 s = store([x, y], enabled=True)
 check("merge_cross_session_kept", s.sweep(threshold=0.95)["merged"], 0)
-# 同名但不同群：subject 相同，仍不能跨 session 合并
+# 同名跨群：v3.7 记忆全局，同一 subject 跨 session 归并成一条（A 群记的 B 群也认）
 p = mk("p", "profile", 5, vec=unit(1.0))
 p["subject"], p["session_id"] = "小明", "group:a"
 q = mk("q", "profile", 5, vec=unit(1.0))
 q["subject"], q["session_id"] = "小明", "group:b"
 s = store([p, q], enabled=True)
-check("merge_same_subject_cross_session_kept", s.sweep(threshold=0.95)["merged"], 0)
+check("merge_same_subject_cross_session", s.sweep(threshold=0.95)["merged"], 1)
 
 # ---------- 9) 未启用向量：按 bigram 包含度合并（原来直接跳过，重复只增不减） ----------
 ka = mk("KA", "profile", 5, subject="小明")

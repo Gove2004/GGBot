@@ -229,10 +229,9 @@ class MemoryStore:
     # ---------- 检索 ----------
 
     def _scope(self, rows: list[dict], session_id: str | None) -> list[dict]:
-        """本会话 + 全局（session_id 为 None 时不筛作用域，面板/调试用）。"""
-        if session_id is None:
-            return rows
-        return [r for r in rows if (r.get("session_id") or None) in (None, session_id)]
+        """v3.7 起记忆全局可读：A 群记的事 B 群也感知，session_id 不再作隔离墙。
+        参数保留只为兼容调用方；来源标注仍存于行内供面板显示。"""
+        return rows
 
     def _keyword_scores(self, query: str, rows: list[dict]) -> list[tuple[float, dict]]:
         q = (query or "").strip().lower()
@@ -310,8 +309,8 @@ class MemoryStore:
                  rows: list[dict] | None = None) -> tuple[dict, float] | None:
         """同类同归属里最相似的一条（写入去重用）。
 
-        subject 必须和 session_id 一起比：两个群都有“小明”时，只比展示名会把 A 群
-        的新说法改到 B 群那条上。无 subject 也无 session 的条目没有身份可比，不参与去重。
+        v3.7：有 subject 的（人/事）跨群归并成一条；无 subject 的匿名事件仍按会话隔离去重，
+        避免把 A 群「下雨了」改到 B 群那条上。既无 subject 又无 session 的不参与去重。
         """
         if subject is None and session_id is None:
             return None
@@ -322,7 +321,7 @@ class MemoryStore:
         for m in pool:
             if (m.get("type") or "profile") != kind:
                 continue
-            if (m.get("session_id") or None) != (session_id or None):
+            if subject is None and (m.get("session_id") or None) != (session_id or None):
                 continue
             if subject is not None:
                 if (m.get("subject") or None) != subject:
@@ -353,7 +352,7 @@ class MemoryStore:
         for m in rows:
             if (m.get("type") or "profile") != kind:
                 continue
-            if (m.get("session_id") or None) != (session_id or None):
+            if subject is None and (m.get("session_id") or None) != (session_id or None):
                 continue
             if subject is not None:
                 if (m.get("subject") or None) != subject:
@@ -652,18 +651,14 @@ class MemoryStore:
 
     @staticmethod
     def _merge_scope(row: dict) -> tuple:
-        """合并只在同一条语义范围内做：同一个人（同一会话），或同一会话里的无主条目。
-
-        subject 是模型提取的展示名，不是稳定身份：两个群各有一个“小明”，只按
-        (kind, subject) 分组仍会把两人合掉。scope 里必须再带上 session_id。
-        subject 来自 CLI/旧数据、没有 session 时按“全局档案”单独成组；既无 subject
-        又无 session 的无主条目没有可比的身份，直接按行隔离，不参与全库合并。
+        """合并只在同一条语义范围内做：有 subject 的跨群归并（v3.7 全局），
+        无 subject 的匿名事件仍按会话分组，既无 subject 又无 session 的按行隔离。
         """
         kind = row.get("type") or "profile"
         subject = str(row.get("subject") or "").strip()
         sid = row.get("session_id") or ""
         if subject:
-            return (kind, "subject", subject, sid)
+            return (kind, "subject", subject)
         if sid:
             return (kind, "session", sid)
         return (kind, "row", str(row.get("id") or id(row)))
