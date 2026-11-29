@@ -1,7 +1,7 @@
 "use strict";
 
-/* ================= 会话 ================= */
-/* 会话清单是四页共用的一份数据：写进 state 后，列表、两处下拉和仪表盘表格都从它画 */
+/* ================= 会话与时间线 ================= */
+/* 会话清单是四页共用的一份数据：写进 state 后，列表、任务下拉和仪表盘表格都从它画 */
 function setSessions(rows) {
   state.sessions = Array.isArray(rows) ? rows : [];
   populateSessionSelects();
@@ -9,17 +9,16 @@ function setSessions(rows) {
   renderDashSessions();
 }
 
-/* 「会话与上下文」页：选中项还在就保持不动，会话被删了则退回第一个 */
-function renderSessionsPage() {
-  if (state.sessions.some((s) => s.id === state.selectedSession)) return;
-  const first = state.sessions[0];
-  if (first) {
-    openSessionDetail(first.id);
+/* 「会话与时间线」页：默认画全局时间线，点某个会话才切换到它的原始记录。
+   选中项还在就保持不动，会话被删了则退回全局时间线。 */
+function renderSessionsPage(timeline) {
+  if (timeline) state.timeline = timeline;
+  if (state.selectedSession && state.sessions.some((s) => s.id === state.selectedSession)) {
+    openSessionDetail(state.selectedSession);
     return;
   }
   state.selectedSession = null;
-  const pane = qs("#session-detail");
-  if (pane) pane.innerHTML = detailEmptyHTML();
+  renderGlobalTimeline();
 }
 
 function renderSessions() {
@@ -52,20 +51,11 @@ function populateSessionSelects() {
   const opts = state.sessions.map((s) =>
     `<option value="${esc(s.id)}">${esc(s.label || labelFromKey(s.id))} · ${esc(String(s.id).split(":")[1] || "").slice(0, 8)}</option>`
   ).join("");
-  [["#mem-session", "全部作用域"], ["#task-session", "全部会话"]].forEach(([sel, label]) => {
-    const el = qs(sel);
-    if (!el) return;
-    const cur = el.value;
-    el.innerHTML = `<option value="">${label}</option>${opts}`;
-    if (cur && Array.from(el.options).some((o) => o.value === cur)) el.value = cur;
-  });
-}
-
-function detailEmptyHTML() {
-  return `<div class="detail-empty">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
-    <p>选择左侧会话查看上下文</p>
-  </div>`;
+  const el = qs("#task-session");
+  if (!el) return;
+  const cur = el.value;
+  el.innerHTML = `<option value="">全部会话</option>${opts}`;
+  if (cur && Array.from(el.options).some((o) => o.value === cur)) el.value = cur;
 }
 
 /* 一条用户消息的三种待人看的结果；已回过的和助手自己的话不标 */
@@ -84,6 +74,54 @@ function sendList(items) {
       <div class="mini-meta">${esc(SEND_VIA[s.via] || s.via || "发送")} · ${esc(s.kind || "")} · ${esc(fmtTs(s.ts))}</div>
       <div class="mini-text">${s.ok ? "已送达" : `被拒：${esc(s.detail || "未知原因")}`}</div>
     </div></div>`).join("");
+}
+
+/* 全局时间线：上下文现在是一条跨会话合并的时间线，这里画的就是模型真正看到的那份历史。
+   游标之后的条数就是还没提炼进记忆的那一段；「整理进记忆」只推游标，不删消息。 */
+function renderGlobalTimeline() {
+  const pane = qs("#session-detail");
+  if (!pane) return;
+  const t = state.timeline || {};
+  const items = t.items || [];
+  const cursor = Number(t.cursor || 0);
+  const unarchived = Number(t.unarchived || 0);
+  const total = Number(t.total || 0);
+  const windowSize = Number(t.window || 0);
+  const rows = items.map((m) => `<div class="mini-item timeline-item">
+      <span class="mini-role ${m.role === "assistant" ? "assistant" : ""}"></span>
+      <div class="mini-main">
+        <div class="mini-meta">
+          <span>${sessChip(m.session_id, "tiny")}</span>
+          <span>${senderCell(m)}</span>
+          <span>${esc(fmtTs(m.ts))}</span>${msgFlag(m)}
+        </div>
+        <div class="mini-text timeline-text">${esc(m.content || "（无文本）")}</div>
+      </div>
+    </div>`).join("");
+  pane.innerHTML = `<div class="detail-inner">
+    <div class="detail-head">
+      <div>
+        <div class="detail-title">全局时间线 <span class="badge gray">跨会话</span></div>
+        <div class="sid-line">历史按全局游标合并，所有会话共用这一条</div>
+      </div>
+      <div class="row-actions">
+        <button class="btn ghost small" data-action="timeline-archive">整理进记忆</button>
+      </div>
+    </div>
+    <div class="detail-stats">
+      <span class="stat-chip">游标 <b>#${cursor}</b></span>
+      <span class="stat-chip">游标之后 <b>${unarchived}</b></span>
+      <span class="stat-chip">历史窗口 <b>${windowSize}</b></span>
+      <span class="stat-chip">消息总数 <b>${total}</b></span>
+    </div>
+    <div class="detail-scroll">
+      <div class="modal-section"><h3>最近 ${items.length} 条（共 ${total} 条）</h3>
+        <div class="timeline-list">${rows || '<div class="empty">暂无消息</div>'}</div>
+      </div>
+    </div>
+  </div>`;
+  const scroll = qs(".detail-scroll", pane);
+  if (scroll) scroll.scrollTop = scroll.scrollHeight;
 }
 
 async function openSessionDetail(sid) {
@@ -113,8 +151,8 @@ async function openSessionDetail(sid) {
           <div class="sid-line">${esc(s.id || sid)}</div>
         </div>
         <div class="row-actions">
-          <button class="btn ghost small" data-action="session-archive" data-sid="${esc(s.id || sid)}">转为记忆</button>
-          <button class="btn danger small" data-action="session-clear" data-sid="${esc(s.id || sid)}">清空上下文</button>
+          <button class="btn ghost small" data-action="timeline-back">返回时间线</button>
+          <button class="btn danger small" data-action="session-clear" data-sid="${esc(s.id || sid)}">清空消息</button>
           <button class="btn danger small" data-action="session-delete" data-sid="${esc(s.id || sid)}">删除会话</button>
         </div>
       </div>
@@ -134,33 +172,38 @@ async function openSessionDetail(sid) {
   }
 }
 
+function backToTimeline() {
+  state.selectedSession = null;
+  renderSessions();
+  renderGlobalTimeline();
+}
+
+/* 清空单个会话的消息：全局时间线里的其它会话不受影响，长期记忆也不动。 */
 async function clearSession(sid) {
-  const ok = await confirmAction("清空上下文", `将删除该会话的全部消息，长期记忆不受影响。`, "清空");
+  const ok = await confirmAction("清空消息", `将删除该会话的全部消息与出站记录；全局时间线里的其它会话和长期记忆不受影响。`, "清空");
   if (!ok) return;
   try {
     const r = await api(`/api/sessions/${encodeURIComponent(sid)}/context`, { method: "DELETE" });
     toast(`已清空 ${r.messages || 0} 条消息`, "success");
-    await reloadPage();
-    openSessionDetail(sid);
+    await reloadPage("sessions");
     refreshShell();
   } catch (err) { toast(err.message, "error"); }
 }
 
-/* 整会话转记忆：提炼走满窗归档那条路径，成功后上下文清零。
-   条数多时要跑几十秒，按钮就地变成「提炼中…」并禁用，免得连点排两次。 */
-async function archiveSession(sid) {
-  const ok = await confirmAction("转为记忆",
-    "把这条会话的全部历史提炼进长期记忆，成功后清空上下文。条数多时要等一会儿，中途失败会保留剩下的历史。",
-    "转为记忆");
+/* 全局整理进记忆：把游标之后的全部历史提炼进长期记忆。
+   消息保留（时间线照常看得到），推进的只有全局游标；条数多时要跑几十秒。 */
+async function archiveTimeline() {
+  const ok = await confirmAction("整理进记忆",
+    "把全局游标之后的全部历史提炼进长期记忆，消息本身保留。条数多时要等一会儿，中途失败会停在失败处。",
+    "开始整理");
   if (!ok) return;
-  const btn = qs(`[data-action="session-archive"][data-sid="${sid}"]`);
+  const btn = qs('[data-action="timeline-archive"]');
   const label = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "提炼中…"; }
+  if (btn) { btn.disabled = true; btn.textContent = "整理中…"; }
   try {
-    const r = await api(`/api/sessions/${encodeURIComponent(sid)}/archive`, { method: "POST" });
-    toast(`${r.messages || 0} 条消息 → 记忆 新增 ${r.written || 0} · 改写 ${r.updated || 0}，上下文已清空`, "success");
-    await reloadPage();
-    openSessionDetail(sid);
+    const r = await api("/api/context/archive", { method: "POST" });
+    toast(`${r.messages || 0} 条消息 → 记忆 新增 ${r.written || 0} · 改写 ${r.updated || 0}，游标 #${r.cursor || 0}`, "success");
+    await reloadPage("sessions");
     refreshShell();
   } catch (err) {
     toast(err.message, "error");
@@ -178,8 +221,7 @@ async function deleteSession(sid) {
     const r = await api(`/api/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
     toast(`已删除会话：${r.messages || 0} 条消息 · ${r.tasks || 0} 个任务`, "success");
     state.selectedSession = null;
-    await reloadPage();
+    await reloadPage("sessions");
     refreshShell();
   } catch (err) { toast(err.message, "error"); }
 }
-

@@ -1,12 +1,14 @@
-"""会话管理接口回归：整会话转记忆 + 删除会话（本地临时库）。
+"""会话管理接口回归：全局时间线转记忆 + 会话清理 / 删除（本地临时库）。
 
 覆盖：
-- POST /api/sessions/{sid}/archive：全部历史按批提炼进记忆（不受 overflow 限制、
-  archive_enabled=false 也照做），成功后清空上下文并把游标归零
-- 中途写失败：409，已落地的批次算数，剩下的历史与游标原样留着（不清上下文）
+- POST /api/context/archive：全局游标之后的全部历史按批提炼进记忆（不受 overflow
+  限制、archive_enabled=false 也照做），消息保留、只推进全局游标
+- 跨会话：G 与 H 的消息在同一条时间线上按批消化，写入记忆时 session_id=None
+- 中途写失败：409，已落地的批次算数，游标停在失败处
+- GET /api/page/sessions 带 timeline：游标 / 游标之后条数 / 总量 / 窗口
+- DELETE /api/sessions/{sid}/context：只清该会话消息与出站记录，全局游标不动
 - DELETE /api/sessions/{sid}：会话行 + 消息 + 锚点 + 出站 + 该会话任务一起删，长期记忆保留
-- 两个端点都先丢弃 Presence 运行态；未知会话 404、未登录 401
-- SessionDAO.last_message_id / delete_session 的库层口径
+- 未知会话 404、未登录 401
 """
 
 import atexit
@@ -122,8 +124,8 @@ def seed(sid, n):
     return ids
 
 
-def archive(sid):
-    return client.post(f"/api/sessions/{sid}/archive")
+def archive():
+    return client.post("/api/context/archive")
 
 
 def drop(sid):
@@ -131,63 +133,94 @@ def drop(sid):
 
 
 # ---- 0) 鉴权与未知会话 ----
-assert anon.post(f"/api/sessions/{G}/archive").status_code == 401
+assert anon.post("/api/context/archive").status_code == 401
 assert anon.delete(f"/api/sessions/{G}").status_code == 401
 assert client.post("/api/login", json={"token": "tok"}).status_code == 200
-assert archive("group:NOPE").status_code == 404
 assert drop("group:NOPE").status_code == 404
 print("[PASS] auth/404")
 
-# ---- 1) 整会话转记忆：40 条按 16 一批 = 3 批，全部消化后上下文清零 ----
+# ---- 1) 全局转记忆：40 条按 16 一批 = 3 批，消息保留、只推进游标 ----
 ids = seed(G, 40)
-assert storage.last_message_id(G) == ids[-1]
-r = archive(G)
+assert storage.last_message_id_global() == ids[-1]
+r = archive()
 assert r.status_code == 200, r.text
 d = r.json()
 assert (d["batches"], d["messages"], d["written"]) == (3, 40, 3), d
-assert d["cleared"] == 40 and d["ok"] is True, d
+assert d["ok"] is True and d["cursor"] == ids[-1], d
 assert len(llm.calls) == 3, "40 条 / 每批 16 = 3 次提炼（16+16+8）"
-assert len(archive_mem.batches) == 3 and archive_mem.batches[0][1] == G
-assert storage.get_session(G)["message_count"] == 0, "转完记忆上下文要清零"
-assert storage.get_archive_cursor(G) == 0, "清空上下文把游标一起归零"
-assert presence.forgotten[-1] == G, "先丢弃运行态再清库"
-assert not archiver._tasks, "整会话归档结束后不留占位"
-print("[PASS] archive_all", "40 条 → 3 批记忆，上下文与游标清零")
+assert len(archive_mem.batches) == 3 and archive_mem.batches[0][1] is None
+assert storage.get_session(G)["message_count"] == 40, "转记忆不删消息，面板还要看时间线"
+assert storage.get_global_cursor() == ids[-1], "游标推进到最新一条"
+assert not archiver._tasks, "整库归档结束后不留占位"
+print("[PASS] archive_global", "40 条 → 3 批记忆，消息保留、游标到最新")
 
-# ---- 2) 空会话：没有历史也算成功，不清出负数 ----
-r = archive(G)
-assert r.status_code == 200 and r.json()["batches"] == 0 and r.json()["cleared"] == 0, r.text
+# ---- 2) 再点一次：没有游标之后的历史，什么都不做 ----
+r = archive()
+assert r.status_code == 200 and r.json()["batches"] == 0 and r.json()["messages"] == 0, r.text
+assert r.json()["cursor"] == ids[-1]
 print("[PASS] archive_empty")
 
-# ---- 3) 写入失败：409，历史与游标原样留着 ----
-ids_h = seed(H, 40)
+# ---- 3) 跨会话同一条时间线：H 的消息接在 G 后面，一起消化 ----
+ids_h = seed(H, 30)
+r = archive()
+assert r.status_code == 200, r.text
+d = r.json()
+assert (d["batches"], d["messages"]) == (2, 30), d
+assert archive_mem.batches[-1][1] is None, "全局归档写入的记忆不再挂会话"
+assert storage.get_global_cursor() == ids_h[-1]
+print("[PASS] archive_cross_session", "H 的 30 条并入同一游标，2 批消化")
+
+# ---- 4) 写入失败：409，游标停在失败处，消息原样留着 ----
+ids_g2 = seed(G, 20)
 archive_mem.fail = True
-r = archive(H)
+r = archive()
 assert r.status_code == 409, r.text
-assert storage.get_session(H)["message_count"] == 40, "失败不能清上下文"
-assert storage.get_archive_cursor(H) == 0, "首批就失败：游标不动"
+assert storage.get_global_cursor() == ids_h[-1], "首批就失败：游标不动"
+assert storage.get_session(G)["message_count"] == 60, "消息不能因为失败被删"
 assert not archiver._tasks
 archive_mem.fail = False
-r = archive(H)
-assert r.status_code == 200 and r.json()["messages"] == 40, r.text
-assert storage.get_session(H)["message_count"] == 0
-print("[PASS] archive_failure_keeps_history", "失败 409 保留历史，重试补完")
+r = archive()
+assert r.status_code == 200 and r.json()["messages"] == 20, r.text
+assert storage.get_global_cursor() == ids_g2[-1]
+print("[PASS] archive_failure_keeps_messages", "失败 409 游标不动，重试补完")
 
-# ---- 4) 游标已推进过：只消化剩下的，不重复提炼 ----
-ids2 = seed(G, 20)
-storage.set_archive_cursor(G, ids2[9])
+# ---- 5) 游标已推进过：只消化剩下的，不重复提炼 ----
+seed(H, 10)
+ids2 = seed(G, 10)
+storage.set_global_cursor(ids2[4])
 before = len(llm.calls)
-r = archive(G)
-assert r.status_code == 200 and r.json()["messages"] == 10, r.text
-assert len(llm.calls) == before + 1, "游标之后的 10 条一批就够"
+r = archive()
+assert r.status_code == 200 and r.json()["messages"] == 5, r.text
+assert len(llm.calls) == before + 1, "游标之后的 5 条一批就够"
 print("[PASS] archive_respects_cursor")
 
-# ---- 5) 删除会话：消息/锚点/出站/任务一起走，记忆保留 ----
+# ---- 6) 会话页读数：全局时间线 + 游标口径 ----
+page = client.get("/api/page/sessions").json()
+tl = page["timeline"]
+assert page["sessions"], page
+assert tl["cursor"] == storage.get_global_cursor(), tl
+assert tl["total"] == storage.stats()["messages"], tl
+assert tl["unarchived"] == 0, "刚归档完，游标之后应为 0"
+assert tl["window"] == 128 and len(tl["items"]) <= 200, tl
+assert all(m.get("session_id") for m in tl["items"]), tl["items"][:1]
+print("[PASS] timeline_page", "游标 / 游标之后 / 总量 / 窗口由后端一次给齐")
+
+# ---- 7) 清空单个会话：只删该会话消息与出站，全局游标不动 ----
+cursor_before = storage.get_global_cursor()
+storage.add_send(G, msg_id="m1", msg_seq=1, via="passive", kind="text", ok=True)
+r = client.delete(f"/api/sessions/{G}/context")
+assert r.status_code == 200 and r.json()["messages"] == 70, r.text
+assert storage.get_session(G)["message_count"] == 0
+assert storage.recent_sends(G) == [], "出站回执跟着这批消息一起删"
+assert storage.get_global_cursor() == cursor_before, "清一个会话不该动全局游标"
+assert presence.forgotten[-1] == G, "先丢弃运行态再清库"
+print("[PASS] clear_session_context", "只清该会话，全局游标与其它会话不受影响")
+
+# ---- 8) 删除会话：消息/锚点/出站/任务一起走，记忆保留 ----
 ids3 = seed(G, 6)
 storage.add_task(G, "u1", "小明", int(time.time()) + 3600, "到点提醒喝水")
 storage.add_task(H, "u1", "小明", int(time.time()) + 3600, "别的会话的任务")
 storage.add_memory(G, "小明喜欢喝美式", "profile", 3, subject="小明")
-storage.add_send(G, msg_id="m1", msg_seq=1, via="passive", kind="text", ok=True)
 r = drop(G)
 assert r.status_code == 200, r.text
 d = r.json()
@@ -202,7 +235,7 @@ assert presence.forgotten[-1] == G
 assert drop(G).status_code == 404
 print("[PASS] delete_session", "会话/消息/任务删干净，记忆与别的会话不动")
 
-# ---- 6) 删掉的会话再来消息会重新建立 ----
+# ---- 9) 删掉的会话再来消息会重新建立 ----
 sid_again = storage.get_or_create_session(G, "group")
 assert sid_again == G and storage.get_session(G)["message_count"] == 0
 print("[PASS] recreate_after_delete")

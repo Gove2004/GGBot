@@ -79,8 +79,11 @@ document.addEventListener("click", async (event) => {
     case "session-clear":
       clearSession(sid);
       break;
-    case "session-archive":
-      archiveSession(sid);
+    case "timeline-back":
+      backToTimeline();
+      break;
+    case "timeline-archive":
+      archiveTimeline();
       break;
     case "session-delete":
       deleteSession(sid);
@@ -107,8 +110,7 @@ document.addEventListener("click", async (event) => {
       deleteMemory(id);
       break;
     case "memory-purge":
-      purgeMemory(el.dataset.subject, el.dataset.kind, el.dataset.session,
-                  el.dataset.global === "1");
+      purgeMemory(el.dataset.subject, el.dataset.kind);
       break;
     case "memory-sweep":
       sweepMemory();
@@ -221,7 +223,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (file) uploadEmoji(file);
   });
   qs("#persona-text").addEventListener("input", renderPersonaMeta);
-  qs("#mem-session").addEventListener("change", () => reloadPage("memory"));
   qs("#mem-kind").addEventListener("change", () => reloadPage("memory"));
   // 换筛选条件时把载入窗口收回默认，否则会带着上一次「载入更多」的偏移量
   ["#task-session", "#task-status"].forEach((sel) =>

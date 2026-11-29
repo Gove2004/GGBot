@@ -195,7 +195,7 @@ assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一�
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
 print(f"[PASS] 轮询：shell 1s + {live}")
 
-# ---- 8) memory.js：同名跨群不能并成一组，超限提示只看整库这一条上限 ----
+# ---- 8) memory.js：记忆是全局台账，同名跨群并成一组；超限提示只看整库这一条上限 ----
 node = shutil.which("node")
 assert node, "memory.js 行为断言需要 node"
 script = f"""
@@ -212,17 +212,15 @@ for (const sid of ["group:a", "group:b"]) {{
   for (let i = 0; i < 4; i++) items.push({{kind: "profile", subject: "小明", session_id: sid, id: sid + i}});
 }}
 const scopes = __mem.memScopes(items, "profile");
-if (scopes.length !== 2) throw new Error("同名跨群被并成 " + scopes.length + " 组");
-if (!scopes.every((g) => g.rows.length === 4)) throw new Error("组内条数不对");
-if (new Set(scopes.map((g) => g.session)).size !== 2) throw new Error("分组没带 session");
-const label = __mem.memScopeLabel("小明", "group:a", "profile");
-if (!label.includes("group:a")) throw new Error("组标签没带会话: " + label);
-const foot = __mem.groupFoot(label, 4, "小明", "profile", "group:a");
-if (!foot.includes('data-session="group:a"')) throw new Error("组尾清理丢了会话: " + foot);
-const globalFoot = __mem.groupFoot(label, 1, "小明", "profile", "", true);
-if (!globalFoot.includes('data-global="1"')) throw new Error("全局组没带显式标记: " + globalFoot);
-const scopedFoot = __mem.groupFoot(label, 4, "小明", "profile", "group:a", false);
-if (!scopedFoot.includes('data-global="0"')) throw new Error("群组被误标成全局: " + scopedFoot);
+if (scopes.length !== 1) throw new Error("同名跨群没并成一组： " + scopes.length);
+if (scopes[0].rows.length !== 8) throw new Error("组内条数不对");
+if (scopes[0].session) throw new Error("全局台账不该再按会话分组");
+const label = __mem.memScopeLabel("小明", "profile");
+if (label !== "关于 小明") throw new Error("组标签还带会话: " + label);
+const foot = __mem.groupFoot(label, 8, "小明", "profile");
+if (!foot.includes('data-subject="小明"') || foot.includes("data-session")) {{
+  throw new Error("组尾清理还按会话切: " + foot);
+}}
 let html = "", cls = "";
 globalThis.qs = () => ({{set innerHTML(v) {{ html = v; }}, set className(v) {{ cls = v; }},
                         get innerHTML() {{ return html; }}, get className() {{ return cls; }}}});
@@ -235,7 +233,7 @@ if (!cls.includes("warn")) throw new Error("超限提示样式没出: " + cls);
 """
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)
 assert r.returncode == 0, (r.stdout + r.stderr)
-print("[PASS] memory.js 同名跨群分组 + 超限提示")
+print("[PASS] memory.js 全局台账分组 + 超限提示")
 
 print("\nweb_page: all checks passed")
 storage.close()

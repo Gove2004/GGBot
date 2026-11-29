@@ -111,6 +111,19 @@ class MessageDAO:
             ).fetchall()
         return [_row_to_dict(r) for r in reversed(rows)]
 
+    def count_messages_global(self, after_id: int = 0) -> int:
+        """全局时间线里的消息条数：给面板算「游标之后还有多少条」。"""
+        with self._lock, self._conn() as c:
+            return c.execute(
+                "SELECT COUNT(*) FROM messages WHERE id>?", (int(after_id),)
+            ).fetchone()[0]
+
+    def last_message_id_global(self) -> int:
+        """全局最新一条消息的 id（没有消息时 0）：面板整库归档要拿它当上界。"""
+        with self._lock, self._conn() as c:
+            row = c.execute("SELECT MAX(id) AS mx FROM messages").fetchone()
+        return int(row["mx"] or 0) if row else 0
+
     def get_archive_batch_global(self, after_id: int, before_id: int, limit: int) -> list[dict]:
         """全局待归档历史：id 在 (after_id, before_id) 之间、跨会话、按时间正序。"""
         if limit <= 0 or before_id <= after_id:

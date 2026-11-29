@@ -12,7 +12,7 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
 const PAGE_META = {
   dash: ["仪表盘", "运行概览与实时状态"],
   logs: ["运行日志", "等级是门槛 · 会话与内容在全量日志里筛"],
-  sessions: ["会话与上下文", "每个群 / 私聊的历史"],
+  sessions: ["会话与时间线", "全局一条跨会话时间线 · 点会话看原始记录"],
   task: ["任务", "到点跑一个完整回合"],
   memory: ["记忆", "档案会被新事实取代 · 事件久了淡出"],
   emojis: ["表情包", "本地素材库"],
@@ -37,6 +37,7 @@ const state = {
   stats: null,
   sessions: [],
   selectedSession: null,
+  timeline: null,
   memItems: [],
   memLimits: {},
   memUsage: null,

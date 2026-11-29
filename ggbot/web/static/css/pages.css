@@ -119,6 +119,11 @@
 .mini-meta { display: flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-1); }
 .mini-text { margin-top: var(--s-1); color: var(--ink-body); font-size: var(--fs-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* 全局时间线：一条跨会话合并的历史，正文允许换行，别像仪表盘那 8 条只给一行预览 */
+.timeline-list { display: flex; flex-direction: column; }
+.timeline-item { align-items: flex-start; }
+.timeline-text { white-space: pre-wrap; word-break: break-word; overflow: visible; }
+
 /* ================= 会话主从布局 ================= */
 .master-detail {
   display: grid; grid-template-columns: 320px minmax(0, 1fr);

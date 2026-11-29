@@ -97,14 +97,13 @@ function memRow(m) {
   const kind = m.kind;
   const ret = Number(m.retention || 0).toFixed(2);
   const rel = m.score != null ? `<div class="score">相关 ${Number(m.score).toFixed(3)}</div>` : "";
-  const scope = m.session_id ? sessChip(m.session_id, "tiny") : '<span class="badge gray">全局</span>';
   const expire = m.expires_at
     ? `${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
     : '<span class="muted small">不限</span>';
   return `<tr>
     <td><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</td>
     <td>${esc(m.content)}</td>
-    <td class="col-sm-hide"><span class="badge${kind === mainKind() ? "" : " gray"}">${esc(kindLabel(kind))}</span> ${m.subject ? esc(m.subject) : '<span class="muted small">未归属</span>'} ${scope}</td>
+    <td class="col-sm-hide"><span class="badge${kind === mainKind() ? "" : " gray"}">${esc(kindLabel(kind))}</span> ${m.subject ? esc(m.subject) : '<span class="muted small">未归属</span>'}</td>
     <td class="muted small col-sm-hide">${Number(m.hit_count) || 0} 次 · 安静 ${Number(m.quiet_days) || 0} 天</td>
     <td class="muted small col-sm-hide">${expire}</td>
     <td class="col-actions"><div class="row-actions">
@@ -114,42 +113,34 @@ function memRow(m) {
   </tr>`;
 }
 
-// 档案分组键必须是 (subject, session_id)：同名「小明」在两个群是两份档案，
-// 只按 subject 分组会把两群 4+4 条显示成一组 8 条，两个人就被当成一个人。
+/* 记忆是全局台账（v4.0）：同名档案跨会话归并成一条，所以分组键只剩 subject。
+   仍然按人分组，是让「关于小林」和「还挂着哪些约定」各自成堆。 */
 function memScopes(items, main) {
   const map = new Map();
   for (const m of items || []) {
     if ((m.kind || main) !== main) continue;
     const subject = m.subject || "";
-    const session = m.session_id || "";
-    const key = JSON.stringify([subject, session]);
-    if (!map.has(key)) map.set(key, { subject, session, rows: [] });
-    map.get(key).rows.push(m);
+    if (!map.has(subject)) map.set(subject, { subject, rows: [] });
+    map.get(subject).rows.push(m);
   }
   return [...map.values()].sort((a, b) => {
-    if (a.subject !== b.subject) {
-      if (!a.subject) return 1;
-      if (!b.subject) return -1;
-      return a.subject.localeCompare(b.subject, "zh-CN");
-    }
-    return (a.session || "").localeCompare(b.session || "");
+    if (!a.subject) return 1;
+    if (!b.subject) return -1;
+    return a.subject.localeCompare(b.subject, "zh-CN");
   });
 }
 
-function memScopeLabel(subject, session, kind) {
-  const where = session ? ` · ${labelFromKey(session)}` : "（全局）";
-  return subject ? `关于 ${subject}${where}` : `未归属的${kindLabel(kind)}${where}`;
+function memScopeLabel(subject, kind) {
+  return subject ? `关于 ${subject}` : `未归属的${kindLabel(kind)}`;
 }
 
 // 组尾一行：整组清理的入口，只在这一组里有条目时才出现。
-// globalOnly 只属于主类别的「没有 session」组；extraKinds 的「这一类」仍是全部作用域。
-function groupFoot(label, count, subject, kind, session, globalOnly) {
+function groupFoot(label, count, subject, kind) {
   return `<tr class="mem-group">
     <td colspan="6">
       <span class="muted small">${esc(label)} · ${count} 条</span>
       <button class="btn ghost small" data-action="memory-purge"
-        data-subject="${esc(subject || "")}" data-kind="${esc(kind)}" data-session="${esc(session || "")}"
-        data-global="${globalOnly ? "1" : "0"}">清掉这一组</button>
+        data-subject="${esc(subject || "")}" data-kind="${esc(kind)}">清掉这一组</button>
     </td>
   </tr>`;
 }
@@ -175,19 +166,17 @@ function paintMemories(items, total, isSearch) {
     const named = scopes.filter((g) => g.subject);
     for (const g of named) {
       html.push(g.rows.map(memRow).join(""),
-                groupFoot(memScopeLabel(g.subject, g.session, main), g.rows.length,
-                          g.subject, main, g.session, !g.session));
+                groupFoot(memScopeLabel(g.subject, main), g.rows.length, g.subject, main));
     }
     const loose = scopes.filter((g) => !g.subject);
     for (const g of loose) {
       html.push(g.rows.map(memRow).join(""),
-                groupFoot(memScopeLabel("", g.session, main), g.rows.length, "", main,
-                          g.session, !g.session));
+                groupFoot(memScopeLabel("", main), g.rows.length, "", main));
     }
     extraKinds.forEach((k) => {
       const rows = rowsOf(k);
       if (rows.length) html.push(rows.map(memRow).join(""),
-                                 groupFoot(kindLabel(k), rows.length, "", k, "", false));
+                                 groupFoot(kindLabel(k), rows.length, "", k));
     });
   }
   body.innerHTML = html.join("");
@@ -202,7 +191,6 @@ async function addMemory() {
     kind: qs("#mem-add-kind").value,
     subject: qs("#mem-add-subject").value.trim(),
     importance: Number(qs("#mem-importance").value),
-    session_id: qs("#mem-session").value || null,
   };
   const expires = qs("#mem-add-expires").value;
   if (expires) body.expires_at = expires;
@@ -277,16 +265,13 @@ async function deleteMemory(id) {
   } catch (err) { toast(err.message, "error"); }
 }
 
-async function purgeMemory(subject, kind, session, globalOnly) {
+async function purgeMemory(subject, kind) {
   const who = subject ? `关于「${subject}」的档案` : kindLabel(kind) || "这一类";
   const params = new URLSearchParams();
   if (subject) params.set("subject", subject);
   if (kind) params.set("kind", kind);
-  if (globalOnly) params.set("global_only", "1");
-  else if (session) params.set("session_id", session);
-  const scope = globalOnly ? "全局作用域" : session ? `「${labelFromKey(session)}」` : "全部作用域";
   const ok = await confirmAction("清掉这一组",
-    `删除${scope}里${who}的全部记忆，删除后无法恢复，确定继续？`, "删除");
+    `删除${who}的全部记忆，删除后无法恢复，确定继续？`, "删除");
   if (!ok) return;
   try {
     const r = await api(`/api/memories?${params}`, { method: "DELETE" });

@@ -31,10 +31,11 @@ LOG_LINE_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) \| (\w+)\s*\| ((?:群聊|私聊|系统)[0-9A-Za-z]{8})\s*\| (.*)$"
 )
 
-# 页面读数的固定量：会话清单一次给全、仪表盘最近消息 8 条、
+# 页面读数的固定量：会话清单一次给全、仪表盘最近消息 8 条、全局时间线一次 200 条、
 # 日志页一次取最近 400 行（前端不再自己报数，面板要的窗口大小只在这一定义）
 SESSIONS_LIMIT = 500
 RECENT_LIMIT = 8
+TIMELINE_LIMIT = 200
 LOG_LINES_DEFAULT = 400
 LOG_LINES_MAX = 2000
 
@@ -95,6 +96,26 @@ def _live_sessions(p, limit: int) -> list[dict]:
 
 async def _ds_recent(p, q: _Q) -> dict:
     return {"recent": await asyncio.to_thread(p.storage.recent_messages_global, RECENT_LIMIT)}
+
+
+def _timeline_snapshot(p, limit: int) -> dict:
+    """全局时间线快照：跨会话最新 limit 条 + 全局游标读数。
+
+    上下文不再按会话切墙（v4.0），所以「会话与时间线」页右侧默认画这一条，
+    会话详情只是点进去看某个群的原始记录；游标之后的条数就是还没进记忆的那段。
+    """
+    cursor = p.storage.get_global_cursor()
+    return {
+        "items": p.storage.recent_messages_global(limit),
+        "cursor": cursor,
+        "unarchived": p.storage.count_messages_global(cursor),
+        "total": p.storage.count_messages_global(),
+        "window": int((getattr(p.cfg, "context", None) or {}).get("max_history_messages", 1024)),
+    }
+
+
+async def _ds_timeline(p, q: _Q) -> dict:
+    return {"timeline": await asyncio.to_thread(_timeline_snapshot, p, TIMELINE_LIMIT)}
 
 
 def _logs_snapshot(log_file, level: str, session: str, needle: str, n: int) -> dict:
@@ -161,7 +182,8 @@ async def _ds_tasks(p, q: _Q) -> dict:
 
 
 async def _ds_memories(p, q: _Q) -> dict:
-    sid, subject, kind = q.text("session_id") or None, q.text("subject") or None, q.text("kind") or None
+    # v4.0 记忆是全局台账：面板不再提供「按会话筛选/分组」，session_id 只留在回包里供调试
+    subject, kind = q.text("subject") or None, q.text("kind") or None
     needle = q.text("q")
     mcfg = p.memory.m
     out = {
@@ -179,15 +201,15 @@ async def _ds_memories(p, q: _Q) -> dict:
     if needle:
         # 「检索」也只列命中，但 limits/usage 照样带上——临界提示在检索时说的是同一套口径
         hits = await asyncio.to_thread(
-            p.memory.search, needle, q.num("k", 50, 1, 50), sid, None)
+            p.memory.search, needle, q.num("k", 50, 1, 50), None, None)
         out["items"] = await asyncio.to_thread(p.memory.panel_rows, hits)
         out["total"] = len(out["items"])
     else:
         rows = await asyncio.to_thread(
-            p.storage.list_memories, sid, q.num("limit", 200, 1, 500), q.num("offset", 0, 0),
+            p.storage.list_memories, None, q.num("limit", 200, 1, 500), q.num("offset", 0, 0),
             subject, kind)
         out["items"] = await asyncio.to_thread(p.memory.panel_rows, rows)
-        out["total"] = await asyncio.to_thread(p.storage.count_memories, sid, subject, kind)
+        out["total"] = await asyncio.to_thread(p.storage.count_memories, None, subject, kind)
     return {"memories": out}
 
 
@@ -244,7 +266,7 @@ async def _ds_permissions(p, q: _Q) -> dict:
 PAGES: dict[str, list] = {
     "dash": [_ds_sessions, _ds_recent],
     "logs": [_ds_logs],
-    "sessions": [_ds_sessions],
+    "sessions": [_ds_sessions, _ds_timeline],
     "task": [_ds_sessions, _ds_tasks],
     "memory": [_ds_sessions, _ds_memories],
     "emojis": [_ds_emojis],

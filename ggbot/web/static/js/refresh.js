@@ -24,9 +24,7 @@ const PAGE_PARAMS = {
   },
   memory: () => {
     const p = {};
-    const sid = qs("#mem-session").value;
     const kind = qs("#mem-kind").value;
-    if (sid) p.session_id = sid;
     if (state.memoryUseSearch && state.memoryQuery) p.q = state.memoryQuery;
     else if (kind) p.kind = kind;
     return p;
@@ -55,7 +53,7 @@ const PAGE_HOLD = {
 const PAGE_RENDER = {
   dash: (d) => { setSessions(d.sessions); renderDashRecent(d.recent); },
   logs: (d) => renderLogs(d.logs),
-  sessions: (d) => { setSessions(d.sessions); renderSessionsPage(); },
+  sessions: (d) => { setSessions(d.sessions); renderSessionsPage(d.timeline); },
   task: (d) => { setSessions(d.sessions); renderTaskPage(d.tasks); },
   memory: (d) => { setSessions(d.sessions); renderMemories(d.memories); },
   emojis: (d) => renderEmojis(d.emojis),

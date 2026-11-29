@@ -153,7 +153,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   ① 提炼每批最多 6 条 × 8 批 = 一次满窗最多 48 条新事实 → `extract_memories` 上限 6→3，prompt 加"宁缺毋滥、同一个人一段只出一条 profile、没有后续意义的事不记"，importance 默认 2（原来几乎全 1，保留分没区分度）。
   ② 取代候选同 subject 按**库序**取前 8 → 旧状态排在前面、最新那条看不到，"新说法改写旧说法"改不到点子上 → 改按 ts 倒序取最近 8 条。
   ③ **关键词模式写入完全不去重、`_merge` 直接 return []** → 没配向量时重复只增不减，是库变乱的主因 → 新增 `_text_near`（同作用域同类同归属 bigram 包含度 ≥0.95，较小集合做分母），`add`/`commit` 直写路径与 `_merge` 都接上；跨人不合并。**v3.7 起同 subject 跨会话归并**（记忆全局可读，A 群记的 B 群也感知）；无 subject 的匿名事件仍按会话隔离去重，避免把 A 群「下雨了」改到 B 群那条上。
-  ④ **v3.7 跨会话统一**：`_scope` 不再按 session 过滤（全局可读）；`_merge_scope` 有 subject 按 (kind,subject) 全局分组、无 subject 才带 session；**上下文历史改为跨会话合并的一条时间线**（`get_recent_messages_global`，每条带 `[群聊/私聊xxx][昵称#id]` 标签、助手标 `[我]`，上限 1024，追加式保前缀），一度加过的「其它会话最近动态」摘要因不够缓存友好被撤掉；本轮头改「你收到了一条新消息」；归档消化仍按本会话游标。新增 `tool/core/send_to.py`（L3）把一句话主动送到任意已知成员单聊或显式群（`find_sender_openid(name, None)` 全局反查），落账与助手消息记在目标会话——「甲让给乙发私信就真的发」由此落地，任务到点回合里调它即可跨会话知会；普通对话仍走正文通道，不改工具。QQ 主动单聊的平台约束（对方开关/互加/配额）失败时如实回给模型。**kvdb 同步全局**（GLOBAL_NS 一本台账）。**标签照抄硬剥**：历史带 `[群聊…][我]` 标签后模型会照抄进回话，`outbound.send` 与 `send_to` 出站前用 `text.strip_context_tags` 剥行首标签（整段与逐行都剥），`[引用 …]` 不带 #id 不会被误剥。
+  ④ **v3.7 跨会话统一**：`_scope` 不再按 session 过滤（全局可读）；`_merge_scope` 有 subject 按 (kind,subject) 全局分组、无 subject 才带 session；**上下文历史改为跨会话合并的一条时间线**（`get_recent_messages_global`，每条带 `[群聊/私聊xxx][昵称#id]` 标签、助手标 `[我]`，上限 1024，追加式保前缀），一度加过的「其它会话最近动态」摘要因不够缓存友好被撤掉；本轮头改「你收到了一条新消息」；归档消化只看全局游标（v4.0 面板的「整理进记忆」也走全局）。新增 `tool/core/send_to.py`（L3）把一句话主动送到任意已知成员单聊或显式群（`find_sender_openid(name, None)` 全局反查），落账与助手消息记在目标会话——「甲让给乙发私信就真的发」由此落地，任务到点回合里调它即可跨会话知会；普通对话仍走正文通道，不改工具。QQ 主动单聊的平台约束（对方开关/互加/配额）失败时如实回给模型。**kvdb 同步全局**（GLOBAL_NS 一本台账）。**标签照抄硬剥**：历史带 `[群聊…][我]` 标签后模型会照抄进回话，`outbound.send` 与 `send_to` 出站前用 `text.strip_context_tags` 剥行首标签（整段与逐行都剥），`[引用 …]` 不带 #id 不会被误剥。
   ④ 容量规则太绕：整库上限 + 每人档案上限两把尺子同时淘汰，说不清谁先被删，还会把某个人的档案整组削掉 → **删掉每人档案上限，只留整库一条**（`max_per_subject` 从配置/`usage`/面板口径里一并去掉，旧配置里的这个键直接忽略）；事件淡出 90 → 30 天（命中过仍 3 倍 = 90 天）。
   **用户复核：容量本身不是问题**，一度收紧到 400/6 反而太小，整库上限已回到 800；乱的是规则与重复，不是条数。
   → `auto=True` 仍跳过合并（全库比对不该拖对话回合），重复改在**写入侧**拦，不让它进库。回归 `test_memory_sweep` 第 9/9b 节、`test_memory_commit` 第 7 节钉住关键词去重/合并与候选取最近。
@@ -166,10 +166,11 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：新增任何读取路径先想清楚它算不算一次回忆，默认不记。
 - **记忆合并阈值随条数放宽**：0.95 起，每多 50 条降 0.01，最低 0.86（`ggbot/llm/memory.py`）。
   → 条数一多，同一件事的不同说法撞不上 0.95，固定阈值等于合并越来越无效；0.86 的下限防误合。CLI `--threshold` 显式给值时照用。
-- **面板的「记忆」页按人分组，每组末尾一个「清掉这一组」**，检索态按分数平铺不分组。
-  → 一屏 200 条平铺没法看，人要的是"关于小林的档案"和"还挂着哪些约定"；分组的另一个理由是整组清理正好落在
-  `delete_memories_by(subject/kind/session)` 这一个函数上，面板和 CLI `memory purge` 共用同一条护栏：**三个条件全空就一条不删**，
-  清空整库只有 `main.py --reset-db`。
+- **面板的「记忆」页是全局台账，按人分组，每组末尾一个「清掉这一组」**，检索态按分数平铺不分组。
+  → v4.0 起面板不再有「会话作用域」筛选：记忆本来就跨会话可读，分组键只剩 subject（同名档案跨群已归并成一条）；
+  一屏 200 条平铺没法看，人要的是"关于小林的档案"和"还挂着哪些约定"。整组清理落在
+  `delete_memories_by(subject/kind/session)` 这一个函数上，面板只发 subject/kind，CLI `memory purge` 仍可加 session；
+  **条件全空就一条不删**，清空整库只有 `main.py --reset-db`。
 - **图片先描述再入库**：入站图片走识图，正文落成 `[图片]（描述）`；这个形状就是历史里的形状，模型学到的是"我看过了"。
 - **给模型看的名字带一条稳定的 8 位尾巴**：历史和本轮消息的每一行都写成 `[昵称#openid前8位]`（`context.sender_label`），
   没有昵称时只剩这 8 位，不会写成 `id#id`。
@@ -682,22 +683,25 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   `{session, messages, sends}`（出站只给最近 10 条），前端把 `via` 翻成「被动回复 / 主动发送 / 降级主动」、把 `ok` 翻成
   「已送达 / 被拒：<原因>」，消息气泡上的「待处理 / 回复失败 / 没接话」来自 `reply_state`。
   → 以前判断"这条到底发出去了没"要开日志页搜关键词：日志会轮转、发版即丢、还混着别的会话，而这是运维最想看的一列。
-  改动时注意：`cli context` 末尾那 5 行读的是同一张表，别在面板里再拼一套口径；「清空上下文」
-  （`DELETE /api/sessions/{sid}/context`）与 CLI `clear` 都走 `storage.clear_session_context`，连该会话的锚点与出站记录一起删。
-- **会话页三件事分清：清上下文 / 转为记忆 / 删会话（v3.6）。** 三者都不下发给模型，只在面板上按。
-  「转为记忆」`POST /api/sessions/{sid}/archive` → `HistoryArchiver.archive_all`：与满窗归档**同一条**提炼/写入路径
-  （`_to_memory` 现在回计数 dict、失败回 None，`_drain` 判 None），只是不受 `archive_overflow_messages` 限制，
-  一直分批消化到 `last_message_id` 为止；成功后才 `forget_session` + `clear_session_context`（游标归零）。
-  → 失败必须停在原地并回 409：先清上下文再提炼等于「记忆没写成、历史先没了」，这是不可逆的。
-  手动这一键不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[sid]`，免得满窗那条后台路径同时推同一个游标。
+  改动时注意：`cli context` 末尾那 5 行读的是同一张表，别在面板里再拼一套口径；「清空消息」
+  （`DELETE /api/sessions/{sid}/context`）与 CLI `clear` 都走 `storage.clear_session_context`，连该会话的锚点与出站记录一起删，
+  但不动 `meta.global_cursor`（全局时间线里别的会话还在，游标不属于单个会话）。
+- **会话页按新架构拆成「全局时间线 + 会话原始记录」（v4.0）。** 页面默认画跨会话时间线（`/api/page/sessions`
+  的 `timeline` 键：items / cursor / unarchived / total / window），点某个会话才切到它的原始消息与最近出站；
+  面板把「转为记忆」换成全局的「整理进记忆」`POST /api/context/archive` → `HistoryArchiver.archive_all_global`。
+  → 全局归档与满窗归档**同一条**提炼/写入路径，只是不受 `archive_overflow_messages` 限制，一直分批消化到
+  `last_message_id_global` 为止；**消息保留、只推进 `meta.global_cursor`**（面板还要展示时间线，清消息是另一个动作）。
+  失败必须停在原地并回 409、游标不动：游标飞了等于「记忆没写成、历史却不再进上下文」，比留下重复更糟。
+  手动这一键不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[GLOBAL_KEY]`，免得满窗那条后台路径同时推游标。
+  会话详情只剩「清空消息」`DELETE /api/sessions/{sid}/context`（只删该会话，全局游标与其它会话不动）与
   「删除会话」`DELETE /api/sessions/{sid}` → `storage.delete_session`：会话行 + 消息 + 锚点 + 出站 + **该会话的 tasks**，
   **长期记忆保留**（记忆是跨会话资产，要清走记忆页）。任务必须一起删——它到点照着 session_id 找目标，
   会话没了还留着就是往刚删掉的会话里发话，而下一条消息又会把会话建回来。
 - **「消息流」页换成「表情包」浏览页，`/api/messages` 也一起删了。** 消息流和会话详情读的是同一张 `messages` 表，
-  跨会话那份没人翻（要看历史就进「会话与上下文」按会话看）；仪表盘要的「最近消息」现在由 `PAGES["dash"]` 里的 `_ds_recent`
+  跨会话那份没人翻（要看历史就进「会话与时间线」看全局时间线或点会话看原始记录）；仪表盘要的「最近消息」现在由 `PAGES["dash"]` 里的 `_ds_recent`
   随这一页的快照一次给回（键名 `recent`），不再单独占一条 GET
   → 删页面却留接口，接口就成了没人认领的第二真相；`renderDashRecent()` 因此从 `js/messages.js` 搬进 `js/dash.js`，
-  由 `PAGE_RENDER.dash` 调用；仪表盘那张「查看全部」按钮也改成跳「会话与上下文」，别留一个指向不存在页面的 `data-page`。
+  由 `PAGE_RENDER.dash` 调用；仪表盘那张「查看全部」按钮也改成跳「会话与时间线」，别留一个指向不存在页面的 `data-page`。
 - **表情包页能浏览也能管素材，图片路由刻意不在 `/api` 下。** 列表复用 `list_emoji` 那份 `EmojiLibrary.rows()`（目录仍是唯一真相），
   缩略图走 `GET /emoji/<rel>`，越界判定放在 `EmojiLibrary.image_path()` 里（限定素材根目录 + 只认图片扩展名），
   鉴权复用 `_auth`——Cookie 也能过，所以 `<img src>` 不需要带令牌。
@@ -774,8 +778,8 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] backlog_reply     # 自然上线带上积压（`tests/regression/test_backlog_reply.py`）：到点上线时除最后一条全部置「已读 + 不需要回复」，最后一条（storage 行，字段够出站用）仍挂待处理并投进在线窗口；回复那段跑真链路（决策层 → 上下文组装 → Outbox/Outbound → 假网关），续期、`reply_state=answered`、助手消息入库、`sends` 回执一次验齐；非@ 且窗口里没有可回的消息就走主动发送；空积压不往窗口塞东西（本用例积压不含@/名字，话头只有最后一条；多话头方案已回退，见 presence_behavior）
 [PASS] presence_behavior # 在场感回退后的行为（`tests/regression/test_presence_behavior.py`）：群友说话不抬在线倒计时（活动续期已回退、`state.on_message` 不存在）；喊名唤醒保留（reason=wake-on-name、开关/空 `self_names` 可关）；自然上线只回最后一条、其余只读（多话头已回退）；记忆注入带 `[归属·类别·时间或到期]` 与 160 字截断且只留 `memory_block` 一条路径（`initiative_digest` 不存在）；主动回合入口与四个配置键均已移除、喊名两键仍在白名单
 [PASS] cross_session    # v3.7 跨会话统一（`tests/regression/test_cross_session.py`）：A 群 commit 的档案 B 群 search 得到（记忆全局可读）；同 subject 跨群再写即归并成一条（全局写入去重）；`send_to` 注册且门槛 L3，L3 指挥者调它把话真发到乙的单聊（主动无锚点）、助手消息落在目标会话，L1 被拒、查无此人失败返回；上下文注入「其它会话最近动态」且点名别的会话 key
-[PASS] session_admin    # 会话管理接口（`tests/regression/test_session_admin.py`，临时库 + 桩 LLM/记忆）：`POST /api/sessions/{sid}/archive` 把 40 条按 16 一批消化成 3 批记忆（不受 overflow 限制、`archive_enabled=false` 也照做），回 batches/messages/written/cleared，成功后消息数与归档游标都归零、先 `forget_session` 再清库、`_tasks` 不留占位；空会话回 0 批也算成功；写入失败回 409 且历史与游标原样留着，修好后重试补完；游标已推进过时只消化剩下的 10 条；`DELETE /api/sessions/{sid}` 删掉会话行/消息/锚点/出站/该会话任务（回 messages/tasks），长期记忆与别的会话任务不动，再删 404，下次来消息重新建会话；两端点未登录 401、未知会话 404
-[PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半（v3.7 全局时间线 + `meta.global_cursor`，每段独立空库）：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、importance、expires_in_days），逐批走 `memory.commit`（取代判定，全局归档 session=None），日志一行 `全局历史归档 64 条消息 → 记忆 新增 a · 改写 b · 作废 c`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空上下文连游标一起归零；后台任务不阻塞回复
+[PASS] session_admin    # 会话管理接口（`tests/regression/test_session_admin.py`，临时库 + 桩 LLM/记忆）：`POST /api/context/archive` 把全局游标之后的 40 条按 16 一批消化成 3 批记忆（不受 overflow 限制、`archive_enabled=false` 也照做），回 batches/messages/written/cursor，**消息保留、只推进游标**、`_tasks` 不留占位；空游标回 0 批也算成功；跨会话（G 40 + H 30）在同一游标上一起消化、写入记忆时 session_id=None；写入失败回 409 且游标与消息原样留着，修好后重试补完；游标已推进过时只消化剩下的 5 条；`GET /api/page/sessions` 的 timeline 带 cursor/unarchived/total/window；`DELETE /api/sessions/{sid}/context` 只清该会话、全局游标不动；`DELETE /api/sessions/{sid}` 删掉会话行/消息/锚点/出站/该会话任务（回 messages/tasks），长期记忆与别的会话任务不动，再删 404，下次来消息重新建会话；未登录 401、未知会话 404
+[PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半（v3.7 全局时间线 + `meta.global_cursor`，每段独立空库）：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、importance、expires_in_days），逐批走 `memory.commit`（取代判定，全局归档 session=None），日志一行 `全局历史归档 64 条消息 → 记忆 新增 a · 改写 b · 作废 c`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空单个会话只把该会话的旧游标归零（全局游标不动）；后台任务不阻塞回复
 [PASS] web_ui_memory     # 记忆页浏览器实测（本地预览服务 + 无头窗口截图核对，1440×960 与 390×844，控制台无 JS 报错、无横向溢出）：标题一行给出「共 N 条 · 整库上限 800 · 每人档案 12 · 事件 90 天不用就淡出」（实测时的旧口径；现在标题只剩「整库上限 · 事件 N 天不用就淡出」两条，每人档案上限已删）；档案按人分组（关于 小林 / 未归属的档案）后接事件流水，每组末尾「清掉这一组」二次确认后整组删到零并 toast 条数；写入一条带 subject/类别/到期日 → 当场落到对应分组；改类别为 event 后条目挪到事件段；到期日已过的那条挂「已过」徽标；检索态按分数平铺不分组（行首多一列相关度）；「立即遗忘扫描」返回「到期 a · 淡出 b · 超限 c · 合并 d（剩 N 条）」；手机端表头隐藏、类别/命中/到期列折进行内，操作按钮仍点得到
 [PASS] web_tools         # 元宝 SearchPro：`Response.Pages` 里每条 JSON 字符串 → 行（逐条再解一次；标题/摘录去 HTML 实体、`date` 归一成 `published`、没 `url` 的丢掉、`passage` 缺才退 `content`）、参数口径（`Cnt` 按 k 向上取 10/20/30/40/50 五档并封顶 50、`Mode`/`Site` 没配不传、`mode` 非 0/1/2 拒绝、`Query` 超 1500 字节按字节截且半个汉字丢掉、`Authorization: Bearer` 与端点地址）、错误码翻人话（key 无效/未开通/欠费/太频繁/参数不合法，含 `{Code}` 与 `{Response.Error.Code}` 两种错误体、HTTP 403 与连不上/非 JSON）、**HTTP 200 + `Response.Error` = 报错**（没有 Error 的空 Pages 才回 `[]`）、`api_key` 没填不下发且一个请求都不发、每日配额（3 次放行第 4 次拦住且拦住那次不占额度、跨天归零、坏文件当 0、写不回仍放行、填 0 不限也不写文件、`run()` 到顶时一个请求都不发且换了实例=重启仍认）；HTML 正文提取与编码识别、超时/体积/字符限制、SSRF 拒绝回环/内网/保留地址与 file://；published 归一函数各格式都认（ISO、中英文月名、`2026-09-29 00:00:00`，认不出回空）；关键词字面重合度 <0.3 判为不沾边→返回 note 且不去抓正文（`……` 这类拆不出词的不判、空结果不误标），相干结果不带 note；search read=true 并发抓前 3 条正文（单页失败只标 content_error）；fetch urls 批量最多 5 个并回 N/M 成功；浏览器兜底（只拦到 BLOCK_STATUSES 那批码才走 `_render_pages`，404 不走；一次调用最多补 BROWSER_MAX_PAGES 页；没装 playwright 时错误里既留原状态码又给出装法；`browser_render=false` 一个浏览器都不起；`_guard_route` 用真 `_assert_public_url` 掐掉内网/元数据/`file://` 并 abort 图片字体，逐跳重做校验）；两条道都没进去时 `content_error` 带「旧快照」那句 
 [PASS] web_live          # 用本地 `tool/web/config.json` 里的元宝 key 真实调用两次（`王者荣耀 新英雄 2026` / `北京 天气 2026年11月4日`），各回 3 条且都对题；实测 `site` 是站点名、`date` 多为空、错误都在 `Response.Error`——解析口径与文档就是这么对不上，改这块前先看代码注释
