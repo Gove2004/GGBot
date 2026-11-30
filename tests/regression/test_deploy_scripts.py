@@ -107,12 +107,13 @@ must = [".git/", ".github/", ".venv/", "__pycache__/", "*.pyc", "config.json",
         "tool/media/emoji/", "tool/media/audio/", "tool/web/search_usage.json"]
 for m in must:
     check(f"清单排掉 {m}", f"- {m}" in rules)
-# 表情目录现在代码和素材同级：整目录排掉，再逐行放行代码；旧的 tool/media/emoji/ 留在清单里，
-# 否则 --delete 会在服务器跑搬迁脚本之前把线上素材删掉
+# 表情目录现在代码和素材同级：整目录排掉，再逐行放行代码与初始表情包；
+# 旧的 tool/media/emoji/ 留在清单里，否则 --delete 会在服务器跑搬迁脚本之前把线上素材删掉
 check("整目录排掉 tool/emoji/**", "- tool/emoji/**" in rules)
 inc = [ln[2:] for ln in rules if ln.startswith("+ ")]
-check("只放行表情目录的 .py 与配置模板",
-      sorted(inc) == sorted(["tool/emoji/*.py", "tool/emoji/config.example.json"]), inc)
+check("只放行表情目录的 .py、配置模板与初始表情包",
+      sorted(inc) == sorted(["tool/emoji/*.py", "tool/emoji/config.example.json",
+                             "tool/emoji/stickers/", "tool/emoji/stickers/**"]), inc)
 check("放行行排在 - tool/emoji/** 之前（rsync 首个匹配生效，与 .gitignore 的最后匹配相反）",
       min(rules.index(f"+ {p}") for p in inc) < rules.index("- tool/emoji/**"))
 
@@ -155,6 +156,7 @@ for name in sorted(p.name for p in (ROOT / "tool" / "emoji").glob("*.py")) + ["c
     check(f"清单放行 tool/emoji/{name}", is_sent(f"tool/emoji/{name}"))
 for name in ["index.json", "config.json", "vectors.json", "usage.json", "sticker.png"]:
     check(f"清单排掉 tool/emoji/{name}", not is_sent(f"tool/emoji/{name}"))
+check("初始表情包跟着代码一起同步", is_sent("tool/emoji/stickers/happy.png"))
 check("清单排掉 tests/ 整个目录", not is_sent("tests/run_regression.py")
       and not is_sent("tests/regression/test_bash.py"))
 check("清单排掉 temp/ 整个目录", not is_sent("temp/logs/ggbot.log"))

@@ -8,11 +8,14 @@
 - *.db-wal
 - *.db-shm
 - *.db.bak-*
+- db/memory_identity_migration_*.json
 - .bot.lock
 - temp/
 - tests/
 + tool/emoji/*.py
 + tool/emoji/config.example.json
++ tool/emoji/stickers/
++ tool/emoji/stickers/**
 - tool/emoji/**
 - tool/media/emoji/
 - tool/media/audio/

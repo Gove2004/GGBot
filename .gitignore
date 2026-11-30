@@ -25,6 +25,8 @@ logs/
 db/.bot.lock
 # 数据库备份（含完整对话数据，仅本地保留，切勿提交）
 db/ggbot.db.bak-*
+# 记忆迁移报告（含记忆原文/歧义清单，仅本地保留）
+db/memory_identity_migration_*.json
 
 # 富媒体临时落地目录（图片/语音/视频附件）与本地验证脚本
 temp/
@@ -32,7 +34,7 @@ temp/
 tests/regression/_*
 
 # Tool 本地素材/用户数据（体积大或含个人音频，仅本地保留；索引与配置结构见 README）
-# 表情分类目录既是代码也是素材库：整目录忽略，只放行四个代码文件、索引与配置模板
+# 表情分类目录既是代码也是素材库：整目录忽略，只放行代码文件、索引、配置模板与初始表情包
 tool/emoji/**
 !tool/emoji/__init__.py
 !tool/emoji/emoji.py
@@ -40,6 +42,8 @@ tool/emoji/**
 !tool/emoji/_emoji_match.py
 !tool/emoji/index.json
 !tool/emoji/config.example.json
+!tool/emoji/stickers/
+!tool/emoji/stickers/**
 tool/media/audio/*.wav
 # 元宝搜索的当天用量计数（按次计费，发版会重启进程，计数要留在服务器上；本地运行数据，不进仓库）
 tool/web/search_usage.json
