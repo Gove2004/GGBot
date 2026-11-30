@@ -231,8 +231,6 @@
   background: var(--recess);
 }
 .table-wrap.tall { max-height: calc(100vh - 238px); }
-/* 会话页顶部的作息表是概览，不抢下面主从布局的高度 */
-.table-wrap.compact { max-height: 220px; }
 .table { width: 100%; border-collapse: collapse; font-size: var(--fs-3); }
 .table th {
   position: sticky; top: 0; z-index: 1;

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
-from ggbot.core.storage import READ_READ, REPLY_NONE, Storage  # noqa: E402
+from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.web import server  # noqa: E402
 from tool import ToolExecutor  # noqa: E402
 
@@ -178,13 +178,9 @@ assert store.files() is cached, "目录没再变时 TTL 内复用同一次扫描
 assert "dropped.png" not in {x["file"] for x in files()}, "删掉的图刷新后就没了"
 print("[PASS] scan_cache")
 
-# ---- 9) 消息流页下线，仪表盘只留会话清单 ----
-storage.add_message(
-    "group:AAAABBBB11112222", "user", "s1", "在吗", None, "m1", 1, None, False, False,
-    read_state=READ_READ, reply_state=REPLY_NONE, sender_name="小林",
-)
+# ---- 9) 消息流页与仪表盘会话表都下线，会话状态只在会话页左侧列表 ----
 dash = client.get("/api/page/dash")
-assert dash.status_code == 200 and set(dash.json()) == {"sessions"}, dash.text
+assert dash.status_code == 200 and dash.json() == {}, dash.text
 
 html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
 assert 'data-page="emojis"' in html and 'id="page-emojis"' in html

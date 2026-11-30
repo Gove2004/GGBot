@@ -8,8 +8,8 @@
    写操作照旧按资源走（POST/PUT/DELETE），改完由调用方 reloadPage() 把这一页重新拉回来。 */
 
 /* 只有这几页的数据会自己变，才值得挂着定时器；其余页面进出才拉。
-   日志要跟得上滚动，仪表盘和任务的倒计时/逾期得走着看。 */
-const PAGE_LIVE = { dash: 5000, task: 5000, logs: 1000 };
+   日志要跟得上滚动，任务的倒计时/逾期得走着看；仪表盘读数由 shell 每秒那份负责。 */
+const PAGE_LIVE = { task: 5000, logs: 1000 };
 
 /* 每页的参数从它自己的控件读出来：轮询和手工刷新拉的是同一份口径，不会两套筛法。
    日志一次多少行不由前端报数——后端 LOG_LINES_DEFAULT 说了算，前端要筛就只筛级别和会话。 */
@@ -51,7 +51,8 @@ const PAGE_HOLD = {
 
 /* 一页一个渲染入口；后端给了哪份数据就画哪块，共用的那份（sessions）由 setSessions 一次喂饱 */
 const PAGE_RENDER = {
-  dash: (d) => setSessions(d.sessions),
+  // 仪表盘全是 shell 读数，没有需要随页面快照重画的块
+  dash: (d) => {},
   logs: (d) => renderLogs(d.logs),
   sessions: (d) => { setSessions(d.sessions); renderSessionsPage(d.timeline); },
   task: (d) => { setSessions(d.sessions); renderTaskPage(d.tasks); },

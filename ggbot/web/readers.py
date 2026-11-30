@@ -259,7 +259,7 @@ async def _ds_permissions(p, q: _Q) -> dict:
 
 
 PAGES: dict[str, list] = {
-    "dash": [_ds_sessions],
+    "dash": [],
     "logs": [_ds_logs],
     "sessions": [_ds_sessions, _ds_timeline],
     "task": [_ds_sessions, _ds_tasks],

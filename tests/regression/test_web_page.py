@@ -189,7 +189,7 @@ print(f"[PASS] 读只剩 {len(gets)} 条 GET，写入 {len(writes)} 条按资源
 # 浏览器后台标签会把长寿命 setInterval 节流到分钟级，实测数不出秒数，只能在测试里钉住这份节奏
 live = dict(re.findall(r"(\w+): (\d+)",
                        re.search(r"const PAGE_LIVE = \{[^}]*\}", read_js("refresh.js")).group(0)))
-assert live == {"dash": "5000", "task": "5000", "logs": "1000"}, f"会自己变的页只有这三张：{live}"
+assert live == {"task": "5000", "logs": "1000"}, f"会自己变的页只有这两张：{live}"
 poll = read_js("poll.js")
 assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一次"
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"

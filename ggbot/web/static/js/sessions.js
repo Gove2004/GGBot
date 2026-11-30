@@ -1,12 +1,11 @@
 "use strict";
 
 /* ================= 会话 ================= */
-/* 会话清单是四页共用的一份数据：写进 state 后，列表、任务下拉和仪表盘表格都从它画 */
+/* 会话清单是会话、任务等页共用的一份数据：写进 state 后，列表和任务下拉都从它画 */
 function setSessions(rows) {
   state.sessions = Array.isArray(rows) ? rows : [];
   populateSessionSelects();
   renderSessions();
-  renderSessionStatus();
 }
 
 /* 「会话」页：默认画全局时间线，点某个会话才切换到它的原始记录。

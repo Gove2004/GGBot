@@ -70,7 +70,6 @@ function renderStatus(s) {
 
   qs("#m-online").textContent = s.online_sessions != null ? s.online_sessions : "—";
   qs("#m-pending").textContent = s.waiting_count != null ? s.waiting_count : "—";
-  renderSessionStatus();
 }
 
 function renderStats(d) {
@@ -132,27 +131,5 @@ function renderEnv(env) {
   set("#env-log-file", `${env.temp}/logs/ggbot.log`);
   set("#env-db", env.db);
   set("#env-temp", env.temp);
-}
-
-function renderSessionStatus() {
-  const body = qs("#session-status-body");
-  if (!body) return;
-  const live = {};
-  ((state.status && state.status.sessions) || []).forEach((x) => { live[x.sid] = x; });
-  const row = (sid, l, pending) => `<tr>
-      <td>${sessChip(sid)}</td>
-      <td>${stateBadge(l.state)}<span class="cell-note">${esc(reasonLabel(l.reason))}</span></td>
-      <td class="col-num ${pending ? "warn" : "muted"}">${pending == null ? "—" : pending}</td>
-      <td class="col-num mono">${l.remaining_sec != null ? Math.max(0, Math.round(l.remaining_sec)) + "s" : "—"}</td>
-      <td class="muted small">${fmtAgo(l.idle_sec)}</td>
-    </tr>`;
-  let rows = state.sessions.slice(0, 20).map((s) => {
-    const l = (s.live && s.live.state) ? s.live : (live[s.id] || { state: "offline", reason: "idle", remaining_sec: 0, idle_sec: null });
-    return row(s.id, l, s.waiting_count || 0);
-  });
-  if (!rows.length) {
-    rows = ((state.status && state.status.sessions) || []).slice(0, 20).map((l) => row(l.sid, l, null));
-  }
-  body.innerHTML = rows.join("") || '<tr><td colspan="5" class="empty">暂无会话</td></tr>';
 }
 
