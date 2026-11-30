@@ -23,6 +23,9 @@ TMP.mkdir(parents=True, exist_ok=True)
 from ggbot.core.storage import Storage  # noqa: E402
 
 DB = TMP / "g.db"
+# 旧版本留下的测试库可能没有新的记忆列；每次重建，避免把迁移问题混进版本徽标用例
+for p in (DB, Path(str(DB) + "-wal"), Path(str(DB) + "-shm")):
+    p.unlink(missing_ok=True)
 storage = Storage(DB)
 
 

@@ -163,6 +163,7 @@ class TurnDecider:
             ctx_msg = msgs[-1] if msgs else {}
             actor = await asyncio.to_thread(
                 self.perms.resolve, ctx_msg.get("sender"), ctx_msg.get("sender_name"))
+            ctx["source_msg_id"] = ctx_msg.get("msg_id")
         ctx["actor"] = actor
         if actor["level"] <= 0:
             return ""

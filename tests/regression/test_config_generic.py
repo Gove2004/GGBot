@@ -68,10 +68,10 @@ def test_embedding_optional(tmp: Path):
     assert mem.enabled is False and mem.client is None
     sid = storage.get_or_create_session("c2c:TEST0001", "c2c")
     mid = mem.add("小明喜欢喝美式，不加糖", session_id=sid)
-    hits = mem.search("小明喜欢喝什么", k=3, session_id=sid)
+    hits = mem.search("小明喜欢喝什么", k=3)
     assert hits and hits[0]["id"] == mid, hits
     mem.update(mid, content="小明喜欢喝拿铁")
-    assert mem.search("拿铁", session_id=sid)
+    assert mem.search("拿铁")
     assert mem.sweep() == {"expired": 0, "faded": 0, "over_cap": 0, "merged": 0, "total": 1}
     assert mem.embed_status()["enabled"] is False
     assert not storage.get_memory(mid)["embedding"]

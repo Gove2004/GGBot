@@ -23,9 +23,10 @@ from pathlib import Path
 
 # 再导出：调用方与测试仍从 ggbot.core.storage 取这些名字，拆分不改调用面
 from ggbot.core.storage_meta import (  # noqa: F401
+    MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION, MEMORY_SCOPES,
     SCHEMA, READ_READ, READ_UNREAD, REPLY_ANSWERED, REPLY_BACKLOG, REPLY_FAILED,
     REPLY_NONE, REPLY_SKIPPED, REPLY_STATES, _memory_filter, _now, _row_to_dict,
-    _task_filter, subject_key,
+    _task_filter, split_subject_label, subject_key,
 )
 from ggbot.core.storage_dao import (
     ActorDAO, MemoryDAO, MessageDAO, SendDAO, SessionDAO, TaskDAO,
@@ -40,7 +41,15 @@ class _StorageBase:
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         with self._conn() as c:
-            c.executescript(SCHEMA)
+            try:
+                c.executescript(SCHEMA)
+            except sqlite3.OperationalError as e:
+                if "subject_id" in str(e) or "no such column" in str(e):
+                    raise RuntimeError(
+                        "旧库缺少记忆身份列；请先停服务并运行 "
+                        "`python deploy/migrate_memory_identity.py --db <db路径>`"
+                    ) from e
+                raise
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:

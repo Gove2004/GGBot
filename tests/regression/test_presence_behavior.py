@@ -1,10 +1,10 @@
-"""在场感回退后的行为回归：只保留喊名唤醒与记忆注入元信息。
+"""在场感回退后的行为回归：只保留喊名唤醒与上下文标签。
 
 - 活动续期已回退：群友说话不再抬在线倒计时（续期仍只挂「自己发出去」）；
 - 积压多话头已回退：自然上线只把最后一条当话头，其余只读；
 - 空闲主动开口已回退：决策层/入站不再有主动回合入口，配置白名单不再含相关键；
 - 喊名唤醒保留：离线喊名字（不@）上线；
-- 记忆注入保留归属/类别/时效元信息与 160 字截断，且只有一条注入路径。
+- 记忆不再自动注入（只用 memory_search 工具查）；历史与实时消息都带 [时:分] 前缀。
 """
 import asyncio
 import atexit
@@ -84,47 +84,25 @@ async def main():
     await pm.inbound.cancel_window(sid)
     print("OK 积压回退：只回最后一条，其余只读")
 
-    # ---------- 记忆注入保留元信息，且只有一条路径 ----------
-    class MemStub:
-        def __init__(self, hits):
-            self.hits = hits
-
-        def search(self, query, limit, sid, min_score, touch):
-            return self.hits
-
+    # ---------- 记忆不再自动注入，只在工具里查；新消息带 [时:分] ----------
     class StoreStub:
-        def __init__(self, rows):
-            self.rows = rows
-
-        def list_memories(self, session_id=None, limit=10, offset=0, subject=None, kind=None):
-            return self.rows
-
-        def get_recent_messages(self, sid, n):
-            return []
-
-        def get_archive_cursor(self, sid):
-            return 0
-
         def get_global_cursor(self):
             return 0
 
         def get_recent_messages_global(self, limit=1024, after_id=0):
-            return []
+            return [{"id": 1, "session_id": "group:C", "role": "user", "sender": "u9",
+                     "sender_name": "小星", "content": "旧消息", "ts": "2026-11-30 00:10:00"}]
 
-    hits = [
-        {"content": "喜欢喝奶茶" * 30, "subject": "u9", "type": "profile", "ts": "2026-11-01 10:00:00"},
-        {"content": "约好周末开黑", "subject": "", "type": "event", "expires_at": "2026-12-01 00:00:00"},
-    ]
-    ctx = ContextBuilder(make_cfg({}), StoreStub(hits), StubLLM(), MemStub(hits))
-    block = await ctx.memory_block("group:C", "奶茶")
-    assert "[u9·档案·2026-11-01]" in block, block
-    assert "[事件·到期2026-12-01]" in block, block
-    assert len(block.splitlines()[1]) <= 200, "正文应截断在放宽后的上限内"
-    assert not hasattr(ctx, "initiative_digest"), "主动回合的记忆分支应已删除"
-    asm = await ctx.assemble("group:C", [{"sender": "u9", "sender_name": "小星", "content": "在吗"}],
-                             overflow=0)
+    ctx = ContextBuilder(make_cfg({}), StoreStub(), StubLLM())
+    assert not hasattr(ctx, "memory_block"), "固定注入的入口应已删除"
+    asm = await ctx.assemble("group:C", [{"sender": "u9", "sender_name": "小星",
+                                          "content": "在吗", "session_id": "group:C",
+                                          "ts": "2026-11-30 00:14:00"}], overflow=0)
     assert asm.messages[-1]["content"].startswith("你收到了一条新消息")
-    print("OK 记忆整合：元信息保留，注入只留 memory_block 一条路径")
+    assert "[00:14] [群聊C] [小星#u9] 在吗" in asm.messages[-1]["content"], asm.messages[-1]
+    assert asm.messages[1]["content"] == "[00:10] [群聊C] [小星#u9] 旧消息", asm.messages[1]
+    assert all(m["role"] != "system" for m in asm.messages[1:]), "上下文里不再有记忆段"
+    print("OK 记忆不再固定注入：上下文只有历史与本轮消息，新消息带 [时:分]")
 
     # ---------- 空闲主动开口已回退 ----------
     _, p = make_pm({}, db=_DB)

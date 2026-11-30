@@ -70,13 +70,16 @@ async def test_context_split():
     storage, pm = make_pm({}, db=ROOT / "ctx.db")
     sid = storage.get_or_create_session("c2c:CTXUSER0001", "c2c")
     storage.add_message(sid, "user", "CTXUSER0001", "旧问题A", msg_id="m1",
-                        reply_state=REPLY_ANSWERED, read_state="read")
-    storage.add_message(sid, "assistant", "bot", "旧回答A")
+                        reply_state=REPLY_ANSWERED, read_state="read",
+                        ts="2026-11-30 00:10:00")
+    storage.add_message(sid, "assistant", "bot", "旧回答A", ts="2026-11-30 00:11:00")
     # 离线期间读进上下文、没单独回复的一条：已读 + 不需要回复
     storage.add_message(sid, "user", "CTXUSER0001", "旧问题B", msg_id="m2",
-                        read_state="read", reply_state=REPLY_NONE)
+                        read_state="read", reply_state=REPLY_NONE,
+                        ts="2026-11-30 00:12:00")
     cur = {"session_id": sid, "sender": "CTXUSER0001", "content": "新问题C", "msg_id": "m3",
-           "msg_seq": 1, "is_at": True, "passive_ok": True, "attachments": []}
+           "msg_seq": 1, "is_at": True, "passive_ok": True, "attachments": [],
+           "ts": "2026-11-30 00:14:00"}
     storage.add_message(sid, "user", "CTXUSER0001", "新问题C", msg_id="m3")
 
     orig = decision_mod.agent_loop
@@ -87,10 +90,14 @@ async def test_context_split():
         decision_mod.agent_loop = orig
 
     msgs = captured["messages"]
-    assert msgs[1] == {"role": "user", "content": "[私聊CTXUSER0] [CTXUSER0] 旧问题A"}, msgs[1]
-    assert msgs[2] == {"role": "assistant", "content": "[私聊CTXUSER0] [我] 旧回答A"}, msgs[2]
-    assert msgs[3] == {"role": "user", "content": "[私聊CTXUSER0] [CTXUSER0] 旧问题B"}, msgs[3]
+    assert msgs[1] == {"role": "user",
+                       "content": "[00:10] [私聊CTXUSER0] [CTXUSER0] 旧问题A"}, msgs[1]
+    assert msgs[2] == {"role": "assistant",
+                       "content": "[00:11] [私聊CTXUSER0] [我] 旧回答A"}, msgs[2]
+    assert msgs[3] == {"role": "user",
+                       "content": "[00:12] [私聊CTXUSER0] [CTXUSER0] 旧问题B"}, msgs[3]
     assert msgs[-1]["content"].startswith("你收到了一条新消息"), msgs[-1]
+    assert "[00:14] [私聊CTXUSER0] [CTXUSER0] (艾特了你) 新问题C" in msgs[-1]["content"], msgs[-1]
     assert "新问题C" in msgs[-1]["content"] and "旧问题A" not in msgs[-1]["content"], msgs[-1]
     print("[PASS] context_split  历史与本轮分开，待处理的那条只出现在本轮")
     storage.close()

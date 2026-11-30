@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 
 from ggbot.core.runtime_stats import runtime
+from ggbot.core.storage_meta import split_subject_label
 from ggbot.llm.memory import IMPORTANCE_MAX, IMPORTANCE_MIN, clamp_importance, kind_of
 
 logger = logging.getLogger("ggbot.llm")
@@ -297,11 +298,13 @@ class LLMClient:
         宁缺毋滥：一段聊天通常只有一两条值得记，提多了库会被琐碎事实淹掉。
         """
         prompt = (
-            "下面是聊天记录。请提取值得长期记住的信息，每条一个对象：\n"
+            "下面是带时间、会话和发送者标签的聊天记录。请提取值得长期记住的信息，每条一个对象：\n"
             "- content：一句完整的中文，自带主语，脱离上下文也能看懂\n"
             '- kind："profile" = 某个人的当前状态（叫法、身份、喜好、脾气、住处、最近在忙的事）；'
             '"event" = 发生过的一件事（约定、决定、已经发生的时刻）\n'
-            "- subject：这条是关于谁的，写聊天记录里用的名字；说不清是谁就留空\n"
+            "- subject：这条是关于谁的，抄聊天记录里发送者标签的完整写法（如 `小明#54019C24`）；"
+            "没有 #id 时才写裸名字；说不清是谁就留空\n"
+            "- 不同 [群聊…]/[私聊…] 里的同名的人不是同一个人：subject 必须带 id，别把 A 群的事写到 B 群的人身上\n"
             f"- importance：{IMPORTANCE_MIN}-{IMPORTANCE_MAX}，默认 2；关系到约定/状态变化给 3，对方明确说过重要给 4-5\n"
             '- expires_in_days：自带截止日期的事（如"周五交稿""下周三考试"）给天数，其余留空\n'
             "宁缺毋滥：不记寒暄、口头禅、玩笑、一次性问答和重复内容；同一个人这一段只出一条 profile（写最新状态）；"
@@ -326,11 +329,17 @@ class LLMClient:
                 days = int(item.get("expires_in_days"))
             except (TypeError, ValueError):
                 days = None
+            raw_subject = str(item.get("subject") or "").strip()
+            display, tag = split_subject_label(raw_subject)
+            if tag:
+                subject = f"{(display or '')[:max(1, 39 - len(tag))]}#{tag}"
+            else:
+                subject = (display or "")[:40]
             out.append({
                 "content": content[:500],
                 # 类别与重要度的取值归记忆那一层管，这里只负责把模型的输出落到同一份口径上
                 "kind": kind_of(str(item.get("kind") or "").strip().lower()),
-                "subject": str(item.get("subject") or "").strip()[:40],
+                "subject": subject,
                 "importance": clamp_importance(item.get("importance")),
                 "expires_in_days": days if days and 1 <= days <= 3650 else None,
             })

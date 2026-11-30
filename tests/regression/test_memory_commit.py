@@ -91,6 +91,19 @@ check("update_row", contents(s), ["小明现在只喝拿铁"])
 check("one_call_per_batch", len(llm.calls), 1)
 check("saw_old_entry", llm.calls[0]["known"][0]["content"], "小明喜欢喝美式")
 
+# ---------- 2b) 模型把 update 指到同名另一个人：身份不匹配，改按新增 ----------
+s = new_store()
+s.storage.set_actor("AAAAAAAA0001", 2, name="小明")
+s.storage.set_actor("BBBBBBBB0001", 2, name="小明")
+s.commit([fact("小明喜欢喝美式", subject="小明#AAAAAAAA")])
+s.llm = FakeLLM([{"i": 1, "action": "update", "target": 1,
+                  "content": "小明现在只喝拿铁"}])
+out = s.commit([fact("小明改喝拿铁了", subject="小明#BBBBBBBB")])
+check("cross_id_update_rejected", (out["written"], out["updated"]), (1, 0))
+check("cross_id_rows", len(s.storage.get_all_memories()), 2)
+by_oid = {r["subject_id"]: r["content"] for r in s.storage.get_all_memories()}
+check("cross_id_old_untouched", by_oid["AAAAAAAA0001"], "小明喜欢喝美式")
+
 # ---------- 3) drop：同样的话不再写一遍 ----------
 s = new_store()
 s.commit([fact("小红在准备考研")])

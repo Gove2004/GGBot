@@ -183,14 +183,15 @@ def cmd_memory_list(storage: Storage, memory: MemoryStore, sid: str | None, limi
         )
 
 
-def cmd_memory_search(memory: MemoryStore, query: str, k: int, sid: str | None) -> None:
-    hits = memory.search(query, k, sid, None)
+def cmd_memory_search(memory: MemoryStore, query: str, k: int) -> None:
+    hits = memory.search(query, k)
     if not hits:
         print("没有找到相关记忆")
         return
     for h in hits:
         subject = f"/{h['subject']}" if h.get("subject") else ""
-        print(f"{h['score']:.4f}  [{h['kind']}{subject}]  {h['content']}")
+        src = f" @{h.get('source_session')}" if h.get("source_session") else ""
+        print(f"{h['score']:.4f}  [{h['kind']}{subject}{src}]  {h['content']}")
 
 
 def cmd_memory_add(memory: MemoryStore, content: str, kind: str, subject: str | None,
@@ -392,10 +393,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--kind", default=None, choices=list(KIND_LABELS))
     sp.add_argument("--limit", type=int, default=50)
 
-    sp = msub.add_parser("search", help="语义检索记忆")
+    sp = msub.add_parser("search", help="语义检索记忆（整本台账，不分会话）")
     sp.add_argument("query")
     sp.add_argument("--k", type=int, default=5)
-    sp.add_argument("--session", default=None)
 
     sp = msub.add_parser("add", help="写入记忆（先和库里相关的旧条目比，判新增还是改写）")
     sp.add_argument("content")
@@ -504,7 +504,7 @@ def main() -> None:
             if args.mem_cmd == "list":
                 cmd_memory_list(storage, memory, sid, args.limit, args.subject, args.kind)
             elif args.mem_cmd == "search":
-                cmd_memory_search(memory, args.query, args.k, sid)
+                cmd_memory_search(memory, args.query, args.k)
             elif args.mem_cmd == "add":
                 cmd_memory_add(memory, args.content, args.kind, args.subject,
                                args.importance, sid, args.expires_days)

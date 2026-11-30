@@ -148,7 +148,7 @@ d = r.json()
 assert (d["batches"], d["messages"], d["written"]) == (3, 40, 3), d
 assert d["ok"] is True and d["cursor"] == ids[-1], d
 assert len(llm.calls) == 3, "40 条 / 每批 16 = 3 次提炼（16+16+8）"
-assert len(archive_mem.batches) == 3 and archive_mem.batches[0][1] is None
+assert len(archive_mem.batches) == 3 and archive_mem.batches[0][1] == G
 assert storage.get_session(G)["message_count"] == 40, "转记忆不删消息，面板还要看时间线"
 assert storage.get_global_cursor() == ids[-1], "游标推进到最新一条"
 assert not archiver._tasks, "整库归档结束后不留占位"
@@ -166,7 +166,7 @@ r = archive()
 assert r.status_code == 200, r.text
 d = r.json()
 assert (d["batches"], d["messages"]) == (2, 30), d
-assert archive_mem.batches[-1][1] is None, "全局归档写入的记忆不再挂会话"
+assert archive_mem.batches[-1][1] == H, "单会话批次应把来源会话写进记忆"
 assert storage.get_global_cursor() == ids_h[-1]
 print("[PASS] archive_cross_session", "H 的 30 条并入同一游标，2 批消化")
 

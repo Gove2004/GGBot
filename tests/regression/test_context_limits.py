@@ -1,7 +1,7 @@
 """上下文组装 / 积压上限 / token 口径回归测试（本地临时）。
 
-新口径：请求 = 静态人设 + 历史窗口（按条数截断，默认 1024）+ 相关记忆（最多 3 条，尾部注入）
-+ 本轮消息；会话摘要与 system 里的工具提示词都已去掉。
+新口径：请求 = 静态人设 + 历史窗口（按条数截断，默认 1024，每条带 [时:分]）
++ 本轮消息；相关记忆不再自动注入（只用 memory_search 工具查）；会话摘要与 system 里的工具提示词都已去掉。
 """
 import asyncio
 import sys
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ggbot.core.presence as pm_mod  # noqa: F401 - 包级再导出，顺带确认对外名字还在
 import ggbot.core.presence.decision as decision_mod
 from ggbot.core.outbox import Outbox
-from ggbot.core.presence import MEMORY_BLOCK, SYSTEM_TEMPLATE, PresenceManager
+from ggbot.core.presence import SYSTEM_TEMPLATE, PresenceManager
 from ggbot.core.storage import READ_READ, REPLY_ANSWERED, REPLY_NONE, Storage
 
 
@@ -48,8 +48,8 @@ class StubMemory:
         ]
         self.queries = []
 
-    def search(self, query, k=3, session_id=None, min_score=None, touch=False):
-        self.queries.append((query, k, session_id, min_score, touch))
+    def search(self, query, k=3, min_score=None, touch=False):
+        self.queries.append((query, k, min_score, touch))
         return self.hits[:k]
 
 
@@ -76,9 +76,11 @@ async def main():
 
     for i in range(80):
         storage.add_message(sid, "user", "u1", f"第{i}轮问题：" + "聊" * 40, msg_id=f"h{i}u",
-                            read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="小明")
+                            read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="小明",
+                            ts=f"2026-11-30 00:{i % 60:02d}:00")
         storage.add_message(sid, "assistant", "bot", f"第{i}轮回答：" + "好" * 40, msg_id=f"h{i}a",
-                            read_state=READ_READ, reply_state=REPLY_NONE)
+                            read_state=READ_READ, reply_state=REPLY_NONE,
+                            ts=f"2026-11-30 00:{i % 60:02d}:10")
 
     # ---------- 默认口径 ----------
     default = make_pm(storage, {})
@@ -109,37 +111,38 @@ async def main():
     msgs = [{
         "session_id": sid, "content": "现在几点了", "msg_id": "cur1",
         "sender": "u1", "sender_name": "小明", "is_at": True, "passive_ok": True,
+        "ts": "2026-11-30 00:14:00",
     }]
     await pm.decision._agent_loop(sid, msgs, {"session_id": sid})
 
     messages = captured["messages"]
     assert messages[0] == {"role": "system", "content": SYSTEM_TEMPLATE}, "首段必须是原样静态人设"
     assert messages[-1]["content"].startswith("你收到了一条新消息"), messages[-1]
+    assert "[00:14] [群聊TESTGROU] [小明#u1] (艾特了你) 现在几点了" in messages[-1]["content"], messages[-1]
     assert all("{memory_digest}" not in m["content"] and "{tool_hints}" not in m["content"]
                for m in messages), "人设不再带占位符"
-    body = messages[1:-2]
+    body = messages[1:-1]
     assert len(body) == 128, len(body)
     assert body[-1] == {"role": "assistant",
-                        "content": "[群聊TESTGROU] [我] 第79轮回答：" + "好" * 40}, body[-1]
+                        "content": "[00:19] [群聊TESTGROU] [我] 第79轮回答：" + "好" * 40}, body[-1]
     assert body[0]["role"] == "user" and body[0]["content"].startswith(
-        "[群聊TESTGROU] [小明#u1] 第16轮问题"), body[0]
+        "[00:16] [群聊TESTGROU] [小明#u1] 第16轮问题"), body[0]
     assert "更早的对话摘要" not in json_dumps(messages), "请求里不再有摘要段"
-    digest = messages[-2]
-    assert digest["role"] == "system" and digest["content"].startswith(MEMORY_BLOCK), digest
-    assert mem.queries and mem.queries[0][0] == "现在几点了" and mem.queries[0][1] == 3, mem.queries
+    assert all(m["role"] != "system" for m in messages[1:]), "记忆段已彻底退出上下文"
+    assert mem.queries == [], "固定注入已删除：组装上下文不再自己检索记忆"
     assert captured["base_len"] == 1 + 128, captured["base_len"]
     total = pm.llm.estimate_messages_tokens(messages)
     print("[PASS] context_assembly",
-          f"system=静态 历史={len(body)}/128 记忆=1 段 本轮=1 total={total}")
+          f"system=静态 历史={len(body)}/128 本轮=1 无记忆段 total={total}")
 
-    # 没有命中记忆时不注入这一段
+    # 即便记忆库里能搜到东西，也不自动注入；检索只由模型调 memory_search 触发
     pm_nomem = make_pm(storage, {"max_history_messages": 128, "archive_enabled": False},
-                       StubMemory(hits=[]))
+                       StubMemory(hits=[{"content": "不该出现在上下文里"}]))
     captured.clear()
     await pm_nomem.decision._agent_loop(sid, msgs, {"session_id": sid})
     assert len(captured["messages"]) == 1 + 128 + 1, len(captured["messages"])
-    assert captured["messages"][-2]["role"] == "assistant", "无命中时记忆段整个消失"
-    print("[PASS] memory_block_optional", "无命中就不多出这一段")
+    assert "不该出现在上下文里" not in json_dumps(captured["messages"])
+    print("[PASS] memory_not_injected", "记忆命中也不自动进上下文")
 
     # 前缀稳定性 + 全局合并时间线：人设段跨会话逐字节一致，历史里两个会话的标签都在
     sid2 = storage.get_or_create_session("c2c:U2", "c2c")

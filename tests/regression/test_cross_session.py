@@ -33,6 +33,7 @@ def new_store():
     for p in (db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
         p.unlink(missing_ok=True)
     storage = Storage(db)
+    storage.set_actor("AAAAAAAA0001", 2, name="小明")
     m = object.__new__(MemoryStore)
     m.cfg = SimpleNamespace(memory={"max_memories": 800, "forget_after_days": 90,
                                     "sweep_every_writes": 1000, "reconcile": False})
@@ -44,7 +45,7 @@ def new_store():
     return m
 
 
-def fact(content, subject="小明"):
+def fact(content, subject="小明#AAAAAAAA"):
     return {"content": content, "kind": "profile", "subject": subject, "importance": 3}
 
 
@@ -85,7 +86,7 @@ async def main():
     # ---------- 1) 记忆全局可读：A 群记的 B 群搜得到 ----------
     m = new_store()
     m.commit([fact("小明喜欢喝美式，不加糖")], session_id="group:a")
-    hits = m.search("小明喜欢喝什么", k=3, session_id="group:b")
+    hits = m.search("小明喜欢喝什么", k=3)
     check("memory_global_read", len(hits) >= 1, True)
     # ---------- 2) 同 subject 跨群写入即归并（全局去重，不留两条） ----------
     m.commit([fact("小明喜欢喝美式，不加糖")], session_id="group:b")
@@ -184,6 +185,16 @@ async def main():
                    "actor": ctx["actor"]},
                   "[群聊G1] [小明#54019C24] 你好")
     check("tag_strip_sender", bot.calls[0]["content"], "你好")
+    # 时间标签照抄也剥
+    bot.calls.clear()
+    await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                   "actor": ctx["actor"]},
+                  "[00:14] [群聊G1] [小明#54019C24] 你好")
+    check("tag_strip_time", bot.calls[0]["content"], "你好")
+    bot.calls.clear()
+    await ob.send({"session_id": G, "target": "G1", "scene": "group",
+                   "actor": ctx["actor"]}, "我[00:14]才睡")
+    check("tag_strip_inline_time_kept", bot.calls[0]["content"], "我[00:14]才睡")
     # 纯数字 id 的方括号正文不误剥（id 需含字母才认作发送者标签）
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",

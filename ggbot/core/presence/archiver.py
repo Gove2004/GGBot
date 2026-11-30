@@ -14,6 +14,7 @@ import asyncio
 import logging
 
 from ggbot.core.presence.context import fmt_archive
+from ggbot.util.session import session_label
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -89,31 +90,54 @@ class HistoryArchiver:
             if await self._to_memory_global(batch) is None:
                 return
 
+    @staticmethod
+    def _segments(batch: list[dict]) -> list[list[dict]]:
+        """按连续会话切段：一段只有一个来源会话，event 的作用域才不会随批次边界漂移。"""
+        out: list[list[dict]] = []
+        for m in batch:
+            if out and out[-1][0].get("session_id") == m.get("session_id"):
+                out[-1].append(m)
+            else:
+                out.append([m])
+        return out
+
     async def _to_memory_global(self, batch: list[dict]) -> dict | None:
-        """把一批全局最旧历史提炼进记忆（记忆本身全局），推进全局游标。"""
+        """把一批全局最旧历史提炼进记忆，推进全局游标。
+
+        批次里可能夹着多个会话：按连续会话切段，每段用自己的来源会话提炼与写入。
+        于是 event 的作用域是确定的（有来源会话 → 只在该会话可见，无会话 → global），
+        不再因为一次恰好跨群就整批变成全局事件。
+        """
         tally = {"messages": len(batch), "written": 0, "updated": 0, "retired": 0}
-        transcript = fmt_archive(batch)
-        if not transcript:
-            self.storage.set_global_cursor(batch[-1]["id"])
-            return tally
-        try:
-            facts = await asyncio.to_thread(self.llm.extract_memories, transcript, session="全局")
-        except Exception as e:  # noqa: BLE001
-            logger.warning("全局历史归档提炼失败 n=%d: %s", len(batch), e)
-            return None
-        if not facts:
-            self.storage.set_global_cursor(batch[-1]["id"])
-            return tally
-        try:
-            out = await asyncio.to_thread(self.memory.commit, facts, None)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("全局历史归档写入记忆失败: %s", e)
-            return None
+        for seg in self._segments(batch):
+            transcript = fmt_archive(seg)
+            if not transcript:
+                continue
+            source_session = seg[0].get("session_id")
+            try:
+                facts = await asyncio.to_thread(
+                    self.llm.extract_memories, transcript,
+                    session=session_label(source_session) if source_session else "全局")
+            except Exception as e:  # noqa: BLE001
+                logger.warning("全局历史归档提炼失败 n=%d: %s", len(seg), e)
+                return None
+            if not facts:
+                continue
+            for f in facts:
+                f["source_session"] = source_session
+                if not f.get("session_id"):
+                    f["session_id"] = source_session
+            try:
+                out = await asyncio.to_thread(self.memory.commit, facts, source_session)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("全局历史归档写入记忆失败: %s", e)
+                return None
+            for key in ("written", "updated", "retired"):
+                tally[key] += out[key]
         self.storage.set_global_cursor(batch[-1]["id"])
         logger.info("全局历史归档 %d 条消息 → 记忆 新增 %d · 改写 %d · 作废 %d",
-                    len(batch), out["written"], out["updated"], out["retired"])
-        return {**tally, "written": out["written"], "updated": out["updated"],
-                "retired": out["retired"]}
+                    len(batch), tally["written"], tally["updated"], tally["retired"])
+        return tally
 
     async def archive_all_global(self) -> dict:
         """面板「整理进记忆」：把全局游标之后的全部历史分批提炼进记忆。

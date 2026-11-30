@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import uuid
 
-from ggbot.core.storage_meta import _memory_filter, _now, subject_key
+from ggbot.core.storage_meta import (
+    MEMORY_SCOPE_GLOBAL, MEMORY_SCOPES, _memory_filter, _now, subject_key,
+)
 
 
 class MemoryDAO:
@@ -19,14 +21,22 @@ class MemoryDAO:
         embedding: bytes | None = None,
         subject: str | None = None,
         expires_at: str | None = None,
+        subject_id: str | None = None,
+        source_session: str | None = None,
+        source_msg_id: str | None = None,
+        scope: str = MEMORY_SCOPE_GLOBAL,
     ) -> str:
         mid = uuid.uuid4().hex[:16]
+        if scope not in MEMORY_SCOPES:
+            scope = MEMORY_SCOPE_GLOBAL
         with self._lock, self._conn() as c:
             c.execute(
                 "INSERT INTO memories(id, session_id, type, content, embedding, importance, ts,"
-                " subject, expires_at, hit_count) VALUES(?,?,?,?,?,?,?,?,?,0)",
+                " subject, subject_id, source_session, source_msg_id, scope, expires_at, hit_count)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
                 (mid, session_id, type_, content, embedding, importance, _now(),
-                 subject_key(subject), expires_at),
+                 subject_key(subject), subject_id, source_session, source_msg_id, scope,
+                 expires_at),
             )
         return mid
 
@@ -79,8 +89,17 @@ class MemoryDAO:
         subject: str | None = None,
         expires_at: str | None = None,
         type_: str | None = None,
+        subject_id: str | None = None,
+        subject_id_set: bool = False,
+        scope: str | None = None,
+        source_session: str | None = None,
+        source_msg_id: str | None = None,
     ) -> None:
-        """按字段更新；subject / expires_at 允许写成空值（清空归属或到期时间），其余字段 None 表示不动。"""
+        """按字段更新；subject / expires_at 允许写成空值（清空归属或到期时间），其余字段 None 表示不动。
+
+        subject_id 用单独的 subject_id_set 开关：空串/None 本身也可能是「清空身份」，
+        不能用 None 同时表示「不动」。
+        """
         with self._lock, self._conn() as c:
             if content is not None:
                 c.execute("UPDATE memories SET content=? WHERE id=?", (content, memory_id))
@@ -92,6 +111,17 @@ class MemoryDAO:
                 c.execute("UPDATE memories SET type=? WHERE id=?", (type_, memory_id))
             if subject is not None:
                 c.execute("UPDATE memories SET subject=? WHERE id=?", (subject_key(subject), memory_id))
+            if subject_id_set:
+                c.execute("UPDATE memories SET subject_id=? WHERE id=?",
+                          (subject_id or None, memory_id))
+            if scope is not None:
+                c.execute("UPDATE memories SET scope=? WHERE id=?", (scope, memory_id))
+            if source_session is not None:
+                c.execute("UPDATE memories SET source_session=? WHERE id=?",
+                          (source_session or None, memory_id))
+            if source_msg_id is not None:
+                c.execute("UPDATE memories SET source_msg_id=? WHERE id=?",
+                          (source_msg_id or None, memory_id))
             if expires_at is not None:
                 c.execute("UPDATE memories SET expires_at=? WHERE id=?",
                           (expires_at or None, memory_id))

@@ -85,7 +85,7 @@ def to_str(v) -> str:
     return json.dumps(v, ensure_ascii=False)
 
 
-# 上下文标签只该出现在输入里：历史每条带 [群聊xxxxxxxx]/[私聊xxxxxxxx] + [我]/[昵称#id]。
+# 上下文标签只该出现在输入里：历史每条带 [时:分] + [群聊xxxxxxxx]/[私聊xxxxxxxx] + [我]/[昵称#id]。
 # 模型会照抄这个格式进回话（可能换成全角括号、标签后再跟个冒号），出站前把这类标签剥掉。
 # 发送者短 id 要求 8 位十六进制且至少含一个字母：`[版本#20241129]` 这种纯数字正文不会被误剥
 # （QQ openid 是十六进制串，纯数字前缀极少；用字母作判据换掉正文被吃掉的更大风险）。
@@ -93,13 +93,23 @@ _INNER = r"[ \t]*"
 _TAG_WORD = (
     rf"(?:群聊|私聊|系统){_INNER}[0-9A-Za-z]{{1,12}}"
     r"|我"
+    rf"|\d{{1,2}}:\d{{2}}"
+    r"|--:--"
     rf"|[^\]#\n【】]{{1,32}}#{_INNER}(?=[0-9A-Fa-f]{{0,7}}[A-Fa-f])[0-9A-Fa-f]{{8}}"
 )
 _BRACKETED_TAG = rf"[\[【]{_INNER}(?:{_TAG_WORD}){_INNER}[\]】]"
+# 句中的时间可能是正文（"我[00:14]才睡"），只剥行首的时间标签；群/人标签句中照剥
+_TAG_WORD_NO_TIME = (
+    rf"(?:群聊|私聊|系统){_INNER}[0-9A-Za-z]{{1,12}}"
+    r"|我"
+    rf"|[^\]#\n【】]{{1,32}}#{_INNER}(?=[0-9A-Fa-f]{{0,7}}[A-Fa-f])[0-9A-Fa-f]{{8}}"
+)
+_BRACKETED_TAG_NO_TIME = rf"[\[【]{_INNER}(?:{_TAG_WORD_NO_TIME}){_INNER}[\]】]"
 # 行首：可叠多层（`[群聊x] [我] 正文`），标签后允许跟一个冒号
 CONTEXT_TAG_RE = re.compile(rf"^\s*{_BRACKETED_TAG}{_INNER}[：:]?{_INNER}")
 # 句中照抄：同样的标签夹在正文里也剔除，替换成一个空格避免两侧文字粘住
-INLINE_CONTEXT_TAG_RE = re.compile(rf"{_INNER}{_BRACKETED_TAG}{_INNER}[：:]?{_INNER}")
+INLINE_CONTEXT_TAG_RE = re.compile(
+    rf"{_INNER}{_BRACKETED_TAG_NO_TIME}{_INNER}[：:]?{_INNER}")
 
 
 def strip_context_tags(s: str) -> str:

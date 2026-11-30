@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ggbot.core.storage import REPLY_ANSWERED, Storage
 from ggbot.core.outbound import Outbound
 from ggbot.core.presence.context import fmt_archive, fmt_user_messages, sender_label
+from ggbot.util.text import strip_context_tags
 from ggbot.qq.bot import (
     QQBot,
     _RichC2CMessage,
@@ -188,20 +189,28 @@ with tempfile.TemporaryDirectory() as td:
     check("mark_read_takes_waiting", st.mark_backlog_read(["mq2"]) == 1)
     st.close()
 
-# 6. 上下文格式：昵称 + 稳定的 8 位 id（只认昵称就是「分不清人」的根源）
+# 6. 上下文格式：时间 + 昵称 + 稳定的 8 位 id（只认昵称就是「分不清人」的根源）
 msgs = [
-    {"sender": MEMBER_OPENID, "sender_name": "小明", "content": "你好"},
-    {"sender": "C" * 32, "sender_name": None, "content": "无昵称"},
-    {"sender": "D" * 32, "sender_name": "小明", "content": "撞昵称的另一个人"},
+    {"sender": MEMBER_OPENID, "sender_name": "小明", "content": "你好",
+     "ts": "2026-11-30 00:14:00"},
+    {"sender": "C" * 32, "sender_name": None, "content": "无昵称",
+     "ts": "2026-11-30 09:05:00"},
+    {"sender": "D" * 32, "sender_name": "小明", "content": "撞昵称的另一个人",
+     "ts": "2026-11-30 21:30:00"},
 ]
 text = fmt_user_messages(msgs)
+check("fmt_time", "[00:14] [系统00000000] [小明#AAAAAAAA] 你好" in text, text)
 check("fmt_tagged", "[小明#AAAAAAAA] 你好" in text, text)
 check("fmt_fallback", "[CCCCCCCC] 无昵称" in text, text)
 check("fmt_same_name_diff_id", "[小明#DDDDDDDD] 撞昵称的另一个人" in text, text)
 check("sender_label_fallback", sender_label(msgs[1]) == "CCCCCCCC")
 check("sender_label_tagged", sender_label(msgs[0]) == "小明#AAAAAAAA")
 # 归档提炼那一路不带标签：subject 要的是「谁」，不是「谁#id」
-check("archive_plain_no_tag", fmt_archive([msgs[0]]) == "[小明] 你好", fmt_archive([msgs[0]]))
+check("archive_with_tag", fmt_archive([msgs[0]]) == "[00:14] [系统00000000] [小明#AAAAAAAA] 你好",
+      fmt_archive([msgs[0]]))
+# 出站剥上下文标签：没有可用时间时上下文写 [--:--]，照抄回来也要剥掉
+check("strip_dash_time", strip_context_tags("[--:--] [群聊TEST] [我] 早安") == "早安",
+      strip_context_tags("[--:--] [群聊TEST] [我] 早安"))
 
 # 7. 入库的展示名以 actors 表为准（面板/权限页改过的叫法优先于这次带来的 QQ 昵称）
 sys.path.insert(0, str(Path(__file__).resolve().parent))

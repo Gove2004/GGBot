@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS messages(
@@ -64,6 +65,10 @@ CREATE TABLE IF NOT EXISTS memories(
     importance INTEGER DEFAULT 1,
     ts TEXT,
     subject TEXT,
+    subject_id TEXT,
+    source_session TEXT,
+    source_msg_id TEXT,
+    scope TEXT NOT NULL DEFAULT 'global',
     hit_count INTEGER DEFAULT 0,
     last_hit_at TEXT,
     expires_at TEXT
@@ -101,6 +106,8 @@ CREATE INDEX IF NOT EXISTS idx_messages_msg_id ON messages(msg_id);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_reply ON messages(reply_state, session_id);
 CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
+CREATE INDEX IF NOT EXISTS idx_memories_subject_id ON memories(subject_id);
+CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(name);
 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_ts);
 CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id, status);
 """
@@ -134,6 +141,30 @@ def subject_key(name: str | None) -> str | None:
     """
     s = " ".join(str(name or "").split())
     return s[:40] or None
+
+
+_SUBJECT_TAG_RE = re.compile(r"^(?P<name>.*?)[#＃](?P<tag>[0-9A-Fa-f]{6,12})$")
+
+
+def split_subject_label(name: str | None) -> tuple[str | None, str | None]:
+    """拆「昵称#短id」：返回 (展示名, id 前缀)。没有标签时 id 为 None。
+
+    上下文里的人是 `小明#54019C24`；记忆的 subject 只存展示名，稳定 id 另存 subject_id。
+    只在尾巴确实是 6~12 位十六进制时才认作标签，避免把「C#入门」这类正常昵称拆坏。
+    """
+    s = " ".join(str(name or "").split()).strip()
+    if not s:
+        return None, None
+    m = _SUBJECT_TAG_RE.match(s)
+    if m:
+        display = (m.group("name") or "").strip()
+        return (display[:40] or None), m.group("tag").upper()
+    return s[:40] or None, None
+
+
+MEMORY_SCOPE_GLOBAL = "global"
+MEMORY_SCOPE_SESSION = "session"
+MEMORY_SCOPES = (MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION)
 
 
 def _task_filter(session_id: str | None, status: str | None,

@@ -53,7 +53,7 @@ class StubMemory:
         self.batches = []  # [(facts, session_id)]
         self.fail = False
 
-    def search(self, query, k=3, session_id=None, min_score=None, touch=False):
+    def search(self, query, k=3, min_score=None, touch=False):
         return []
 
     def commit(self, facts, session_id=None):
@@ -133,7 +133,7 @@ CTX = {"max_history_messages": 128, "archive_batch_messages": 16,
 
 async def main():
     db = Path(__file__).resolve().parent / "_archive_test.db"
-    for p in (db, Path(str(db) + "-wal"), Path(str(db) + "-shm")):
+    for p in Path(__file__).resolve().parent.glob("_archive_test*.db*"):
         p.unlink(missing_ok=True)
     storage = Storage(db)
     _fresh_dbs = [db]
@@ -179,7 +179,8 @@ async def main():
     assert len(llm.calls) == 4, f"64 条按 16 一批 = 4 次提炼，实际 {len(llm.calls)}"
     assert storage.get_global_cursor() == ids[63], storage.get_global_cursor()
     assert len(mem.facts) == 8 and sorted({f["kind"] for f in mem.facts}) == ["event", "profile"]
-    assert mem.batches[0][1] is None and mem.facts[0]["subject"] == "小明"
+    assert mem.batches[0][1] == sid and mem.facts[0]["subject"] == "小明", \
+        "单会话批次应把来源会话写进记忆"
     assert "小明" in llm.calls[0]
 
     # 下一轮：窗口真的缩到 64，且留下的正是原先最新的一半（尾巴逐字节不动 → 缓存前缀稳定）
@@ -216,6 +217,28 @@ async def main():
     assert len(llm.calls) == 4, len(llm.calls)
     assert storage.get_global_cursor() == ids[191], storage.get_global_cursor()
     print("[PASS] archive_retry", "失败停在首批不推进游标，下一轮同一批重试补完")
+    storage.close()
+
+    # ---------- 跨会话批次按连续会话分段：每段各自一个来源，event 作用域不漂移 ----------
+    storage = fresh()
+    sid_a = storage.get_or_create_session("group:SEGA", "group")
+    sid_b = storage.get_or_create_session("group:SEGB", "group")
+    storage.add_message(sid_a, "user", "u1", "A 说了一句", read_state=READ_READ,
+                        reply_state=REPLY_ANSWERED, sender_name="小明")
+    storage.add_message(sid_b, "user", "u2", "B 说了一句", read_state=READ_READ,
+                        reply_state=REPLY_ANSWERED, sender_name="小红")
+    last = storage.add_message(sid_a, "user", "u1", "A 又说一句", read_state=READ_READ,
+                               reply_state=REPLY_ANSWERED, sender_name="小明")
+    mem_seg, llm_seg = StubMemory(), StubLLM()
+    pm_seg = make_pm(storage, dict(CTX), mem_seg, llm_seg)
+    batch = storage.get_archive_batch_global(0, last + 1, 10)
+    await pm_seg.archiver._to_memory_global(batch)
+    assert [b[1] for b in mem_seg.batches] == [sid_a, sid_b, sid_a], \
+        f"按连续会话切成三段，实际 {[b[1] for b in mem_seg.batches]}"
+    assert len(llm_seg.calls) == 3, len(llm_seg.calls)
+    assert all(f.get("source_session") == sid for facts, sid in mem_seg.batches for f in facts)
+    assert storage.get_global_cursor() == last, storage.get_global_cursor()
+    print("[PASS] cross_session_segments", "跨会话批次按连续会话分段，每段写各自来源会话")
     storage.close()
 
     # ---------- 游标远远落后：先把没进过窗口的最旧历史补进记忆，不跳过 ----------

@@ -68,9 +68,11 @@ def store(rows, cfg=None, enabled=False):
     return m
 
 
-def mk(mid, kind="profile", importance=3, age=0.0, subject=None, hits=0, expires=None, vec=None):
+def mk(mid, kind="profile", importance=3, age=0.0, subject=None, hits=0, expires=None,
+       vec=None, subject_id=None, session_id=None):
     return {
-        "id": mid, "session_id": None, "type": kind, "content": mid, "subject": subject,
+        "id": mid, "session_id": session_id, "type": kind, "content": mid, "subject": subject,
+        "subject_id": subject_id, "scope": "global",
         "importance": importance, "ts": days_ago(age), "hit_count": hits,
         # 命中时间按「上次想起就是那天」算，淡出判定看的是距最后一次被提起过了多久
         "last_hit_at": days_ago(age) if hits else None, "expires_at": expires,
@@ -181,9 +183,9 @@ check("usage_storage_untouched", len(s.storage.rows), 7)
 a = mk("A", "profile", 5, age=0, vec=unit(1.0))
 b = mk("B", "profile", 2, age=0, vec=unit(0.97))
 c = mk("C", "profile", 3, age=0, vec=unit(0.5))
-# 无主/无会话的行现在按行隔离，不参与全库合并；要测合并得给身份
+# 无主/无会话的行现在按行隔离，不参与全库合并；要测合并得给稳定身份
 for r in (a, b, c):
-    r["subject"] = "小明"
+    r["subject"], r["subject_id"] = "小明", "MING"
 s = store([a, b, c], enabled=True)
 out = s.sweep(threshold=0.95)
 check("merge_counts", (out["merged"], out["total"]), (1, 2))
@@ -207,35 +209,43 @@ y = mk("y", "event", 5, vec=unit(1.0))
 y["session_id"] = "group:b"
 s = store([x, y], enabled=True)
 check("merge_cross_session_kept", s.sweep(threshold=0.95)["merged"], 0)
-# 同名跨群：v3.7 记忆全局，同一 subject 跨 session 归并成一条（A 群记的 B 群也认）
-p = mk("p", "profile", 5, vec=unit(1.0))
-p["subject"], p["session_id"] = "小明", "group:a"
-q = mk("q", "profile", 5, vec=unit(1.0))
-q["subject"], q["session_id"] = "小明", "group:b"
+# 同名跨群：同一 subject_id 跨 session 归并成一条（A 群记的 B 群也认）
+p = mk("p", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING",
+       session_id="group:a")
+q = mk("q", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING",
+       session_id="group:b")
 s = store([p, q], enabled=True)
-check("merge_same_subject_cross_session", s.sweep(threshold=0.95)["merged"], 1)
+check("merge_same_id_cross_session", s.sweep(threshold=0.95)["merged"], 1)
+# 同名不同 id：哪怕正文/向量一样也不合并
+p2 = mk("p2", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING_A",
+        session_id="group:a")
+q2 = mk("q2", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING_B",
+        session_id="group:b")
+s = store([p2, q2], enabled=True)
+check("same_name_diff_id_kept", s.sweep(threshold=0.95)["merged"], 0)
 
 # ---------- 9) 未启用向量：按 bigram 包含度合并（原来直接跳过，重复只增不减） ----------
-ka = mk("KA", "profile", 5, subject="小明")
+ka = mk("KA", "profile", 5, subject="小明", subject_id="MING")
 ka["content"] = "小明喜欢喝奶茶"
-kb = mk("KB", "profile", 2, subject="小明")
+kb = mk("KB", "profile", 2, subject="小明", subject_id="MING")
 kb["content"] = "小明喜欢喝奶茶，尤其冰的"
-kc = mk("KC", "profile", 3, subject="小红")
+kc = mk("KC", "profile", 3, subject="小红", subject_id="HONG")
 kc["content"] = "小红喜欢喝奶茶"
 s = store([ka, kb, kc], enabled=False)
 out = s.sweep()
 check("keyword_merge", (out["merged"], out["total"]), (1, 2))
 check("keyword_merge_keeps_important", s.storage.deleted, ["KB"])
 check("keyword_cross_subject_kept", [r["id"] for r in s.storage.rows], ["KA", "KC"])
-dup = s._text_near("小明喜欢喝奶茶", "profile", "小明", None, s.storage.rows, 0.95)
+dup = s._text_near("小明喜欢喝奶茶", "profile", "小明", None, s.storage.rows, 0.95,
+                  subject_id="MING")
 check("text_near_hits", dup[0]["id"], "KA")
 
 # ---------- 9b) 取代候选同 subject 取最近，而不是库序前几条 ----------
-old = mk("OLD", "profile", 3, age=10, subject="小明")
-new = mk("NEW", "profile", 3, age=0, subject="小明")
+old = mk("OLD", "profile", 3, age=10, subject="小明", subject_id="MING")
+new = mk("NEW", "profile", 3, age=0, subject="小明", subject_id="MING")
 s = store([old, new], enabled=False)
-cand = s._candidates({"content": "小明换了口味", "subject": "小明", "session_id": None},
-                     None, s.storage.rows)
+cand = s._candidates({"content": "小明换了口味", "subject": "小明",
+                      "subject_id": "MING", "session_id": None}, None, s.storage.rows)
 check("candidates_recent_first", cand[0]["id"], "NEW")
 
 # ---------- 10) 日志行措辞 ----------
