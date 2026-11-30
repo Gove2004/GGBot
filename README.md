@@ -553,7 +553,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」：载
    - `profile`（人物档案）：某个人的当前状态——叫法、喜好、脾气、住处、最近在忙什么。同一个 `subject_id` 的档案只认最新说法，**新事实会改写/作废旧事实，读时也只返回最新一条**，清理时不按年龄删；同名不同 id 不并档
    - `event`（事件流水）：发生过的一件事——约定、决定、已经发生的时刻。按时间追加，靠到期与淡出退场
 
-   > 类别的取值与叫法、重要度的区间只有 `ggbot/llm/memory.py` 一份（`KIND_LABELS` / `IMPORTANCE_MIN` / `IMPORTANCE_MAX`，脏值由 `kind_of` / `clamp_importance` 收进区间）：`memory_add` 的 schema、归档提示词里那行说明、CLI 的 `--kind/--importance`、面板的类别下拉与 ★ 数、400 提示语全从这一份拼出来。库里这一列仍叫 `type`，对外一律称 `kind`。
+   > 类别的取值与叫法、重要度的区间只有 `ggbot/llm/memory.py` 一份（`KIND_LABELS` / `IMPORTANCE_MIN` / `IMPORTANCE_MAX`，脏值由 `kind_of` / `clamp_importance` 收进区间）：`memory_add` 的 schema、归档提示词里那行说明、CLI 的 `--kind/--importance`、面板的 ★ 数、400 提示语全从这一份拼出来。库里这一列仍叫 `type`，对外一律称 `kind`。面板的「记忆」页只做平铺台账：不显示类别/归属，也不按人分组，新增与编辑只填内容、★、到期日。
    AI 通过 `memory_add` 主动沉淀、`memory_search` 回忆；窗口满时 Presence 还会把**窗口最旧的一段**按每批 `archive_batch_messages`（默认 64）条交给 LLM 提炼成结构化事实（每条带 kind/subject/importance/expires_in_days，**每批最多 3 条、宁缺毋滥**：同一个人一段只出一条 profile，没有后续意义的事不记）写入记忆，一次事件最多消化 `archive_overflow_messages`（默认 512）条，后台执行、不阻塞回复；游标之后、这批之前的消息从此不进历史，窗口于是从 1024/1024 回到 512/1024。面板「会话」页的「整理进记忆」走同一条提炼/写入路径（`HistoryArchiver.archive_all_global`），只是不限消化量：从全局游标一直分批消化到最新一条为止，消息本身保留、只推进游标；某批失败就停在那里、游标停在失败处（回 409），不会「记忆没写成、游标先飞了」。记忆**不再自动注入上下文**：需要回忆时由模型调 `memory_search`。记忆只有一本台账，不按会话/来源隔离——在哪个群学的、从哪个群问，查到的都是同一批。工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/ts/expires_at` 元信息、正文按需截断；这样每轮上下文只装对话本身，不会把一批可能无关的旧条目固定塞给模型。
 
 - **写入 = 先判取代**：一批新事实先各自找出库里相关的旧条目（整库向量近邻 ≥0.55 取前 5 条 ∪ 同 `subject_id` **按时间倒序**最近 8 条——档案是滚动更新的，拿库序前几条会把旧状态送给模型、最新那条反而看不到；没有 id 才退回同名），**整批一次**交给 LLM 判 `new`（写进去）/ `update`（同一件事的新说法，改写那条）/ `drop`（不值得记）+ `retire`（这条让哪些旧条目作废，只允许「状态已变、约定已完成、说法互相矛盾」，不因"不太相关"就删）。判定失败（没配 LLM、模型乱答、嵌入挂了）不影响写入：退回直写去重（余弦 ≥0.95；未配向量时按 bigram 包含度 ≥0.95，且只在同一 `subject_id` 内），最多多留一条近似记忆，由 sweep 的合并那一步兜住。面板与 CLI 的「写入记忆」走的是同一条 `commit` 路径。
@@ -568,7 +568,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」：载
   触发时机：启动时跑一次、面板「立即遗忘扫描」、CLI `memory sweep`；此外累计写入够 `sweep_every_writes`（默认 50）条时自动跑一次，但**自动那次跳过第 4 步**——前三步是纯本地筛选，合并要过一遍全库向量，不该拖慢对话回合。日志一行给出「记忆遗忘 到期 a · 淡出 b · 超限 c · 合并 d（共 N 条）」
 - **`reconcile=false`**：关掉取代判定，写入退回纯余弦去重（四种遗忘与保留分照旧）
 - **取代判定埋点（只观测、不改门控）**：每次真触发判定留两条 DEBUG——`记忆取代判定触发（累计第 N 次）: 新事实 X 条 · 候选旧条目 Y 条` 与 `记忆取代判定分布: update a · new b · drop c（覆盖 m/n 条）`。用来回答「这层判定到底多久跑一次、每次看几条、判出来什么」，评估它值不值；关掉 reconcile 或没有候选时一条不留。计数是进程内累计（`_reconcile_runs`），重启归零
-- **整组清理**：面板每个分组末尾的「清掉这一组」按「谁 / 哪类」删（profile 全局、event 按来源会话，面板不再按会话切）；`cli memory purge` 仍支持再加 `--session` 作运维口径。条件全空时**一条都不删**（清空整库走 `main.py --reset-db`）
+- **整组清理**：`delete_memories_by(subject/kind/session)` 按「谁 / 哪类」删（profile 全局、event 按来源会话）；面板不提供整组清理，只有行内编辑/删除，`cli memory purge` 支持 `--subject/--kind/--session` 作运维口径。条件全空时**一条都不删**（清空整库走 `main.py --reset-db`）
 - **高可用**：embedding 调用失败重试 2 次；`memory_search` 失败只让本次工具调用报错（模型可继续回话），不阻塞消息处理
 - **边界**：人设只有面板「人设」页那一份（存 `llm.system_prompt`），记忆层不再存第二份人设、也不做人设进化。`--reset-chat` 清 messages + sessions + 出站记账（锚点与发送回执；会话行连归档游标一起删）但**保留 memories**；`--reset-db` 先用 SQLite 在线备份 API 生成快照（`db/ggbot.db.bak-<时间戳>`，含 WAL 内最新数据），再删除整个数据库文件（messages / sessions / memories 全部清空），启动后重建空库；单会话清空只删该会话消息；记忆可单独增删改
 

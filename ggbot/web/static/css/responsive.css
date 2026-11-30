@@ -96,9 +96,6 @@
   .mem-band { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .mem-band > .eyebrow { display: none; }
   .memory-tools #mem-importance,
-  .memory-tools #mem-add-subject,
-  .memory-tools #mem-add-kind,
-  .memory-tools #mem-kind,
   .memory-tools #mem-add-expires { width: auto; flex: 1 1 118px; }
 
   /* 读数带在手机上收两列：分隔线还是靠那条 1px 的 gap，字号跟桌面同一档 */

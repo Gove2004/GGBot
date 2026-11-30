@@ -61,7 +61,6 @@ const state = {
   lockedName: "",
   logsRendered: false,
   personaMax: 0,
-  memKinds: {},
   memImpMin: 0,
   memImpMax: 0,
   taskItems: [],

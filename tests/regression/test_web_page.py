@@ -195,45 +195,40 @@ assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一�
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
 print(f"[PASS] 轮询：shell 1s + {live}")
 
-# ---- 8) memory.js：记忆是全局台账，同名跨群并成一组；超限提示只看整库这一条上限 ----
+# ---- 8) memory.js：记忆平铺，不显示类别/归属；超限提示只看整库这一条上限 ----
 node = shutil.which("node")
 assert node, "memory.js 行为断言需要 node"
 script = f"""
 const fs = require("fs"), vm = require("vm");
-globalThis.state = {{memUsage: null, memKinds: {{profile: "人物档案", event: "事件流水"}},
-                     memImpMin: 1, memImpMax: 5, memItems: []}};
+globalThis.state = {{memUsage: null, memImpMin: 1, memImpMax: 5, memItems: []}};
 globalThis.esc = (s) => String(s);
-globalThis.labelFromKey = (k) => k;
-globalThis.qs = () => ({{className: "", innerHTML: ""}});
+const nodes = {{}};
+globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", className: "",
+                                                      textContent: "", value: ""}});
 const src = fs.readFileSync({json.dumps(str(STATIC / "js" / "memory.js"))}, "utf8");
-vm.runInThisContext(src + "\\n;globalThis.__mem={{memScopes,memScopeLabel,groupFoot,memCap}};");
-const items = [];
-for (const sid of ["group:a", "group:b"]) {{
-  for (let i = 0; i < 4; i++) items.push({{kind: "profile", subject: "小明", session_id: sid, id: sid + i}});
+vm.runInThisContext(src + "\\n;globalThis.__mem={{memRow,paintMemories,memCap}};");
+const one = __mem.memRow({{content: "小明喜欢喝美式", subject: "阿泽", kind: "event",
+                           importance: 3, retention: 0.5, hit_count: 1, quiet_days: 0}});
+if (one.includes("阿泽") || one.includes("事件流水") || one.includes("未归属")) {{
+  throw new Error("记忆行还在展示类别/归属: " + one);
 }}
-const scopes = __mem.memScopes(items, "profile");
-if (scopes.length !== 1) throw new Error("同名跨群没并成一组： " + scopes.length);
-if (scopes[0].rows.length !== 8) throw new Error("组内条数不对");
-if (scopes[0].session) throw new Error("全局台账不该再按会话分组");
-const label = __mem.memScopeLabel("小明", "profile");
-if (label !== "关于 小明") throw new Error("组标签还带会话: " + label);
-const foot = __mem.groupFoot(label, 8, "小明", "profile");
-if (!foot.includes('data-subject="小明"') || foot.includes("data-session")) {{
-  throw new Error("组尾清理还按会话切: " + foot);
-}}
-let html = "", cls = "";
-globalThis.qs = () => ({{set innerHTML(v) {{ html = v; }}, set className(v) {{ cls = v; }},
-                        get innerHTML() {{ return html; }}, get className() {{ return cls; }}}});
+__mem.paintMemories([
+  {{id: "a", content: "第一条", importance: 3, retention: 0.5, hit_count: 1, quiet_days: 0}},
+  {{id: "b", content: "第二条", importance: 2, retention: 0.4, hit_count: 0, quiet_days: 1}},
+], 2, false);
+const html = nodes["#mem-body"].innerHTML;
+if (html.includes("关于") || html.includes("mem-group")) throw new Error("记忆列表还在分组: " + html);
+if ((html.match(/memory-edit/g) || []).length !== 2) throw new Error("两条记忆没平铺出来");
 globalThis.state.memUsage = {{max_memories: 800, countable: 700,
                               over_cap: 2, expired: 0, faded: 0}};
 __mem.memCap();
-if (!html.includes("超限 2 条待清理")) throw new Error("超限提示没出: " + html);
-if (html.includes("档案")) throw new Error("容量提示还在说每份档案上限: " + html);
-if (!cls.includes("warn")) throw new Error("超限提示样式没出: " + cls);
+const cap = nodes["#mem-cap"];
+if (!cap.innerHTML.includes("超限 2 条待清理")) throw new Error("超限提示没出: " + cap.innerHTML);
+if (!cap.className.includes("warn")) throw new Error("超限提示样式没出: " + cap.className);
 """
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)
 assert r.returncode == 0, (r.stdout + r.stderr)
-print("[PASS] memory.js 全局台账分组 + 超限提示")
+print("[PASS] memory.js 平铺无类别/归属 + 超限提示")
 
 print("\nweb_page: all checks passed")
 storage.close()

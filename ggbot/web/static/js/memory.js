@@ -1,23 +1,8 @@
 "use strict";
 
 /* ================= 记忆 ================= */
-/* 类别的取值与叫法、重要度的 ★ 区间都来自后端这份契约（页面数据的 kinds / importance_min|max），
-   选项、徽章、编辑框由它生成——面板不留第二份手写的数。 */
-function kindLabel(k) {
-  return (state.memKinds && state.memKinds[k]) || k || "";
-}
-/* 契约里的第一类是「档案」：按人分组、徽章不灰；其余类别各成一组、徽章走灰。
-   类别本身（有几个、叫什么）由后端 kinds 决定，这里不写死名字。 */
-function mainKind() {
-  return Object.keys(state.memKinds || {})[0];
-}
-function kindOptions(selected, withAll) {
-  const bits = withAll ? ['<option value="">全部类别</option>'] : [];
-  Object.keys(state.memKinds || {}).forEach((value) => {
-    bits.push(`<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(kindLabel(value))}</option>`);
-  });
-  return bits.join("");
-}
+/* 记忆就是一本平铺的台账：不分类别、不按人归属。
+   重要度的 ★ 区间由后端 importance_min|max 决定，面板不留第二份手写的数。 */
 function importanceOptions(selected) {
   const out = [];
   for (let i = state.memImpMin; i <= state.memImpMax; i++) {
@@ -25,7 +10,7 @@ function importanceOptions(selected) {
   }
   return out.join("");
 }
-/* 只在选项集合真变了的时候重建：一次页面刷新不该把用户刚挑好的类别与 ★ 数打回默认 */
+/* 只在选项集合真变了的时候重建：一次页面刷新不该把用户刚挑好的 ★ 数打回默认 */
 function syncOptions(sel, html, want) {
   if (!sel || sel.options.length === want) return;
   sel.innerHTML = html;
@@ -35,23 +20,16 @@ function clampImportance(value) {
   return Math.max(state.memImpMin, Math.min(state.memImpMax, n));
 }
 
-/* 记忆页一次拿到 {items,total,limits,kinds,importance_min/max,usage,searched}。
-   searched 是后端说的「这批按相关度检索」，前端据此换分组方式，不再自己猜；
-   检索时 kind 只能在这批命中里再筛——向量检索本身不认类别。 */
+/* 记忆页一次拿到 {items,total,limits,importance_min/max,usage,searched}。
+   searched 是后端说的「这批按相关度检索」，只影响表头文案，列表始终平铺。 */
 function renderMemories(d) {
-  const kind = qs("#mem-kind").value;
   state.memLimits = d.limits || {};
   state.memUsage = d.usage || null;
-  state.memKinds = d.kinds || {};
   state.memImpMin = d.importance_min;
   state.memImpMax = d.importance_max;
-  const values = Object.keys(state.memKinds);
-  syncOptions(qs("#mem-kind"), kindOptions(kind, true), values.length + 1);
-  syncOptions(qs("#mem-add-kind"), kindOptions(values[0], false), values.length);
   syncOptions(qs("#mem-importance"), importanceOptions(state.memImpMin),
               state.memImpMax - state.memImpMin + 1);
-  const items = d.items || [];
-  paintMemories(kind && d.searched ? items.filter((m) => m.kind === kind) : items, d.total, d.searched);
+  paintMemories(d.items || [], d.total, d.searched);
 }
 
 /* 临界提示只在记忆页出现：容量只有一条整库上限。
@@ -86,15 +64,12 @@ function memHead(total, isSearch) {
   const base = isSearch
     ? `检索 “${esc(state.memoryQuery)}” · ${state.memItems.length} 条结果`
     : `长期记忆 · 共 ${total == null ? state.memItems.length : total} 条`;
-  const limits = l.max_memories
-    ? ` · 整库上限 ${l.max_memories} · 事件 ${l.forget_after_days} 天不用就淡出`
-    : "";
+  const limits = l.max_memories ? ` · 整库上限 ${l.max_memories}` : "";
   qs("#mem-total").innerHTML = base + limits;
 }
 
 function memRow(m) {
   const imp = clampImportance(m.importance);
-  const kind = m.kind;
   const ret = Number(m.retention || 0).toFixed(2);
   const rel = m.score != null ? `<div class="score">相关 ${Number(m.score).toFixed(3)}</div>` : "";
   const expire = m.expires_at
@@ -103,7 +78,6 @@ function memRow(m) {
   return `<tr>
     <td><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</td>
     <td>${esc(m.content)}</td>
-    <td class="col-sm-hide"><span class="badge${kind === mainKind() ? "" : " gray"}">${esc(kindLabel(kind))}</span> ${m.subject ? esc(m.subject) : '<span class="muted small">未归属</span>'}</td>
     <td class="muted small col-sm-hide">${Number(m.hit_count) || 0} 次 · 安静 ${Number(m.quiet_days) || 0} 天</td>
     <td class="muted small col-sm-hide">${expire}</td>
     <td class="col-actions"><div class="row-actions">
@@ -113,73 +87,17 @@ function memRow(m) {
   </tr>`;
 }
 
-/* 记忆是全局台账（v4.0）：同名档案跨会话归并成一条，所以分组键只剩 subject。
-   仍然按人分组，是让「关于小林」和「还挂着哪些约定」各自成堆。 */
-function memScopes(items, main) {
-  const map = new Map();
-  for (const m of items || []) {
-    if ((m.kind || main) !== main) continue;
-    const subject = m.subject || "";
-    if (!map.has(subject)) map.set(subject, { subject, rows: [] });
-    map.get(subject).rows.push(m);
-  }
-  return [...map.values()].sort((a, b) => {
-    if (!a.subject) return 1;
-    if (!b.subject) return -1;
-    return a.subject.localeCompare(b.subject, "zh-CN");
-  });
-}
-
-function memScopeLabel(subject, kind) {
-  return subject ? `关于 ${subject}` : `未归属的${kindLabel(kind)}`;
-}
-
-// 组尾一行：整组清理的入口，只在这一组里有条目时才出现。
-function groupFoot(label, count, subject, kind) {
-  return `<tr class="mem-group">
-    <td colspan="6">
-      <span class="muted small">${esc(label)} · ${count} 条</span>
-      <button class="btn ghost small" data-action="memory-purge"
-        data-subject="${esc(subject || "")}" data-kind="${esc(kind)}">清掉这一组</button>
-    </td>
-  </tr>`;
-}
-
+/* 一律平铺：检索结果保持相关度顺序，普通列表保持写入时间倒序。 */
 function paintMemories(items, total, isSearch) {
   state.memItems = items || [];
   memHead(total, isSearch);
   memCap();
   const body = qs("#mem-body");
   if (!state.memItems.length) {
-    body.innerHTML = '<tr><td colspan="6" class="empty">暂无记忆</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty">暂无记忆</td></tr>';
     return;
   }
-  const main = mainKind();
-  const rowsOf = (k) => state.memItems.filter((m) => (m.kind || main) === k);
-  const extraKinds = Object.keys(state.memKinds).slice(1);
-  const html = [];
-  if (isSearch) {
-    // 检索结果是按相关度排的，按人分组会把分数顺序打乱
-    Object.keys(state.memKinds).forEach((k) => html.push(rowsOf(k).map(memRow).join("")));
-  } else {
-    const scopes = memScopes(state.memItems, main);
-    const named = scopes.filter((g) => g.subject);
-    for (const g of named) {
-      html.push(g.rows.map(memRow).join(""),
-                groupFoot(memScopeLabel(g.subject, main), g.rows.length, g.subject, main));
-    }
-    const loose = scopes.filter((g) => !g.subject);
-    for (const g of loose) {
-      html.push(g.rows.map(memRow).join(""),
-                groupFoot(memScopeLabel("", main), g.rows.length, "", main));
-    }
-    extraKinds.forEach((k) => {
-      const rows = rowsOf(k);
-      if (rows.length) html.push(rows.map(memRow).join(""),
-                                 groupFoot(kindLabel(k), rows.length, "", k));
-    });
-  }
-  body.innerHTML = html.join("");
+  body.innerHTML = state.memItems.map(memRow).join("");
 }
 
 async function addMemory() {
@@ -188,8 +106,6 @@ async function addMemory() {
   if (!content) return;
   const body = {
     content,
-    kind: qs("#mem-add-kind").value,
-    subject: qs("#mem-add-subject").value.trim(),
     importance: Number(qs("#mem-importance").value),
   };
   const expires = qs("#mem-add-expires").value;
@@ -197,7 +113,6 @@ async function addMemory() {
   try {
     const r = await api("/api/memories", { method: "POST", body });
     input.value = "";
-    qs("#mem-add-subject").value = "";
     qs("#mem-add-expires").value = "";
     const note = r.updated
       ? `已改写 ${r.updated} 条旧记忆`
@@ -219,14 +134,9 @@ async function searchMemories() {
 function openMemoryEdit(id) {
   const item = state.memItems.find((x) => x.id === id);
   if (!item) return;
-  /* 条目上的类别不在契约里（后端改过叫法）就落到契约的第一类，
-     选项与 ★ 数全部由 kinds / importance 区间生成，选中的那一项在生成时就标好。 */
-  const kind = state.memKinds[item.kind] ? item.kind : mainKind();
   openModal(
     "编辑记忆",
     `<label class="field"><span>内容</span><textarea id="mem-edit-content">${esc(item.content)}</textarea></label>
-     <label class="field"><span>类别</span><select id="mem-edit-kind" class="sel">${kindOptions(kind, false)}</select></label>
-     <label class="field"><span>关于谁</span><input id="mem-edit-subject" class="input" value="${esc(item.subject || "")}" placeholder="留空表示不归属具体的人"></label>
      <label class="field"><span>重要度</span><select id="mem-edit-importance" class="sel">${importanceOptions(clampImportance(item.importance))}</select></label>
      <label class="field"><span>到期日</span><input id="mem-edit-expires" class="input" type="date" value="${esc((item.expires_at || "").slice(0, 10))}"><span class="muted small">留空表示不过期</span></label>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
@@ -242,8 +152,6 @@ async function saveMemory(id) {
       method: "PUT",
       body: {
         content,
-        kind: qs("#mem-edit-kind").value,
-        subject: qs("#mem-edit-subject").value.trim(),
         importance: Number(qs("#mem-edit-importance").value),
         expires_at: qs("#mem-edit-expires").value || "",
       },
@@ -265,25 +173,9 @@ async function deleteMemory(id) {
   } catch (err) { toast(err.message, "error"); }
 }
 
-async function purgeMemory(subject, kind) {
-  const who = subject ? `关于「${subject}」的档案` : kindLabel(kind) || "这一类";
-  const params = new URLSearchParams();
-  if (subject) params.set("subject", subject);
-  if (kind) params.set("kind", kind);
-  const ok = await confirmAction("清掉这一组",
-    `删除${who}的全部记忆，删除后无法恢复，确定继续？`, "删除");
-  if (!ok) return;
-  try {
-    const r = await api(`/api/memories?${params}`, { method: "DELETE" });
-    toast(`已删除 ${r.removed || 0} 条`, "success");
-    reloadPage();
-    refreshShell();
-  } catch (err) { toast(err.message, "error"); }
-}
-
 async function sweepMemory() {
   const ok = await confirmAction("立即遗忘扫描",
-    "依次清掉：已到期的、很久没被想起的事件、超出上限的档案与整库最弱的条目，并合并近似重复的记忆。",
+    "依次清掉：已到期的、很久没被想起的、超出上限的与整库最弱的条目，并合并近似重复的记忆。",
     "开始扫描");
   if (!ok) return;
   try {

@@ -24,9 +24,7 @@ const PAGE_PARAMS = {
   },
   memory: () => {
     const p = {};
-    const kind = qs("#mem-kind").value;
     if (state.memoryUseSearch && state.memoryQuery) p.q = state.memoryQuery;
-    else if (kind) p.kind = kind;
     return p;
   },
   task: () => {

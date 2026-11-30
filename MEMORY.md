@@ -168,10 +168,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：新增任何读取路径先想清楚它算不算一次回忆，默认不记。
 - **记忆合并阈值随条数放宽**：0.95 起，每多 50 条降 0.01，最低 0.86（`ggbot/llm/memory.py`）。
   → 条数一多，同一件事的不同说法撞不上 0.95，固定阈值等于合并越来越无效；0.86 的下限防误合。CLI `--threshold` 显式给值时照用。
-- **面板的「记忆」页是全局台账，按人分组，每组末尾一个「清掉这一组」**，检索态按分数平铺不分组。
-  → 记忆是一本台账：不再有「会话作用域」筛选，profile/event 都全局可读，分组键仍是展示名 subject（稳定 id 存在行内，2026-11-30 起同名不同 id 不再自动并档）；
-  一屏 200 条平铺没法看，人要的是"关于小林的档案"和"还挂着哪些约定"。整组清理落在
-  `delete_memories_by(subject/kind/session)` 这一个函数上，面板只发 subject/kind，CLI `memory purge` 仍可加 session；
+- **面板的「记忆」页只是平铺台账**：不显示类别/归属，也不按人分组；新增/编辑只填内容、★、到期日。
+  → 用户要「记忆就是记忆」：面板不再提供类别筛选、归属输入和整组清理，行内只留编辑/删除；
+  面板写入不收 kind/subject，库里的旧字段仍兼容检索、CLI 与 `memory_add`，但不再出现在页面上。
+  整组清理仍由 `delete_memories_by(subject/kind/session)` 提供，归 CLI/运维使用；
   **条件全空就一条不删**，清空整库只有 `main.py --reset-db`。
 - **图片先描述再入库**：入站图片走识图，正文落成 `[图片]（描述）`；这个形状就是历史里的形状，模型学到的是"我看过了"。
 - **给模型看的名字带一条稳定的 8 位尾巴**：历史和本轮消息的每一行都写成 `[昵称#openid前8位]`（`context.sender_label`），
@@ -668,9 +668,9 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   带 params 的调用（刷新按钮、写完回读、人设页的「重载」）是明确要拉的，绕过这条限制；④ 写操作照旧按资源走，改完调 `reloadPage()`，
   不要在模块里自己拼「该刷哪几块」；⑤ **新增一页要同时动六处**（`index.html` 的 section、`index.html` 里挂进某一组的 nav 按钮、
   `util.js` 的 `PAGE_META`、`readers.py` 的 `_ds_*` 装载函数、`readers.py` 的 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；要自动刷新再补 `PAGE_LIVE`，页面上有筛选控件再补 `PAGE_PARAMS`。
-- **面板不留第二份手写数：这些契约量只在 Python 一处，页面从回包里渲染。** 类别有哪几种、叫什么（`kinds`）与重要度几星到几星（`importance_min/max`）归 `ggbot/llm/memory.py`（`KIND_LABELS` / `IMPORTANCE_MIN` / `IMPORTANCE_MAX`，脏值由 `kind_of` / `clamp_importance` 收进区间，库里那一列仍叫 `type`）；等级每档叫什么、上限到哪档、最高档叫什么归 `ggbot/core/auth.py`（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`，`readers.py` 的 `level_contract()` 是唯一出口，挂在 `page/tools` 与 `page/permissions` 的 `levels` 上，两页必须逐字节相等——工具页可能先于权限页打开，所以谁都得自己带）；人设最长多少字与设置白名单归 `ggbot/core/config.py`（`SYSTEM_PROMPT_MAX_CHARS` / `ALLOWED_SETTINGS` / `Config.apply_setting`）；`tool/admin/permissions.py` 的 `_default_level` 因为拿不到 `Permissions` 实例，自己读了同一条 `permissions.default_level`，但兜底数字只有 `DEFAULT_LEVEL` 一份；一页一次读多少行归 `ggbot/web/readers.py`（`LOG_LINES_DEFAULT` 等，前端不再传 `lines`，记忆页不再传 `limit`）。
+- **面板不留第二份手写数：这些契约量只在 Python 一处，页面从回包里渲染。** 类别有哪几种、叫什么（`KIND_LABELS`）与重要度几星到几星（`importance_min/max`）归 `ggbot/llm/memory.py`（`IMPORTANCE_MIN` / `IMPORTANCE_MAX`，脏值由 `kind_of` / `clamp_importance` 收进区间，库里那一列仍叫 `type`）；面板只消费 ★ 区间，类别/归属不再上屏；等级每档叫什么、上限到哪档、最高档叫什么归 `ggbot/core/auth.py`（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`，`readers.py` 的 `level_contract()` 是唯一出口，挂在 `page/tools` 与 `page/permissions` 的 `levels` 上，两页必须逐字节相等——工具页可能先于权限页打开，所以谁都得自己带）；人设最长多少字与设置白名单归 `ggbot/core/config.py`（`SYSTEM_PROMPT_MAX_CHARS` / `ALLOWED_SETTINGS` / `Config.apply_setting`）；`tool/admin/permissions.py` 的 `_default_level` 因为拿不到 `Permissions` 实例，自己读了同一条 `permissions.default_level`，但兜底数字只有 `DEFAULT_LEVEL` 一份；一页一次读多少行归 `ggbot/web/readers.py`（`LOG_LINES_DEFAULT` 等，前端不再传 `lines`，记忆页不再传 `limit`）。
   → 前端原来抄了第二遍（`personaMax = 20000`、`L0..L5` 的名字、六个 `<option value="n">★</option>`、类别的中文叫法、`lines: "400"`）：后端改白名单或等级口径时面板不会报错，只会安静地显示一份过期的数——这类 bug 看不见；改成"从契约生成"之后退化成一屏空白，看得见才不会漏。`admin_manage` 的口语表与它发给模型的等级说明、`help` 的档位数与「6 为永久锁」那句、CLI 的 `--kind/--importance` choices、`memory_add` 的 schema enum、400 提示语也一起从同一份常量拼，不再各写一遍。
-  改动时注意：① 加一类记忆或改档位只动那一处所有者，面板与 CLI 自然跟上；② `index.html` 的类别/★/等级下拉必须是空的 `<select>`，选项由那一页的渲染函数生成（`kindOptions` / `importanceOptions` / `levelOptions`）；③ 契约缺席时前端显示空而不是兜底值——`state.levelNames` 不留兜底名字，`levelLabel()` 拿不到名字就只画 `L几`；④ 新增手写的中文档位名会被 `tests/regression/test_single_source.py` 的静态扫描挡下（扫的是 `index.html` + `js/*.js` + `tool/admin/permissions.py`；注释里举例可以写，扫描先去注释）。
+  改动时注意：① 加一类记忆或改档位只动那一处所有者，面板与 CLI 自然跟上；② `index.html` 的 ★/等级下拉必须是空的 `<select>`，选项由那一页的渲染函数生成（`importanceOptions` / `levelOptions`）；③ 契约缺席时前端显示空而不是兜底值——`state.levelNames` 不留兜底名字，`levelLabel()` 拿不到名字就只画 `L几`；④ 新增手写的中文档位名会被 `tests/regression/test_single_source.py` 的静态扫描挡下（扫的是 `index.html` + `js/*.js` + `tool/admin/permissions.py`；注释里举例可以写，扫描先去注释）。
 - **记忆的临界提示只在记忆页出现，且用遗忘扫描的口径。** `usage()` 回的是 `countable`（已经扣掉到期与淡出的条数）与整库上限：
   到 80% 起挂提示、到顶转危险色，行尾直接给「立即遗忘扫描」。
   → 容量只有整库这一条尺子（每人档案上限已删），提示与淘汰说的是同一件事；把到期/淡出算进「离上限还有多远」会让提示在扫描前一秒变成假警报。

@@ -313,17 +313,7 @@ tr:hover .row-actions { opacity: 1; }
 .mem-band > .eyebrow { color: var(--faint); font-size: var(--fs-1); letter-spacing: 1.2px; }
 .mem-band .tool-row { margin-bottom: 0; }
 .memory-tools #mem-importance { width: 92px; flex: 0 0 auto; }
-.memory-tools #mem-add-subject { width: 130px; flex: 0 0 auto; }
-.memory-tools #mem-add-kind, .memory-tools #mem-kind { width: 118px; flex: 0 0 auto; }
 .memory-tools #mem-add-expires { width: 145px; flex: 0 0 auto; }
-/* 分组末尾的「清掉这一组」行：它是分组的收口，不是一条记忆，所以压掉斑马纹、只留一条上边框 */
-tr.mem-group td {
-  padding: var(--s-2) var(--s-3);
-  background: var(--zebra);
-  border-top: 1px solid var(--border);
-  text-align: right;
-}
-tr.mem-group td .muted { float: left; margin-top: 5px; }
 
 /* ================= 定时任务 ================= */
 /* 列表自己滚动：「载入更多」把列表撑长时，底部的统计和清理说明仍留在视野里 */
