@@ -252,20 +252,6 @@ td.col-num { font-variant-numeric: tabular-nums; }
 td.col-num.warn { color: var(--amber); }
 .cell-note { display: block; margin-top: var(--s-1); color: var(--faint); font-size: var(--fs-1); white-space: nowrap; }
 .col-actions { width: 120px; text-align: right; }
-/* 权限两张表的列宽：不写死的话浏览器按内容分，「成员」列被长备注撑肥、
-   门槛下拉飘在行中间，说明列一条能排八行 */
-.col-actor { width: 32%; }
-.col-tool { width: 186px; }
-.col-cat { width: 76px; }
-.col-level { width: 132px; }
-.col-ts { width: 132px; }
-.col-desc { width: auto; }
-/* 长文本列：说明类字段先给两行，完整内容留在 title 里，
-   不然一条 300 字的工具说明能把整行顶到八行高，同排其他卡片跟着留大片空白 */
-.cell-clamp {
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden; line-height: 1.5;
-}
 .role-user { color: var(--info); }
 .role-assistant { color: var(--live); }
 .sess-label { font-family: var(--mono); font-size: var(--fs-2); color: var(--muted); }
@@ -520,6 +506,44 @@ tr:hover .row-actions { opacity: 1; }
 .chip.active { color: var(--ink-live); border-color: rgba(var(--live-ch), .4); background: rgba(var(--live-ch), .12); }
 .chip.active span { color: var(--live); }
 
+/* ================= 工具与权限两栏 ================= */
+.perm-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, .82fr) minmax(0, 1.45fr);
+  gap: var(--s-3);
+  height: calc(100vh - 124px);
+  min-height: 520px;
+}
+.perm-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
+.perm-card > .card-head { flex: none; padding: var(--s-4) var(--s-4) 0; margin-bottom: var(--s-3); }
+.actor-add {
+  display: flex; flex-direction: column; gap: var(--s-2);
+  padding: 0 var(--s-4); margin-bottom: var(--s-3);
+}
+.actor-add-row { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: var(--s-2); align-items: center; }
+.actor-add-row .input { min-width: 0; }
+.actor-add-row .sel { width: 132px; }
+.actor-add-row .btn { grid-column: 1 / -1; }
+.actor-list {
+  display: flex; flex-direction: column; gap: var(--s-2);
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  padding: 0 var(--s-4) var(--s-4);
+}
+.actor-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 132px;
+  gap: var(--s-2); align-items: center;
+  padding: var(--s-2) 0; border-top: 1px solid var(--border-soft);
+}
+.actor-row:first-child { border-top: 0; }
+.actor-main { min-width: 0; }
+.actor-name { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-3); font-weight: 600; min-width: 0; }
+.actor-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actor-meta { grid-column: 1 / -1; color: var(--faint); font-size: var(--fs-1); }
+.actor-row .sel { width: 132px; }
+.perm-tools { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
+.perm-tools .chip-row { margin-top: 0; }
+.perm-tools .tool-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+
 /* ================= 工具 ================= */
 .tool-grid {
   display: grid;
@@ -574,6 +598,13 @@ tr:hover .row-actions { opacity: 1; }
   overflow-wrap: anywhere;
 }
 .tool-card.off { opacity: .58; }
+.tool-foot {
+  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
+  padding-top: var(--s-2); border-top: 1px solid var(--border-soft);
+}
+.tool-lv-label { color: var(--muted); font-size: var(--fs-1); }
+.tool-foot .sel { width: 132px; }
+.tool-foot .muted { margin-left: auto; }
 
 /* 滚动条 */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

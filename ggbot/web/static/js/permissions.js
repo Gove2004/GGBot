@@ -1,8 +1,8 @@
 "use strict";
 
 /* ================= 权限 ================= */
-/* 级别名字表与上下限只有一份来源：后端 _level_contract。权限页和工具页都带这份契约，
-   谁先打开谁把它落到 state 上——前端不留兜底名字，也不留兜底数字。 */
+/* 级别名字表与上下限只有一份来源：后端 _level_contract。工具与权限页带这份契约，
+   落到 state 上——前端不留兜底名字，也不留兜底数字。 */
 function applyLevelContract(env) {
   if (!env) return;
   state.levelNames = env.level_names || {};
@@ -22,7 +22,7 @@ function levelOptions(selected, lo, hi) {
   }
   return out.join("");
 }
-/* 权限页一次拿到三份读数：成员等级表 + 共用的工具清单（门槛就在这张表里改）+ 等级契约。 */
+/* 工具与权限页一次拿到三份读数：成员等级列表 + 工具清单（门槛在每张工具卡里改）+ 等级契约。 */
 function renderPermissions(perms, tools, levels) {
   state.actors = perms.members || [];
   applyLevelContract(levels);
@@ -35,37 +35,19 @@ function renderPermissions(perms, tools, levels) {
   if (addSel) addSel.innerHTML = levelOptions(state.defaultLevel, 0, state.maxLevel);
   setTools(tools);
   renderActors();
-  renderPermTools();
 }
 function renderActors() {
   const body = qs("#actor-body");
   if (!body) return;
-  const rows = (state.actors || []).map((a) => `<tr>
-    <td>
-      <div>${esc(a.name || "—")}${a.explicit ? ' <span class="badge gray">已设置</span>' : ""}</div>
-      <div class="mono small muted">${esc(a.openid)}</div>
-    </td>
-    <td><select class="sel small-input" data-actor-level data-openid="${esc(a.openid)}">${levelOptions(a.level, 0, state.maxLevel)}</select></td>
-    <td class="muted small col-sm-hide">${a.messages || 0}</td>
-    <td class="muted small col-sm-hide col-ts">${esc(a.last_ts || "—")}</td>
-  </tr>`);
-  body.innerHTML = rows.join("") || '<tr><td colspan="4" class="empty">还没有发言记录，可在上方直接填 openid 添加</td></tr>';
-}
-function renderPermTools() {
-  const body = qs("#perm-tool-body");
-  if (!body) return;
-  const rows = (state.tools || []).map((t) => `<tr>
-    <td>
-      <div class="mono">${esc(t.name)}</div>
-      ${t.enabled ? "" : '<div class="muted small">已停用</div>'}
-      ${t.level_default != null && Number(t.min_level) !== Number(t.level_default)
-        ? `<div class="muted small">默认 L${t.level_default}</div>` : ""}
-    </td>
-    <td class="muted small col-sm-hide col-cat">${esc(toolCat(t.category))}</td>
-    <td><select class="sel small-input" data-tool-level data-tool="${esc(t.name)}">${levelOptions(t.min_level, 1, state.lockedLevel)}</select></td>
-    <td class="muted small col-sm-hide"><div class="cell-clamp" title="${esc(t.description)}">${esc(t.description)}</div></td>
-  </tr>`);
-  body.innerHTML = rows.join("") || '<tr><td colspan="4" class="empty">（无工具）</td></tr>';
+  const rows = (state.actors || []).map((a) => `<div class="actor-row">
+    <div class="actor-main">
+      <div class="actor-name">${esc(a.name || "—")}${a.explicit ? ' <span class="badge gray">已设置</span>' : ""}</div>
+      <div class="actor-id mono small muted" title="${esc(a.openid)}">${esc(a.openid)}</div>
+    </div>
+    <select class="sel small-input" data-actor-level data-openid="${esc(a.openid)}">${levelOptions(a.level, 0, state.maxLevel)}</select>
+    <div class="actor-meta">${a.messages || 0} 条消息 · 最近 ${esc(a.last_ts || "—")}</div>
+  </div>`);
+  body.innerHTML = rows.join("") || '<div class="empty">还没有发言记录，可在上方直接填 openid 添加</div>';
 }
 async function addActor() {
   const openid = qs("#actor-openid").value.trim();

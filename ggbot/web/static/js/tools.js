@@ -13,7 +13,7 @@ function fmtCfgValue(v) {
   if (v && typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
-/* 工具清单是「工具」页与「权限」页共用的那份数据，后端一次给全（配置已脱敏）。 */
+/* 工具清单由工具与权限页一次拿全（配置已脱敏），启停与门槛都画在同一张卡片上。 */
 function setTools(rows) {
   state.tools = (rows || []).slice().sort((a, b) =>
     toolOrder(a.category) - toolOrder(b.category) || a.name.localeCompare(b.name));
@@ -42,7 +42,7 @@ function renderTools() {
       .join(" · ");
     const lv = levelLabel(t.min_level);
     const adjusted = t.level_default != null && Number(t.min_level) !== Number(t.level_default);
-    const lvTitle = adjusted ? `代码默认 L${t.level_default}，已在权限页调整` : "门槛与代码默认一致";
+    const lvTitle = adjusted ? `代码默认 L${t.level_default}，已在工具卡片调整` : "门槛与代码默认一致";
     return `<div class="tool-card ${t.enabled ? "" : "off"}" data-cat="${esc(t.category || "")}">
       <div class="tool-head">
         <div><div class="tool-name"><span class="tool-state ${t.enabled ? "on" : ""}"></span>${esc(t.name)} <span class="badge gray">${esc(toolCat(t.category))}</span> <span class="badge ${adjusted ? "warn" : "gray"}" title="${esc(lvTitle)}">${esc(lv)}${adjusted ? " ↕" : ""}</span></div>
@@ -54,6 +54,12 @@ function renderTools() {
         </button>
       </div>
       ${cfg ? `<div class="tool-meta" title="${esc(cfg)}">${esc(cfg)}</div>` : ""}
+      <div class="tool-foot">
+        <span class="tool-lv-label">门槛</span>
+        <select class="sel small-input" data-tool-level data-tool="${esc(t.name)}"
+          title="低于门槛的成员调用直接失败；放到最高一档的工具不下发">${levelOptions(t.min_level, 1, state.lockedLevel)}</select>
+        ${adjusted ? `<span class="muted small">默认 L${t.level_default}</span>` : ""}
+      </div>
     </div>`;
   }).join("");
   qs("#tool-list").innerHTML = rows || `<p class="empty">${state.toolCat ? "该分类下暂无工具" : "（无工具）"}</p>`;

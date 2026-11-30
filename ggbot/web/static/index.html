@@ -429,43 +429,30 @@
 
       <!-- 工具与权限 -->
       <section id="page-tools" class="page hidden">
-        <div class="stack">
-          <div class="card">
+        <div class="perm-grid">
+          <div class="card perm-card">
             <div class="card-head">
-              <div><h2>工具集</h2><p class="card-sub">目录名即分类 · 每个 toolset 自包含代码 / 配置 / 数据，可单独启停</p></div>
+              <div><h2>用户列表</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
+            </div>
+            <div class="actor-add">
+              <input id="actor-openid" class="input" placeholder="openid（未知成员可直接填，亦可从消息记录复制）" autocomplete="off">
+              <div class="actor-add-row">
+                <input id="actor-name" class="input" placeholder="备注名（可选）" autocomplete="off">
+                <select id="actor-level" class="sel"></select>
+                <button class="btn primary" data-action="actor-add">添加成员</button>
+              </div>
+            </div>
+            <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
+          </div>
+
+          <div class="card perm-card">
+            <div class="card-head">
+              <div><h2>工具与门槛</h2><p class="card-sub">目录名即分类 · 启停与调用门槛都在对应工具卡片里</p></div>
               <div class="row-actions"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
             </div>
-            <div id="tool-cats" class="chip-row"></div>
-            <div id="tool-list" class="tool-grid"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <div><h2>成员等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
-            </div>
-            <div class="tool-row">
-              <input id="actor-openid" class="input grow" placeholder="openid（未知成员可直接填，亦可从消息记录复制）" autocomplete="off">
-              <input id="actor-name" class="input" placeholder="备注名（可选）" autocomplete="off">
-              <select id="actor-level" class="sel"></select>
-              <button class="btn primary" data-action="actor-add">添加成员</button>
-            </div>
-            <div class="table-wrap">
-              <table class="table">
-                <thead><tr><th class="col-actor">成员</th><th class="col-level">等级</th><th class="col-sm-hide col-num">消息</th><th class="col-sm-hide col-ts">最近发言</th></tr></thead>
-                <tbody id="actor-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <div><h2>工具门槛</h2><p class="card-sub">低于门槛的成员调用直接失败；门槛放到最高一档的工具不下发</p></div>
-            </div>
-            <div class="table-wrap">
-              <table class="table">
-                <thead><tr><th class="col-tool">工具</th><th class="col-sm-hide col-cat">分类</th><th class="col-level">门槛</th><th class="col-sm-hide col-desc">说明</th></tr></thead>
-                <tbody id="perm-tool-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
-              </table>
+            <div class="perm-tools">
+              <div id="tool-cats" class="chip-row"></div>
+              <div id="tool-list" class="tool-grid"></div>
             </div>
           </div>
         </div>
