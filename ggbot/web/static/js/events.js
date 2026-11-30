@@ -50,9 +50,6 @@ document.addEventListener("click", async (event) => {
     case "refresh-tools":
       reloadPage("tools");
       break;
-    case "refresh-permissions":
-      reloadPage("permissions");
-      break;
     case "actor-add":
       addActor();
       break;
@@ -114,15 +111,6 @@ document.addEventListener("click", async (event) => {
       break;
     case "memory-sweep":
       sweepMemory();
-      break;
-    case "task-edit":
-      openTaskEdit(id);
-      break;
-    case "task-save":
-      saveTask(id);
-      break;
-    case "task-cancel":
-      cancelTask(id);
       break;
     case "task-delete":
       deleteTask(id);

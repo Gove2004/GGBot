@@ -51,7 +51,7 @@ const PAGE_HOLD = {
 
 /* 一页一个渲染入口；后端给了哪份数据就画哪块，共用的那份（sessions）由 setSessions 一次喂饱 */
 const PAGE_RENDER = {
-  dash: (d) => { setSessions(d.sessions); renderDashRecent(d.recent); },
+  dash: (d) => setSessions(d.sessions),
   logs: (d) => renderLogs(d.logs),
   sessions: (d) => { setSessions(d.sessions); renderSessionsPage(d.timeline); },
   task: (d) => { setSessions(d.sessions); renderTaskPage(d.tasks); },
@@ -59,9 +59,8 @@ const PAGE_RENDER = {
   emojis: (d) => renderEmojis(d.emojis),
   persona: (d) => applyPersona(d.system_prompt),
   settings: (d) => renderSettings(d.settings),
-  permissions: (d) => renderPermissions(d.permissions, d.tools, d.levels),
-  // 工具页可能比权限页先打开，门槛要显示成「L4 心腹」就得自己带上等级契约
-  tools: (d) => { applyLevelContract(d.levels); renderToolsPage(d.tools); },
+  // 工具与权限合成一页：工具清单和门槛表吃同一份数据，等级契约也由这一页带下来
+  tools: (d) => { renderPermissions(d.permissions, d.tools, d.levels); renderToolsPage(d.tools); },
 };
 
 async function loadPage(name, params) {

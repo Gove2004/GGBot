@@ -10,7 +10,7 @@
 - 「刷新」按钮走 force=1；/static 回源校验（no-cache）、/api no-store
 - /emoji/<rel>：Cookie 鉴权、限制在素材根目录内、只给图片；越界 / 非图 / 不存在都 404
 - 全部写动作都要登录
-- 消息流页整页下线，仪表盘的「最近消息」改从 /api/page/dash 的 recent 里读
+- 消息流页整页下线，仪表盘也不再挂「最近消息」模块
 """
 
 import atexit
@@ -178,21 +178,20 @@ assert store.files() is cached, "目录没再变时 TTL 内复用同一次扫描
 assert "dropped.png" not in {x["file"] for x in files()}, "删掉的图刷新后就没了"
 print("[PASS] scan_cache")
 
-# ---- 9) 消息流页下线，但「最近消息」还在（仪表盘的读数带用）----
+# ---- 9) 消息流页下线，仪表盘只留会话清单 ----
 storage.add_message(
     "group:AAAABBBB11112222", "user", "s1", "在吗", None, "m1", 1, None, False, False,
     read_state=READ_READ, reply_state=REPLY_NONE, sender_name="小林",
 )
-assert storage.recent_messages_global(8), "仪表盘还在读这张表"
 dash = client.get("/api/page/dash")
-assert dash.status_code == 200 and len(dash.json()["recent"]) == 1, dash.text
+assert dash.status_code == 200 and set(dash.json()) == {"sessions"}, dash.text
 
 html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
 assert 'data-page="emojis"' in html and 'id="page-emojis"' in html
 assert "/static/js/emojis.js" in html
 assert 'data-page="messages"' not in html and 'id="page-messages"' not in html
 assert (WEB_DIR / "js" / "messages.js").exists() is False
-assert html.count('class="nav-item') == 10, "去掉消息流、加上表情包和人设，侧栏是 10 项"
+assert html.count('class="nav-item') == 9, "去掉消息流与权限页、加上表情包和人设，侧栏是 9 项"
 for name in ("util.js", "nav.js", "poll.js", "refresh.js", "events.js", "sessions.js"):
     text = (WEB_DIR / "js" / name).read_text(encoding="utf-8")
     assert "refreshMessages" not in text and "#msg-" not in text, f"{name} 里还留着消息流的接线"

@@ -67,7 +67,7 @@
         <div class="nav-label">对话</div>
         <button class="nav-item" data-page="sessions">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
-          <span>会话与时间线</span>
+          <span>会话</span>
         </button>
         <button class="nav-item" data-page="task">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><path d="M12 12.5V15l1.8 1.2"/></svg>
@@ -97,13 +97,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H3v-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6V3h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
           <span>设置</span>
         </button>
-        <button class="nav-item" data-page="permissions">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="M9.5 12l2 2 3.5-4"/></svg>
-          <span>权限</span>
-        </button>
         <button class="nav-item" data-page="tools">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a6 6 0 0 1-7.9 7.9l-6.6 6.6a2.1 2.1 0 0 1-3-3l6.6-6.6a6 6 0 0 1 7.9-7.9l-3.1 3.1Z"/></svg>
-          <span>工具</span>
+          <span>工具与权限</span>
         </button>
       </div>
     </nav>
@@ -223,45 +219,37 @@
           </div>
         </div>
 
-        <div class="grid-2">
+      </section>
+
+      <!-- 会话 -->
+      <section id="page-sessions" class="page hidden">
+        <div class="stack">
           <div class="card">
             <div class="card-head">
               <div><h2>会话状态</h2><p class="card-sub">每个群 / 私聊独立作息</p></div>
-              <button class="btn ghost small" data-page="sessions">全部会话</button>
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap compact">
               <table class="table">
                 <thead><tr><th>会话</th><th>状态</th><th class="col-num">待处理</th><th class="col-num">剩余</th><th>空闲</th></tr></thead>
-                <tbody id="dash-sessions"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+                <tbody id="session-status-body"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
               </table>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div><h2>最近消息</h2><p class="card-sub">跨会话最新 8 条</p></div>
-              <button class="btn ghost small" data-page="sessions">查看时间线</button>
-            </div>
-            <div id="dash-recent" class="mini-list"><div class="empty">加载中…</div></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 会话与时间线 -->
-      <section id="page-sessions" class="page hidden">
-        <div class="master-detail">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>会话</h2></div>
-              <button class="btn ghost small" data-action="refresh-sessions">刷新</button>
-            </div>
-            <input id="sess-q" class="input search-input" placeholder="筛选会话 / 摘要…">
-            <div id="sessions-list" class="session-list"><div class="empty">加载中…</div></div>
-          </aside>
-          <div id="session-detail" class="card detail-pane">
-            <div class="detail-empty">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
-              <p>选择左侧会话查看上下文</p>
+          <div class="master-detail">
+            <aside class="card list-pane">
+              <div class="pane-head">
+                <div><h2>会话</h2></div>
+                <button class="btn ghost small" data-action="refresh-sessions">刷新</button>
+              </div>
+              <input id="sess-q" class="input search-input" placeholder="筛选会话 / 摘要…">
+              <div id="sessions-list" class="session-list"><div class="empty">加载中…</div></div>
+            </aside>
+            <div id="session-detail" class="card detail-pane">
+              <div class="detail-empty">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
+                <p>选择左侧会话查看上下文</p>
+              </div>
             </div>
           </div>
         </div>
@@ -455,51 +443,47 @@
         </div>
       </section>
 
-      <!-- 权限 -->
-      <section id="page-permissions" class="page hidden">
-        <div class="stack">
-        <div class="card">
-          <div class="card-head">
-            <div><h2>成员等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
-            <div class="row-actions"><button class="btn ghost small" data-action="refresh-permissions">刷新</button></div>
-          </div>
-          <div class="tool-row">
-            <input id="actor-openid" class="input grow" placeholder="openid（未知成员可直接填，亦可从消息记录复制）" autocomplete="off">
-            <input id="actor-name" class="input" placeholder="备注名（可选）" autocomplete="off">
-            <select id="actor-level" class="sel"></select>
-            <button class="btn primary" data-action="actor-add">添加成员</button>
-          </div>
-          <div class="table-wrap">
-            <table class="table">
-              <thead><tr><th class="col-actor">成员</th><th class="col-level">等级</th><th class="col-sm-hide col-num">消息</th><th class="col-sm-hide col-ts">最近发言</th></tr></thead>
-              <tbody id="actor-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div><h2>工具门槛</h2><p class="card-sub">低于门槛的成员调用直接失败；门槛放到最高一档的工具不下发</p></div>
-          </div>
-          <div class="table-wrap">
-            <table class="table">
-              <thead><tr><th class="col-tool">工具</th><th class="col-sm-hide col-cat">分类</th><th class="col-level">门槛</th><th class="col-sm-hide col-desc">说明</th></tr></thead>
-              <tbody id="perm-tool-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
-            </table>
-          </div>
-        </div>
-        </div>
-      </section>
-
-      <!-- 工具 -->
+      <!-- 工具与权限 -->
       <section id="page-tools" class="page hidden">
-        <div class="card">
-          <div class="card-head">
-            <div><h2>工具集</h2><p class="card-sub">目录名即分类 · 每个 toolset 自包含代码 / 配置 / 数据，可单独启停</p></div>
-            <div class="row-actions"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <div><h2>工具集</h2><p class="card-sub">目录名即分类 · 每个 toolset 自包含代码 / 配置 / 数据，可单独启停</p></div>
+              <div class="row-actions"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
+            </div>
+            <div id="tool-cats" class="chip-row"></div>
+            <div id="tool-list" class="tool-grid"></div>
           </div>
-          <div id="tool-cats" class="chip-row"></div>
-          <div id="tool-list" class="tool-grid"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <div><h2>成员等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
+            </div>
+            <div class="tool-row">
+              <input id="actor-openid" class="input grow" placeholder="openid（未知成员可直接填，亦可从消息记录复制）" autocomplete="off">
+              <input id="actor-name" class="input" placeholder="备注名（可选）" autocomplete="off">
+              <select id="actor-level" class="sel"></select>
+              <button class="btn primary" data-action="actor-add">添加成员</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th class="col-actor">成员</th><th class="col-level">等级</th><th class="col-sm-hide col-num">消息</th><th class="col-sm-hide col-ts">最近发言</th></tr></thead>
+                <tbody id="actor-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div><h2>工具门槛</h2><p class="card-sub">低于门槛的成员调用直接失败；门槛放到最高一档的工具不下发</p></div>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th class="col-tool">工具</th><th class="col-sm-hide col-cat">分类</th><th class="col-level">门槛</th><th class="col-sm-hide col-desc">说明</th></tr></thead>
+                <tbody id="perm-tool-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 

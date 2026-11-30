@@ -70,7 +70,7 @@ function renderStatus(s) {
 
   qs("#m-online").textContent = s.online_sessions != null ? s.online_sessions : "—";
   qs("#m-pending").textContent = s.waiting_count != null ? s.waiting_count : "—";
-  renderDashSessions();
+  renderSessionStatus();
 }
 
 function renderStats(d) {
@@ -134,8 +134,8 @@ function renderEnv(env) {
   set("#env-temp", env.temp);
 }
 
-function renderDashSessions() {
-  const body = qs("#dash-sessions");
+function renderSessionStatus() {
+  const body = qs("#session-status-body");
   if (!body) return;
   const live = {};
   ((state.status && state.status.sessions) || []).forEach((x) => { live[x.sid] = x; });
@@ -146,24 +146,13 @@ function renderDashSessions() {
       <td class="col-num mono">${l.remaining_sec != null ? Math.max(0, Math.round(l.remaining_sec)) + "s" : "—"}</td>
       <td class="muted small">${fmtAgo(l.idle_sec)}</td>
     </tr>`;
-  let rows = state.sessions.slice(0, 8).map((s) => {
+  let rows = state.sessions.slice(0, 20).map((s) => {
     const l = (s.live && s.live.state) ? s.live : (live[s.id] || { state: "offline", reason: "idle", remaining_sec: 0, idle_sec: null });
     return row(s.id, l, s.waiting_count || 0);
   });
   if (!rows.length) {
-    rows = ((state.status && state.status.sessions) || []).slice(0, 8).map((l) => row(l.sid, l, null));
+    rows = ((state.status && state.status.sessions) || []).slice(0, 20).map((l) => row(l.sid, l, null));
   }
   body.innerHTML = rows.join("") || '<tr><td colspan="5" class="empty">暂无会话</td></tr>';
-}
-
-function renderDashRecent(rows) {
-  const box = qs("#dash-recent");
-  box.innerHTML = (rows || []).map((m) => `<div class="mini-item">
-    <span class="mini-role ${m.role === "assistant" ? "assistant" : ""}"></span>
-    <div class="mini-main">
-      <div class="mini-meta"><span>${sessChip(m.skey || m.session_id, "tiny")}</span><span>${esc(fmtTs(m.ts))}</span></div>
-      <div class="mini-text" title="${esc(m.content)}">${esc(m.content || "（无文本）")}</div>
-    </div>
-  </div>`).join("") || '<div class="empty">暂无消息</div>';
 }
 

@@ -78,14 +78,14 @@ async function addActor() {
     qs("#actor-name").value = "";
     toast(`已设为 ${levelLabel(level)}`, "success");
   } catch (err) { toast(err.message, "error"); }
-  reloadPage("permissions");
+  reloadPage("tools");
 }
 async function saveActorLevel(openid, level) {
   try {
     await api("/api/actors", { method: "POST", body: { openid, level: Number(level) } });
     toast(`已把 ${openid.slice(0, 8)} 设为 ${levelLabel(level)}`, "success");
   } catch (err) { toast(err.message, "error"); }
-  reloadPage("permissions");
+  reloadPage("tools");
 }
 async function saveToolLevel(name, level) {
   try {
@@ -94,6 +94,5 @@ async function saveToolLevel(name, level) {
     });
     toast(`已把 ${name} 门槛设为 ${levelLabel(d.level)}`, "success");
   } catch (err) { toast(err.message, "error"); }
-  reloadPage("permissions");
+  reloadPage("tools");
 }
-

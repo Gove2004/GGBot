@@ -309,7 +309,7 @@ print(f"[PASS] asset_refs（{len(js_ref)} 个 js + {len(css_ref)} 个 css）")
 # ---- 14) 任务页在侧栏与页面注册表里都在（归在「对话」组，位置由 web_nav 钉） ----
 assert 'data-page="task"' in html and 'id="page-task"' in html
 assert 'data-page="schedule"' not in html and 'id="page-schedule"' not in html
-assert html.count('class="nav-item') == 10, "侧栏应是 10 项（人设页加入后）"
+assert html.count('class="nav-item') == 9, "侧栏应是 9 项（工具与权限合并后）"
 for anchor in ("task-status", "task-session", "task-q", "task-body", "task-more",
                "task-count", "task-tip"):
     assert f'id="{anchor}"' in html, f"任务页缺 #{anchor}"
@@ -318,10 +318,13 @@ evs = (WEB_DIR / "js" / "events.js").read_text(encoding="utf-8")
 assert "renderTaskPage" in ts and 'reloadPage("task")' in ts
 assert "/api/page/task" not in ts, "读数据归 refresh.js 的页面快照，页面模块不该自己再打一次"
 # 每个动作都要有人按（task.js 的行内按钮或 index.html 的工具栏）且有人接（events.js）
-for action in ("task-edit", "task-save", "task-cancel", "task-delete",
-               "task-purge", "task-purge-run", "task-sweep", "task-more"):
+for action in ("task-delete", "task-purge", "task-purge-run", "task-sweep", "task-more"):
     assert f'data-action="{action}"' in (ts + html), f"任务页少了 {action} 按钮"
     assert f'"{action}"' in evs, f"events.js 没处理 {action}"
+# 任务行只留删除：改期与取消都不再给按钮
+for action in ("task-edit", "task-save", "task-cancel"):
+    assert f'data-action="{action}"' not in (ts + html), f"任务页还留着 {action} 按钮"
+    assert f'"{action}"' not in evs, f"events.js 还在处理 {action}"
 # 面板刻意不给新建：排任务的 when 解析只有 tool/task/_rule.py 那一份实现
 assert "task-add" not in (ts + html + evs), "面板不该有新建任务的入口"
 print("[PASS] page_registered")

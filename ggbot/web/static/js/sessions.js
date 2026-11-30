@@ -1,15 +1,15 @@
 "use strict";
 
-/* ================= 会话与时间线 ================= */
+/* ================= 会话 ================= */
 /* 会话清单是四页共用的一份数据：写进 state 后，列表、任务下拉和仪表盘表格都从它画 */
 function setSessions(rows) {
   state.sessions = Array.isArray(rows) ? rows : [];
   populateSessionSelects();
   renderSessions();
-  renderDashSessions();
+  renderSessionStatus();
 }
 
-/* 「会话与时间线」页：默认画全局时间线，点某个会话才切换到它的原始记录。
+/* 「会话」页：默认画全局时间线，点某个会话才切换到它的原始记录。
    选中项还在就保持不动，会话被删了则退回全局时间线。 */
 function renderSessionsPage(timeline) {
   if (timeline) state.timeline = timeline;
@@ -60,20 +60,11 @@ function populateSessionSelects() {
 
 /* 一条用户消息的三种待人看的结果；已回过的和助手自己的话不标 */
 const REPLY_FLAG = { waiting: "待处理", failed: "回复失败", skipped: "没接话" };
-const SEND_VIA = { passive: "被动回复", proactive: "主动发送", fallback: "降级主动" };
 
 function msgFlag(m) {
   if (m.role === "assistant") return "";
   const label = REPLY_FLAG[m.reply_state];
   return label ? ` · ${esc(label)}` : "";
-}
-
-function sendList(items) {
-  if (!items || !items.length) return '<div class="empty">这个会话还没有发送记录</div>';
-  return items.map((s) => `<div class="mini-item"><i class="mini-role"></i><div class="mini-main">
-      <div class="mini-meta">${esc(SEND_VIA[s.via] || s.via || "发送")} · ${esc(s.kind || "")} · ${esc(fmtTs(s.ts))}</div>
-      <div class="mini-text">${s.ok ? "已送达" : `被拒：${esc(s.detail || "未知原因")}`}</div>
-    </div></div>`).join("");
 }
 
 /* 全局时间线：上下文现在是一条跨会话合并的时间线，这里画的就是模型真正看到的那份历史。
@@ -163,9 +154,11 @@ async function openSessionDetail(sid) {
       </div>
       <div class="detail-scroll">
         <div class="modal-section"><h3>最近消息</h3><div class="chat-list">${chats || '<div class="empty">暂无消息</div>'}</div></div>
-        <div class="modal-section"><h3>最近出站</h3><div class="mini-list">${sendList(d.sends)}</div></div>
       </div>
     </div>`;
+    // 点开会话先看最新一条：历史是从上往下排的，停在顶部等于每次都要自己往下翻
+    const scroll = qs(".detail-scroll", pane);
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
   } catch (err) {
     if (state.selectedSession !== sid) return;
     pane.innerHTML = `<div class="detail-empty"><p>${esc(err.message)}</p></div>`;

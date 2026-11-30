@@ -1,7 +1,7 @@
 "use strict";
 
 /* ================= 定时任务 =================
- * 真相只在 tasks 表里（巡检循环读同一张表），所以这一页只做「看 + 改 + 取消 + 删 + 清理」，
+ * 真相只在 tasks 表里（巡检循环读同一张表），所以这一页只做「看 + 删 + 清理」，
  * 不给新建：排任务靠对话里的 when/repeat，面板再长一套时间输入就是第二个解析实现。
  */
 const TASK_STATUS = {
@@ -30,14 +30,6 @@ function taskDue(ts) {
   if (!isFinite(d.getTime())) return "—";
   const p = (n) => String(n).padStart(2, "0");
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function taskLocalInput(ts) {
-  // datetime-local 要的是「本地墙上时间」那一格，写成 Z/带时区都不被接受
-  const d = new Date(Number(ts) * 1000);
-  if (!isFinite(d.getTime())) return "";
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 /* 待触发的分四堆：已经过点的、今天剩下的、这周之内的、更远的 */
@@ -83,15 +75,9 @@ function taskItem(r, now) {
   const left = r.status === "pending"
     ? (gap >= 0 ? `${taskSpan(gap)}后` : `过点 ${taskSpan(gap)}`)
     : `${taskSpan(gap)}${gap >= 0 ? "后" : "前"}`;
-  const ops = [];
-  // 三个按钮都用两字标签：单字那颗会被 min-width 撑成正方形，一排看着高低不齐
-  if (r.status === "pending") {
-    ops.push(`<button class="btn ghost small" data-action="task-edit" data-id="${esc(r.id)}">改期</button>`);
-    ops.push(`<button class="btn ghost small" data-action="task-cancel" data-id="${esc(r.id)}">取消</button>`);
-  } else if (r.status === "failed") {
-    ops.push(`<button class="btn ghost small" data-action="task-edit" data-id="${esc(r.id)}">重排</button>`);
-  }
-  ops.push(`<button class="btn ghost small" data-action="task-delete" data-id="${esc(r.id)}">删除</button>`);
+  const ops = [
+    `<button class="btn ghost small" data-action="task-delete" data-id="${esc(r.id)}">删除</button>`,
+  ];
   return `<div class="task-item ${taskBucket(r, now)}">
     <div class="task-when">
       <div class="task-clock mono">${esc(taskDue(r.due_ts))}</div>
@@ -159,7 +145,7 @@ function paintTasks() {
     : `共 ${state.taskTotal} 条`;
   const keep = state.taskLimits.keep_history_days, cap = state.taskLimits.max_rows;
   qs("#task-tip").textContent = (keep || cap)
-    ? `已跑完/已取消/已过期/已失败的行保留 ${keep || "—"} 天，整表上限 ${cap || "—"} 行，超了从最旧的删起；在排的不参与清理，要它停下就点「取消」。`
+    ? `已跑完/已取消/已过期/已失败的行保留 ${keep || "—"} 天，整表上限 ${cap || "—"} 行，超了从最旧的删起；在排的不参与清理，不想要了就逐条删除。`
     : "任务工具未挂载，历史清理入口暂时不可用。";
 }
 
@@ -168,62 +154,11 @@ function loadMoreTasks() {
   reloadPage("task");
 }
 
-function openTaskEdit(id) {
-  const it = state.taskItems.find((x) => Number(x.id) === Number(id));
-  if (!it) return;
-  const failed = it.status === "failed";
-  openModal(
-    `${failed ? "重排任务" : "改任务"} #${it.id}`,
-    `<label class="field"><span>下一次到期</span>
-       <input id="task-edit-due" class="input" type="datetime-local" value="${taskLocalInput(it.due_ts)}"></label>
-     <label class="field"><span>指令</span>
-       <input id="task-edit-instruction" class="input" value="${esc(it.instruction)}"></label>
-     <p class="card-sub">${failed
-       ? `这条连着失败 ${Number(it.fail_count) || 0} 次后停下了（${esc(it.last_error || "原因见日志")}），保存后会当成重新排上，失败计数清零。`
-       : it.rule
-         ? `这是「${esc(it.rule_label)}」的任务，改的是下一场的时间；后面每一场都跟着这个钟点走。`
-         : "一次性任务，改完就到这个点跑。"} 改不了会话——要换就取消再重排。</p>`,
-    `<button class="btn ghost" data-action="modal-close">取消</button>
-     <button class="btn primary" data-action="task-save" data-id="${esc(id)}">保存</button>`
-  );
-}
-
-async function saveTask(id) {
-  const it = state.taskItems.find((x) => Number(x.id) === Number(id));
-  const due = qs("#task-edit-due").value;
-  const instruction = qs("#task-edit-instruction").value.trim();
-  if (!instruction) { toast("指令不能为空", "error"); return; }
-  if (!due) { toast("时间没填对", "error"); return; }
-  const body = { instruction };
-  // 只把人真的动过的那一格发过去：逾期项预填的是已经过去的时间，改个错别字不该被「必须是将来」挡回来
-  if (!it || due !== taskLocalInput(it.due_ts)) body.due_ts = Math.floor(new Date(due).getTime() / 1000);
-  try {
-    // 选择器给的是浏览器本地的那一刻，换成绝对时刻存库——服务器按 unix 秒比较，跨时区不吃亏
-    await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "PUT", body });
-    closeModal();
-    toast(body.due_ts ? `已改到 ${taskDue(body.due_ts)}` : "已改指令", "success");
-    reloadPage("task");
-  } catch (err) { toast(err.message, "error"); }
-}
-
-async function cancelTask(id) {
-  const it = state.taskItems.find((x) => Number(x.id) === Number(id));
-  const ok = await confirmAction("取消任务",
-    it && it.rule
-      ? `取消 #${id} 这条「${it.rule_label}」任务（已跑 ${Number(it.fired_count) || 0} 场），后面不再跑。`
-      : `取消 #${id} 后到点不会再跑任何东西。`,
-    "取消任务");
-  if (!ok) return;
-  try {
-    await api(`/api/tasks/${encodeURIComponent(id)}/cancel`, { method: "POST" });
-    toast(`已取消 #${id}`, "success");
-    reloadPage("task");
-  } catch (err) { toast(err.message, "error"); }
-}
-
 async function deleteTask(id) {
-  const ok = await confirmAction("删除记录",
-    `把 #${id} 这条记录从表里删掉，删了查不回来。在排的任务要停下请用「取消」。`, "删除");
+  const it = state.taskItems.find((x) => Number(x.id) === Number(id));
+  const pending = it && it.status === "pending";
+  const ok = await confirmAction("删除任务",
+    `把 #${id} 这条记录从表里删掉，删了查不回来。${pending ? "删除后到点也不会跑。" : ""}`, "删除");
   if (!ok) return;
   try {
     await api(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -253,7 +188,7 @@ function openTaskPurge() {
        <option value="30">落定时间在 30 天以前</option>
        <option value="90">落定时间在 90 天以前</option>
      </select></label>
-     <p class="card-sub">在排的任务不在清理范围里——它们要停下得逐条「取消」。时间按落定（跑完/取消/过期/失败）那一刻算，不是到期时间。</p>`,
+     <p class="card-sub">在排的任务不在清理范围里——不想让它跑，就在任务行上逐条删除。时间按落定（跑完/取消/过期/失败）那一刻算，不是到期时间。</p>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn danger" data-action="task-purge-run">删除</button>`
   );

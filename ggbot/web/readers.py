@@ -31,10 +31,9 @@ LOG_LINE_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) \| (\w+)\s*\| ((?:群聊|私聊|系统)[0-9A-Za-z]{8})\s*\| (.*)$"
 )
 
-# 页面读数的固定量：会话清单一次给全、仪表盘最近消息 8 条、全局时间线一次 200 条、
+# 页面读数的固定量：会话清单一次给全、全局时间线一次 200 条、
 # 日志页一次取最近 400 行（前端不再自己报数，面板要的窗口大小只在这一定义）
 SESSIONS_LIMIT = 500
-RECENT_LIMIT = 8
 TIMELINE_LIMIT = 200
 LOG_LINES_DEFAULT = 400
 LOG_LINES_MAX = 2000
@@ -77,7 +76,7 @@ class _Q:
         return n
 
 
-# 会话清单与最近消息不带参数：面板要的永远是「全部会话 + 最近 8 条」，
+# 会话清单不带参数：面板要的永远是「全部会话」，
 # 参数留着只会让「记忆页的 limit」和「会话清单的 limit」撞名。
 async def _ds_sessions(p, q: _Q) -> dict:
     return {"sessions": await asyncio.to_thread(_live_sessions, p, SESSIONS_LIMIT)}
@@ -92,10 +91,6 @@ def _live_sessions(p, limit: int) -> list[dict]:
         row["live"] = st or {"state": "offline", "reason": "idle",
                              "remaining_sec": 0, "idle_sec": None}
     return rows
-
-
-async def _ds_recent(p, q: _Q) -> dict:
-    return {"recent": await asyncio.to_thread(p.storage.recent_messages_global, RECENT_LIMIT)}
 
 
 def _timeline_snapshot(p, limit: int) -> dict:
@@ -201,7 +196,7 @@ async def _ds_memories(p, q: _Q) -> dict:
     if needle:
         # 「检索」也只列命中，但 limits/usage 照样带上——临界提示在检索时说的是同一套口径
         hits = await asyncio.to_thread(
-            p.memory.search, needle, q.num("k", 50, 1, 50), None, None)
+            p.memory.search, needle, q.num("k", 50, 1, 50))
         out["items"] = await asyncio.to_thread(p.memory.panel_rows, hits)
         out["total"] = len(out["items"])
     else:
@@ -264,7 +259,7 @@ async def _ds_permissions(p, q: _Q) -> dict:
 
 
 PAGES: dict[str, list] = {
-    "dash": [_ds_sessions, _ds_recent],
+    "dash": [_ds_sessions],
     "logs": [_ds_logs],
     "sessions": [_ds_sessions, _ds_timeline],
     "task": [_ds_sessions, _ds_tasks],
@@ -272,8 +267,7 @@ PAGES: dict[str, list] = {
     "emojis": [_ds_emojis],
     "persona": [_ds_system_prompt],
     "settings": [_ds_settings],
-    "permissions": [_ds_permissions, _ds_tools],
-    "tools": [_ds_tools],
+    "tools": [_ds_permissions, _ds_tools],
 }
 
 
