@@ -180,14 +180,14 @@ print("[PASS] scan_cache")
 
 # ---- 9) 消息流页与仪表盘会话表都下线，会话状态只在会话页左侧列表 ----
 dash = client.get("/api/page/dash")
-assert dash.status_code == 200 and dash.json() == {}, dash.text
+assert dash.status_code == 200 and "sessions" not in dash.text and "messages" not in dash.text, dash.text
 
 html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
 assert 'data-page="emojis"' in html and 'id="page-emojis"' in html
 assert "/static/js/emojis.js" in html
 assert 'data-page="messages"' not in html and 'id="page-messages"' not in html
 assert (WEB_DIR / "js" / "messages.js").exists() is False
-assert html.count('class="nav-item') == 9, "去掉消息流与权限页、加上表情包和人设，侧栏是 9 项"
+assert html.count('class="nav-item') == 10, "侧栏现在 10 项（消息流与独立权限页下线，加入生活页）"
 for name in ("util.js", "nav.js", "poll.js", "refresh.js", "events.js", "sessions.js"):
     text = (WEB_DIR / "js" / name).read_text(encoding="utf-8")
     assert "refreshMessages" not in text and "#msg-" not in text, f"{name} 里还留着消息流的接线"

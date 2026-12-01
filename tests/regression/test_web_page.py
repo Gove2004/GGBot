@@ -113,12 +113,12 @@ def block_of(text, anchor):
 # ---- 1) 四处页面名单必须是同一批 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 9:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
 meta_pages = re.findall(r"^\s{2}(\w+): \[", block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 9, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
 assert render_pages == nav_pages, f"PAGE_RENDER 没跟侧栏一致：{render_pages}"
 print(f"[PASS] 四处页面名单一致（{len(nav_pages)} 页）")

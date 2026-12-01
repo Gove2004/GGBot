@@ -8,7 +8,7 @@
 - 工具页与权限页带同一份 levels 契约：名字表、上下限、最高档的叫法
 - 人设页带 max_chars；日志不传 lines 时后端 LOG_LINES_DEFAULT 说了算
 - memory_add 发给模型的 schema 跟着契约走（enum 就是 KIND_LABELS）
-- admin_manage 的等级说明、min_level、help 的档位数与「6 为永久锁」也从名字表拼
+- admin_manage 已改为仅运维：不下发给模型，_help 的档位数与「6 为永久锁」仍从名字表拼
 - 静态扫描：去注释后面板源码与这份工具里不许再出现这些手写数
 """
 
@@ -159,11 +159,14 @@ props = executor.registry.tools["memory_add"].parameters["properties"]
 assert props["kind"]["enum"] == list(KIND_LABELS), props["kind"]
 assert f"{IMPORTANCE_MIN}-{IMPORTANCE_MAX}" in props["importance"]["description"], props["importance"]
 mp = executor.registry.tools["admin_manage"]
-assert f"0 {LEVEL_NAMES[0]}" in mp.description, "admin_manage 的等级说明不是从名字表拼的"
-assert f"{LEVEL_MAX} {LEVEL_NAMES[LEVEL_MAX]}" in mp.description, mp.description
+assert "admin_manage" not in {t.name for t in executor.registry.dispatched()}, \
+    "admin_manage 已改为仅运维工具，不下发给模型"
+assert "\n" not in mp.description and len(mp.description) <= 20, mp.description
 assert mp.min_level == LEVEL_MAX, mp.min_level
 help_out = mp._help()
 assert len(help_out["levels"]) == LEVEL_MAX + 1, help_out
+assert help_out["levels"][0]["name"] == LEVEL_NAMES[0], help_out
+assert help_out["levels"][LEVEL_MAX]["name"] == LEVEL_NAMES[LEVEL_MAX], help_out
 assert f"{LEVEL_LOCKED} 为{LEVEL_LOCKED_NAME}" in help_out["note"], help_out["note"]
 print("[PASS] tool_schema")
 
