@@ -71,9 +71,9 @@ check("block_header", block.splitlines()[0] if block else "", "【你记得的�
 check("block_has_memory", "下雨天" in block, True)
 check("block_limited", len(block.splitlines()) <= 9, True)
 
-# 初始设定只保留"童心然 + 失忆"的框架，性格留给记忆去长
+# 初始设定只保留"童心然 + 性格待定"，不写死性格，也不带病痛/失忆前史
 check("prompt_name", "童心然" in SYSTEM_TEMPLATE, True)
-check("prompt_amnesia", "大病" in SYSTEM_TEMPLATE and "想不起" in SYSTEM_TEMPLATE, True)
+check("prompt_no_amnesia", "大病" not in SYSTEM_TEMPLATE and "失忆" not in SYSTEM_TEMPLATE, True)
 check("prompt_no_fixed_personality", "安静慢热" not in SYSTEM_TEMPLATE, True)
 check("prompt_shorter", len(SYSTEM_TEMPLATE) < 1500, True)
 
