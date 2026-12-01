@@ -84,17 +84,29 @@ def test_diary_write_and_query() -> None:
     assert "梦到" in events and "她喜欢猫" in events, blocks
     seeded = day_script.ensure_day(_SeedStore(), "2026-12-03")
     assert any("她喜欢猫" in b["event"] for b in seeded["blocks"]), seeded
+    # 进日记前只去掉 `昵称#id` 尾巴，不截断半句话
+    long_seed = "Gove#54019C24 想让对方替自己保守一个很长的秘密，但最后还是没忍住说了出来"
+    cleaned = day_script.memory_seeds(_SeedStore(long_seed))
+    assert cleaned and "…" not in cleaned[0] and "#54019C24" not in cleaned[0], cleaned
+    assert "Gove" in cleaned[0] and cleaned[0].endswith("说了出来"), cleaned
+    regen = day_script.regenerate(_SeedStore(long_seed), "2026-12-04")
+    assert any("Gove" in b["event"] and "…" not in b["event"] for b in regen["blocks"]), regen
+    day_script.regenerate(st, day, seeds=[long_seed])
+    stored = st.get_life_day(day)
+    assert stored["writes"] == 0, stored
+    assert any("Gove" in b["event"] and "…" not in b["event"] for b in stored["blocks"]), stored
     st.close()
 
 
 class _SeedStore:
     """ensure_day 要用到的三个存储口：没有当天记录、保存一次、供记忆种子。"""
 
-    def __init__(self):
+    def __init__(self, content: str = "她喜欢猫"):
+        self.content = content
         self.saved = None
 
     def list_memories(self, session_id=None, limit=200, **_kw):
-        return [{"content": "她喜欢猫"}]
+        return [{"content": self.content}]
 
     def get_life_day(self, day):
         return None

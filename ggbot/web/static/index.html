@@ -544,6 +544,7 @@
             <div class="head-ops">
               <input id="life-day" class="input small-input" type="date" title="选择日期">
               <button class="btn ghost small" data-action="life-load">查看</button>
+              <button class="btn ghost small" data-action="life-reset" title="按当前记忆重写整天，会覆盖已写内容">重新生成</button>
             </div>
           </div>
 
@@ -554,7 +555,7 @@
             <button class="btn primary small" data-action="life-write">写入</button>
           </div>
 
-          <div id="life-body" class="task-body"><div class="empty">加载中…</div></div>
+          <div id="life-body" class="life-body"><div class="empty">加载中…</div></div>
           <p class="card-sub" id="life-tip">写同 start 会替换；落在已有块里会切开那一段。删块会破坏 24 小时覆盖，所以面板只改不删。</p>
         </div>
       </section>

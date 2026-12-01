@@ -50,6 +50,18 @@ document.addEventListener("click", async (event) => {
     case "life-load":
       reloadPage("life");
       break;
+    case "life-reset": {
+      if (!confirm("重新生成会覆盖这一天的全部记录（包括手动写的），确定？")) break;
+      try {
+        await api("/api/life/regenerate", {
+          method: "POST",
+          body: { day: qs("#life-day").value || undefined },
+        });
+        toast("已按当前记忆重新生成");
+        reloadPage("life");
+      } catch (err) { toast(err.message, "error"); }
+      break;
+    }
     case "life-write": {
       const body = {
         day: qs("#life-day").value || undefined,

@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 import random
+import re
 from datetime import datetime
 
 DAY_FMT = "%Y-%m-%d"
 MINUTE_FMT = "%H:%M"
+_ID_TAG_RE = re.compile(r"#[0-9A-Fa-f]{4,}")
 
 
 def today(now: datetime | None = None) -> str:
@@ -36,10 +38,13 @@ def _block(start: str, end: str, event: str) -> dict:
     return {"start": start, "end": end, "event": event}
 
 
-def _clip(text, limit: int = 20) -> str:
-    """记忆原文压成短句：日记是给自己看的，不需要把整条记忆抄进去。"""
-    s = " ".join(str(text or "").split())
-    return s if len(s) <= limit else s[:limit] + "…"
+def _seed_text(text) -> str:
+    """记忆原文进日记前先清理：去掉 `昵称#id` 的稳定 id 尾巴，压平空白。
+
+    不截断——日记是给自己看的，半句话比长一点更难受；记忆本身已有长度上限。
+    """
+    s = _ID_TAG_RE.sub("", " ".join(str(text or "").split()))
+    return " ".join(s.split()).strip()
 
 
 def memory_seeds(storage, limit: int = 12) -> list[str]:
@@ -51,7 +56,7 @@ def memory_seeds(storage, limit: int = 12) -> list[str]:
         rows = lister(None, limit)
     except Exception:  # noqa: BLE001 - 日记生成失败不能拖垮作息
         return []
-    return [s for s in (_clip(r.get("content")) for r in rows or []) if s]
+    return [s for s in (_seed_text(r.get("content")) for r in rows or []) if s]
 
 
 def _template(day: str, seeds: list[str] | None = None) -> list[dict]:
@@ -129,6 +134,15 @@ def ensure_day(storage, day: str, seeds: list[str] | None = None) -> dict:
     row = storage.get_life_day(day)
     if row:
         return row
+    if seeds is None:
+        seeds = memory_seeds(storage)
+    blocks = generate(day, seeds)
+    storage.save_life_day(day, blocks, writes=0)
+    return storage.get_life_day(day) or {"day": day, "blocks": blocks, "writes": 0}
+
+
+def regenerate(storage, day: str, seeds: list[str] | None = None) -> dict:
+    """按当前规则重写一整天；会覆盖当天已写内容，调用方负责确认。"""
     if seeds is None:
         seeds = memory_seeds(storage)
     blocks = generate(day, seeds)

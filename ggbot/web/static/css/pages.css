@@ -338,6 +338,28 @@ tr:hover .row-actions { opacity: 1; }
 .task-foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
 .task-foot .muted { font-variant-numeric: tabular-nums; }
 
+/* ================= 生活日记 ================= */
+/* 一行一块：左边时间范围固定宽，右边事件占满剩余；日期只在页头选一次，
+   不再逐行重复，否则一屏里全是同一天。 */
+.life-body { overflow: auto; max-height: calc(100vh - 300px); padding: 2px 4px 0; }
+.life-row {
+  position: relative;
+  display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--s-3);
+  align-items: start;
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4);
+  margin-bottom: var(--s-1);
+  border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.life-row::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+  border-radius: 2px; background: var(--info); opacity: .55;
+}
+.life-row:hover { border-color: var(--border); background: var(--wash-hover); }
+.life-time { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.life-event { min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+
 /* ================= 设置 ================= */
 /* 卡片按内容收高度（align-items: start）：
    以前为了「不缺角」把整行拉等高，结果字段少的卡下面露出一大块空底，比缺角更显空 */

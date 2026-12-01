@@ -151,6 +151,9 @@
   #page-task .task-when { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s-2); }
   #page-task .task-gap { margin-top: 0; }
   #page-task .task-meta { gap: 6px; }
+  /* 生活行同理：窄屏把时间列收窄，事件仍占满剩余宽度 */
+  #page-life .life-body { max-height: none; }
+  #page-life .life-row { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
 
   .save-bar { flex-direction: column; align-items: stretch; bottom: 0; padding: var(--s-3) var(--s-4); }
   .form-grid { grid-template-columns: 1fr; }

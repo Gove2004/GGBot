@@ -14,11 +14,9 @@ function renderLifePage(life) {
     return;
   }
   body.innerHTML = blocks.map((b) => `
-    <div class="task-row" data-life-start="${esc(b.start)}" title="点一下填入上方编辑">
-      <div class="task-main">
-        <div class="task-instruction"><span class="mono">${esc(b.start)}-${esc(b.end)}</span> ${esc(b.event)}</div>
-        <div class="task-meta">${esc(life.day || "")}${life.writes ? ` · 已写 ${life.writes} 次` : ""}</div>
-      </div>
+    <div class="life-row" data-life-start="${esc(b.start)}" title="点一下填入上方编辑">
+      <span class="life-time mono">${esc(b.start)}-${esc(b.end)}</span>
+      <span class="life-event">${esc(b.event)}</span>
     </div>`).join("");
   body.querySelectorAll("[data-life-start]").forEach((row) => {
     row.addEventListener("click", () => {

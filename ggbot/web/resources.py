@@ -79,6 +79,10 @@ class LifeBlockIn(BaseModel):
     event: str
 
 
+class LifeDayIn(BaseModel):
+    day: str | None = None
+
+
 # ---------- 外壳读数与会话 ----------
 
 
@@ -185,6 +189,18 @@ async def life_delete(day: str, start: str, request: Request):
     if not out.get("ok"):
         raise HTTPException(status_code=400, detail=out.get("error") or "删除失败")
     return out
+
+
+@router.post("/api/life/regenerate")
+async def life_regenerate(body: LifeDayIn, request: Request):
+    """按当前记忆种子重写一整天，用于修掉旧规则生成的短句；会覆盖当天已写内容。"""
+    from ggbot.core.presence import day_script
+
+    p = panel_of(request)
+    day = (body.day or day_script.today()).strip()
+    row = await asyncio.to_thread(day_script.regenerate, p.storage, day)
+    logger.info("Web 重新生成日记 %s", day)
+    return {"ok": True, **row}
 
 
 # ---------- 表情包 ----------
