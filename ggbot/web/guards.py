@@ -179,6 +179,8 @@ class Panel:
             "memory_model": embedding["model"] if embedding["enabled"] else "",
             "memory_mode": "向量" if embedding["enabled"] else "关键词",
             "log_level": str(cfg.web_cfg.get("log_level", "DEBUG")),
+            "presence_mode": str((getattr(cfg, "presence", None) or {}).get("mode") or "legacy"),
+            "life_enabled": bool((getattr(cfg, "life", None) or {}).get("enabled")),
             "db": _rel(cfg.db_path),
             "temp": _rel(cfg.temp_dir),
         }

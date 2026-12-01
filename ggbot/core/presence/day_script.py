@@ -1,7 +1,8 @@
 """预写日记：一天一条时间线，块只有 start / end / event。
 
 0 点后第一次用到时生成；白天可追加/改写；当前块只给请求尾部一行。
-这里是纯规则 + 日期种子，不调模型，生成稳定、可复现、零运行时成本。
+生成时读最近几条长期记忆做种子：醒来、走神、睡前各落一处，像是把记得的事
+带进了一场梦。仍然是纯规则 + 日期种子，不调模型，稳定、可复现、零运行时成本。
 """
 
 from __future__ import annotations
@@ -35,8 +36,30 @@ def _block(start: str, end: str, event: str) -> dict:
     return {"start": start, "end": end, "event": event}
 
 
-def _template(day: str) -> list[dict]:
-    """按日期种子挑一套低细节生活，不写学校/公司/城市/亲友。"""
+def _clip(text, limit: int = 20) -> str:
+    """记忆原文压成短句：日记是给自己看的，不需要把整条记忆抄进去。"""
+    s = " ".join(str(text or "").split())
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def memory_seeds(storage, limit: int = 12) -> list[str]:
+    """取最近几条记忆当生成种子；存储没这一层或读失败就退回纯模板。"""
+    lister = getattr(storage, "list_memories", None)
+    if lister is None:
+        return []
+    try:
+        rows = lister(None, limit)
+    except Exception:  # noqa: BLE001 - 日记生成失败不能拖垮作息
+        return []
+    return [s for s in (_clip(r.get("content")) for r in rows or []) if s]
+
+
+def _template(day: str, seeds: list[str] | None = None) -> list[dict]:
+    """按日期种子挑一套低细节生活，不写学校/公司/城市/亲友。
+
+    有记忆种子时，挑三条分别放进睡觉、上午和夜里：不是复述记忆，而是让它
+    出现在走神和梦里，像人带着昨天的事醒过来。
+    """
     rng = random.Random(day)
     lunch = rng.choice(["土豆粉", "盖饭", "面", "饺子", "炒饭"])
     dinner = rng.choice(["家常菜", "面", "粥和小菜", "剩饭热一下"])
@@ -58,6 +81,15 @@ def _template(day: str) -> list[dict]:
     # 周末把上午那块松一点，仍然不写具体身份
     if datetime.strptime(day, DAY_FMT).weekday() >= 5:
         blocks[2] = _block("08:30", "12:00", "上午没什么事，赖了会儿")
+    pool = [s for s in (seeds or []) if s]
+    if pool:
+        rng.shuffle(pool)
+        picks = pool[:3]
+        blocks[0] = _block("00:00", "07:50", f"睡觉，梦到一些旧事：{picks[0]}")
+        if len(picks) > 1:
+            blocks[2] = _block("08:30", "12:00", f"上午有些走神，想起{picks[1]}")
+        if len(picks) > 2:
+            blocks[8] = _block("19:30", "23:30", f"{evening}，脑子里冒出{picks[2]}")
     return blocks
 
 
@@ -81,20 +113,25 @@ def validate(blocks: list[dict]) -> str | None:
     return None
 
 
-def generate(day: str) -> list[dict]:
-    blocks = _template(day)
+def generate(day: str, seeds: list[str] | None = None) -> list[dict]:
+    blocks = _template(day, seeds)
     err = validate(blocks)
     if err:
         raise ValueError(err)
     return blocks
 
 
-def ensure_day(storage, day: str) -> dict:
-    """当天没有就生成；已有直接返回。重复调用只落一次库。"""
+def ensure_day(storage, day: str, seeds: list[str] | None = None) -> dict:
+    """当天没有就生成；已有直接返回。重复调用只落一次库。
+
+    seeds 不给时现读最近记忆：新的一天第一次被用到时，把记得的事带进预写稿。
+    """
     row = storage.get_life_day(day)
     if row:
         return row
-    blocks = generate(day)
+    if seeds is None:
+        seeds = memory_seeds(storage)
+    blocks = generate(day, seeds)
     storage.save_life_day(day, blocks, writes=0)
     return storage.get_life_day(day) or {"day": day, "blocks": blocks, "writes": 0}
 

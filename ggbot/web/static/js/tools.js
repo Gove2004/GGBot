@@ -43,9 +43,13 @@ function renderTools() {
     const lv = levelLabel(t.min_level);
     const adjusted = t.level_default != null && Number(t.min_level) !== Number(t.level_default);
     const lvTitle = adjusted ? `代码默认 L${t.level_default}，已在工具卡片调整` : "门槛与代码默认一致";
+    const aiHidden = t.ai_facing === false;
+    const hiddenBadge = aiHidden
+      ? '<span class="badge warn" title="保留给运维/测试，不下发给模型">仅运维</span>'
+      : "";
     return `<div class="tool-card ${t.enabled ? "" : "off"}" data-cat="${esc(t.category || "")}">
       <div class="tool-head">
-        <div><div class="tool-name"><span class="tool-state ${t.enabled ? "on" : ""}"></span>${esc(t.name)} <span class="badge gray">${esc(toolCat(t.category))}</span> <span class="badge ${adjusted ? "warn" : "gray"}" title="${esc(lvTitle)}">${esc(lv)}${adjusted ? " ↕" : ""}</span></div>
+        <div><div class="tool-name"><span class="tool-state ${t.enabled ? "on" : ""}"></span>${esc(t.name)} <span class="badge gray">${esc(toolCat(t.category))}</span> ${hiddenBadge} <span class="badge ${adjusted ? "warn" : "gray"}" title="${esc(lvTitle)}">${esc(lv)}${adjusted ? " ↕" : ""}</span></div>
         <div class="tool-desc muted small" title="${esc(t.description)}">${esc(t.description)}</div></div>
         <button class="btn ${t.enabled ? "ghost" : "primary"} small"
           data-action="tool-toggle" data-tool="${esc(t.name)}" data-enabled="${t.enabled ? 1 : 0}"

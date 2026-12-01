@@ -65,8 +65,14 @@ function renderStatus(s) {
   qs("#dash-remain-unit").textContent = unit;
   renderDuty(s, online);
   const live = (s.sessions && s.sessions[0]) || null;
-  qs("#dash-caption").textContent =
-    `${reasonLabel(live ? live.reason : "idle")} · ${s.online_sessions || 0} 个会话在线 · ${waiting} 条积压`;
+  const windowMode = s.mode === "window";
+  // 窗口模式下 online_sessions 是「窗口开没开」（0/1），不是在线会话数，
+  // 指标名跟着换；会话数只在旧模式里才有意义。
+  const label = qs("#m-online-label");
+  if (label) label.textContent = windowMode ? "在场窗口" : "在线会话";
+  qs("#dash-caption").textContent = windowMode
+    ? `${reasonLabel(live ? live.reason : "idle")} · 窗口模式 · ${waiting} 条积压`
+    : `${reasonLabel(live ? live.reason : "idle")} · ${s.online_sessions || 0} 个会话在线 · ${waiting} 条积压`;
 
   qs("#m-online").textContent = s.online_sessions != null ? s.online_sessions : "—";
   qs("#m-pending").textContent = s.waiting_count != null ? s.waiting_count : "—";
@@ -127,9 +133,22 @@ function renderEnv(env) {
   set("#env-vision-host", env.vision_model ? env.vision_host : "vision.enabled=false 或未填模型");
   set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索");
   set("#env-memory-model", env.memory_model || "未配置向量服务，记忆改用关键词检索");
+  const windowMode = env.presence_mode === "window";
+  set("#env-mode", windowMode ? "窗口模式" : "逐会话模式", "behavior.presence.mode");
+  set("#env-mode-note", windowMode ? "上线驱动 · 平时只收消息" : "旧版按会话倒计时");
   set("#env-log", env.log_level);
   set("#env-log-file", `${env.temp}/logs/ggbot.log`);
   set("#env-db", env.db);
   set("#env-temp", env.temp);
+}
+
+/* 仪表盘的日记读数：只在进入/刷新仪表盘时拉一次，不跟着每秒的 shell 轮询。 */
+function renderDash(d) {
+  if (!d) return;
+  const line = d.life_line || "";
+  const el = qs("#env-life");
+  if (el) el.textContent = line || "—";
+  const note = qs("#env-life-note");
+  if (note) note.textContent = line ? "当前预写日记块" : "今天还没有日记块";
 }
 

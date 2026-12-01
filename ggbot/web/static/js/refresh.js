@@ -53,8 +53,8 @@ const PAGE_HOLD = {
 
 /* 一页一个渲染入口；后端给了哪份数据就画哪块，共用的那份（sessions）由 setSessions 一次喂饱 */
 const PAGE_RENDER = {
-  // 仪表盘全是 shell 读数，没有需要随页面快照重画的块
-  dash: (d) => {},
+  // 仪表盘的实时读数来自 shell；生活块只在进页/刷新时拉一次快照
+  dash: (d) => renderDash(d.dash),
   logs: (d) => renderLogs(d.logs),
   sessions: (d) => { setSessions(d.sessions); renderSessionsPage(d.timeline); },
   task: (d) => { setSessions(d.sessions); renderTaskPage(d.tasks); },

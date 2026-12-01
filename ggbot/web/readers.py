@@ -235,13 +235,30 @@ async def _ds_emojis(p, q: _Q) -> dict:
 
 async def _ds_tools(p, q: _Q) -> dict:
     ex = p.executor
-    rows = [] if ex is None else [r for r in ex.list_tools() if r.get("ai_facing", True)]
+    # 面板要能看见全部工具：ai_facing=false 的（生图 / bash / 后台管理）只是不下发给模型，
+    # 运维仍要能在这里启停、改门槛，卡片上用「仅运维」标出来。
+    rows = [] if ex is None else list(ex.list_tools())
     for row in rows:
         # 密钥只在这里脱敏：工具配置既给「工具」页也给「权限」页，两份都得是脱敏后的
         row["config"] = mask_secrets(row.get("config") or {})
     # 门槛要显示成「L4 心腹」，级别名字表得跟着这一页来——工具页可能先于权限页打开，
     # 权限页也共用这份读数，两处不必各写一遍
     return {"tools": rows, "levels": level_contract()}
+
+
+async def _ds_dash(p, q: _Q) -> dict:
+    """仪表盘快照：此刻的生活块与在场模式（窗口模式的读数口径和旧版不同）。"""
+    from ggbot.core.presence import day_script
+
+    life = getattr(p.cfg, "life", None) or {}
+    line = ""
+    if life.get("enabled"):
+        line = await asyncio.to_thread(day_script.current_line, p.storage)
+    presence = getattr(p.cfg, "presence", None) or {}
+    return {"dash": {
+        "life_line": line or "",
+        "mode": str(presence.get("mode") or "legacy"),
+    }}
 
 
 async def _ds_life(p, q: _Q) -> dict:
@@ -275,7 +292,7 @@ async def _ds_permissions(p, q: _Q) -> dict:
 
 
 PAGES: dict[str, list] = {
-    "dash": [],
+    "dash": [_ds_dash],
     "logs": [_ds_logs],
     "sessions": [_ds_sessions, _ds_timeline],
     "task": [_ds_sessions, _ds_tasks],

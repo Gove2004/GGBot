@@ -115,6 +115,15 @@ class PresenceManager:
         head = next((s for s in rows if s["state"] == "online"), rows[0] if rows else None)
         p = self.cfg.presence
         r = self.cfg.reply
+        mode = str(p.get("mode") or "legacy").lower()
+        if mode == "window":
+            # 窗口模式的窗口长度/唤醒间隔是分钟键；旧版的秒键留在配置里只给 legacy 用，
+            # 别让 online_duration_sec=60 把面板的「本轮在线窗口」画成 1 分钟。
+            online_base = float(p.get("online_window_min", 10) or 10) * 60
+            offline_base = float(p.get("wake_interval_min", 60) or 60) * 60
+        else:
+            online_base = p.get("online_duration_sec", 60)
+            offline_base = p.get("offline_interval_sec", 600)
         return {
             "state": "online" if online else "offline",  # 任一在线即 online
             "online_sessions": online,
@@ -123,10 +132,8 @@ class PresenceManager:
             "remaining_sec": head["remaining_sec"] if head else 0,
             "debounce_count": sum(s["debounce_count"] for s in rows),
             "waiting_count": self._waiting_count(),
-            "online_duration_sec": p.get("online_duration_sec",
-                                         float(p.get("online_window_min", 10) or 10) * 60),
-            "offline_interval_sec": p.get("offline_interval_sec",
-                                          float(p.get("wake_interval_min", 60) or 60) * 60),
+            "online_duration_sec": online_base,
+            "offline_interval_sec": offline_base,
             "mode": p.get("mode", "legacy"),
             "renew_on_reply": p.get("renew_on_reply"),
             "renew_per_reply_sec": p.get("renew_per_reply_sec", 30),

@@ -121,7 +121,7 @@
       </button>
       <div class="page-heading">
         <h1 id="page-title">仪表盘</h1>
-        <p id="page-sub" class="page-sub">运行概览与实时状态</p>
+        <p id="page-sub" class="page-sub">在线窗口 · 今日生活块 · 运行读数</p>
       </div>
       <div class="topbar-actions">
         <span id="conn-pill" class="pill off"><i></i>离线</span>
@@ -176,7 +176,7 @@
         </div>
 
         <div class="metrics">
-          <div class="metric"><span class="metric-label">在线会话</span><strong id="m-online">—</strong></div>
+          <div class="metric"><span class="metric-label" id="m-online-label">在线会话</span><strong id="m-online">—</strong></div>
           <div class="metric"><span class="metric-label">积压待处理</span><strong id="m-pending">—</strong></div>
           <div class="metric"><span class="metric-label">记忆条目</span><strong id="m-memories">—</strong></div>
           <div class="metric"><span class="metric-label">会话总数</span><strong id="m-sessions">—</strong></div>
@@ -217,6 +217,8 @@
               <div class="env-item"><span class="env-label">对话模型</span><span class="env-value" id="env-chat">—</span><span class="env-note" id="env-chat-host">—</span></div>
               <div class="env-item"><span class="env-label">识图模型</span><span class="env-value" id="env-vision">—</span><span class="env-note" id="env-vision-host">—</span></div>
               <div class="env-item"><span class="env-label">记忆检索</span><span class="env-value" id="env-memory">—</span><span class="env-note" id="env-memory-model">—</span></div>
+              <div class="env-item"><span class="env-label">在场模式</span><span class="env-value" id="env-mode">—</span><span class="env-note" id="env-mode-note">—</span></div>
+              <div class="env-item"><span class="env-label">此刻</span><span class="env-value" id="env-life">—</span><span class="env-note" id="env-life-note">—</span></div>
               <div class="env-item"><span class="env-label">日志等级</span><span class="env-value" id="env-log">—</span><span class="env-note" id="env-log-file">—</span></div>
               <div class="env-item"><span class="env-label">数据位置</span><span class="env-value mono" id="env-db">—</span><span class="env-note mono" id="env-temp">—</span></div>
             </div>
@@ -359,20 +361,26 @@
           </div>
 
           <div class="card">
-            <div class="card-head"><div><h2>在线作息</h2><p class="card-sub">上下线倒计时、喊名唤醒与主动发送闸门</p></div></div>
+            <div class="card-head"><div><h2>在场与窗口</h2><p class="card-sub">上线驱动：平时只收消息，@/私聊/任务到点或唤醒间隔到了才开窗</p></div></div>
             <div class="form-grid">
-              <label class="field"><span>在线时长 (s)</span><input class="input" data-path="behavior.presence.online_duration_sec" data-kind="float" type="number" step="1"></label>
-              <label class="field"><span>离线周期 (s)</span><input class="input" data-path="behavior.presence.offline_interval_sec" data-kind="float" type="number" step="1"></label>
-              <label class="field"><span>续期时长 (s)</span><input class="input" data-path="behavior.presence.renew_per_reply_sec" data-kind="float" type="number" step="1"></label>
-              <label class="field"><span>单次续期上限 (s)</span><input class="input" data-path="behavior.presence.renew_max_sec" data-kind="float" type="number" step="10" min="0"></label>
-              <label class="field"><span>主动每分钟上限</span><input class="input" data-path="behavior.presence.proactive_per_minute" data-kind="int" type="number" step="1" min="0"></label>
-              <label class="field"><span>主动每日上限</span><input class="input" data-path="behavior.presence.proactive_per_day" data-kind="int" type="number" step="10" min="0"></label>
+              <label class="field"><span>调度模式</span>
+                <select class="sel" data-path="behavior.presence.mode" data-kind="str">
+                  <option value="window">窗口模式（推荐）</option><option value="legacy">逐会话旧模式</option>
+                </select>
+              </label>
+              <label class="field"><span>唤醒间隔 (分钟)</span><input class="input" data-path="behavior.presence.wake_interval_min" data-kind="float" type="number" step="1" min="0"></label>
+              <label class="field"><span>默认在线 (分钟)</span><input class="input" data-path="behavior.presence.online_window_min" data-kind="float" type="number" step="1" min="1"></label>
+              <label class="field"><span>每轮续期 (分钟)</span><input class="input" data-path="behavior.presence.online_extend_per_turn_min" data-kind="float" type="number" step="0.5" min="0"></label>
+              <label class="field"><span>单次在线上限 (分钟)</span><input class="input" data-path="behavior.presence.online_max_min" data-kind="float" type="number" step="5" min="1"></label>
+              <label class="field"><span>会话间隔下限 (s)</span><input class="input" data-path="behavior.presence.session_turn_gap_min_sec" data-kind="float" type="number" step="1" min="0"></label>
+              <label class="field"><span>会话间隔上限 (s)</span><input class="input" data-path="behavior.presence.session_turn_gap_max_sec" data-kind="float" type="number" step="1" min="0"></label>
+              <label class="field"><span>每轮最多读几条</span><input class="input" data-path="behavior.presence.max_unread_per_turn" data-kind="int" type="number" step="1" min="1"></label>
+              <label class="field"><span>过期消息阈值 (分钟)</span><input class="input" data-path="behavior.presence.stale_min" data-kind="int" type="number" step="10" min="0"></label>
               <label class="field wide"><span>她认得的名字（逗号分隔，空=不认名字）</span><input class="input" data-path="behavior.presence.self_names" data-kind="str"></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.start_online" data-kind="bool"><span>重启后首条消息立即上线</span></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_at_message" data-kind="bool"><span>@ 消息立即唤醒</span></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_c2c" data-kind="bool"><span>私聊立即唤醒</span></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_name" data-kind="bool"><span>离线时喊名字也唤醒</span></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.renew_on_reply" data-kind="bool"><span>回复后续期</span></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_at_message" data-kind="bool"><span>@ 立即开窗</span></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_private" data-kind="bool"><span>私聊立即开窗</span></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_name" data-kind="bool"><span>喊名字立即开窗</span></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.reply_gate_enabled" data-kind="bool"><span>收尾语 / 过期消息不打扰模型</span></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.proactive_enabled" data-kind="bool"><span>允许主动发送</span></label>
             </div>
           </div>
@@ -394,6 +402,11 @@
               <label class="field"><span>满窗一次归档（条）</span><input class="input" data-path="llm.context.archive_overflow_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>每批归档条数</span><input class="input" data-path="llm.context.archive_batch_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="llm.context.archive_enabled" data-kind="bool"><span>自动归档进记忆</span></label>
+              <label class="field"><span>历史消息格式</span>
+                <select class="sel" data-path="llm.context.message_format" data-kind="str">
+                  <option value="pipe">时间|会话|用户|消息</option><option value="legacy">旧三段式</option>
+                </select>
+              </label>
               <label class="field"><span>离线积压读取上限</span><input class="input" data-path="behavior.backlog.max_scan_messages" data-kind="int" type="number" step="1" min="1"></label>
               <label class="field"><span>在线积压上限</span><input class="input" data-path="behavior.backlog.online_max_messages" data-kind="int" type="number" step="1" min="1"></label>
               <label class="field"><span>日志等级</span>
@@ -402,6 +415,14 @@
                   <option value="WARNING">WARNING</option><option value="ERROR">ERROR</option>
                 </select>
               </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div><h2>生活日记</h2><p class="card-sub">每天零点后生成预写时间线；生成时读最近记忆，像做梦一样带进白天</p></div></div>
+            <div class="form-grid">
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="life.enabled" data-kind="bool"><span>启用预写日记</span></label>
+              <label class="field"><span>每天最多写入次数</span><input class="input" data-path="life.max_writes_per_day" data-kind="int" type="number" step="1" min="0"></label>
             </div>
           </div>
         </div>
@@ -443,7 +464,7 @@
 
           <div class="card perm-card">
             <div class="card-head">
-              <div><h2>工具与门槛</h2><p class="card-sub">目录名即分类 · 启停与调用门槛都在对应工具卡片里</p></div>
+              <div><h2>工具与门槛</h2><p class="card-sub">目录名即分类 · 「仅运维」的保留在后台，不下发给模型</p></div>
               <div class="row-actions"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
             </div>
             <div class="perm-tools">

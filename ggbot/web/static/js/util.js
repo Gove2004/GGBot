@@ -10,7 +10,7 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
 /* 顺序跟侧栏的四组一致：现场 → 对话 → 知识 → 配置。
    查表用的是键，重排不影响行为，只是看代码时不用在两处来回跳。 */
 const PAGE_META = {
-  dash: ["仪表盘", "运行概览与实时状态"],
+  dash: ["仪表盘", "在线窗口 · 今日生活块 · 运行读数"],
   logs: ["日志", "等级是门槛 · 会话与内容在全量日志里筛"],
   sessions: ["会话", "全局一条跨会话时间线 · 点会话看原始记录"],
   task: ["任务", "到点跑一个完整回合"],
@@ -26,6 +26,9 @@ const REASON = {
   initial: "刚启动",
   scheduled: "自然上线",
   "wake-on-at": "被@唤醒",
+  "wake-on-name": "喊名唤醒",
+  "wake-on-private": "私聊唤醒",
+  task: "任务唤醒",
   timeout: "自然下线",
   "reply-renew": "聊天续期",
   idle: "静默",

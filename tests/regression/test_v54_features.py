@@ -75,7 +75,32 @@ def test_diary_write_and_query() -> None:
     assert got["block"]["event"] == "喝了杯奶茶", got
     assert day_script.validate(st.get_life_day(day)["blocks"]) is None
     assert day_script.write(st, day, "16:00", "16:10", "又写了一块")["ok"]
+    # 生成新一天时读最近记忆：梦里、走神、夜里各落一处，仍是合法时间线
+    seeds = day_script.memory_seeds(_SeedStore())
+    assert seeds == ["她喜欢猫"], seeds
+    blocks = day_script.generate(day, seeds)
+    assert day_script.validate(blocks) is None
+    events = " ".join(b["event"] for b in blocks)
+    assert "梦到" in events and "她喜欢猫" in events, blocks
+    seeded = day_script.ensure_day(_SeedStore(), "2026-12-03")
+    assert any("她喜欢猫" in b["event"] for b in seeded["blocks"]), seeded
     st.close()
+
+
+class _SeedStore:
+    """ensure_day 要用到的三个存储口：没有当天记录、保存一次、供记忆种子。"""
+
+    def __init__(self):
+        self.saved = None
+
+    def list_memories(self, session_id=None, limit=200, **_kw):
+        return [{"content": "她喜欢猫"}]
+
+    def get_life_day(self, day):
+        return None
+
+    def save_life_day(self, day, blocks, writes=0):
+        self.saved = blocks
 
 
 async def _window() -> None:
