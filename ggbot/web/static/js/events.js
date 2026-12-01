@@ -81,6 +81,12 @@ document.addEventListener("click", async (event) => {
       } catch (err) { toast(err.message, "error"); }
       break;
     }
+    case "refresh-permissions":
+      reloadPage("permissions");
+      break;
+    case "actor-add":
+      addActor();
+      break;
     case "refresh-tools":
       reloadPage("tools");
       break;

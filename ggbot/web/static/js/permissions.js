@@ -1,7 +1,7 @@
 "use strict";
 
 /* ================= 权限 ================= */
-/* 级别名字表与上下限只有一份来源：后端 _level_contract。工具与权限页带这份契约，
+/* 级别名字表与上下限只有一份来源：后端 _level_contract。用户页与工具页都带这份契约，
    落到 state 上——前端不留兜底名字，也不留兜底数字。 */
 function applyLevelContract(env) {
   if (!env) return;
@@ -22,8 +22,8 @@ function levelOptions(selected, lo, hi) {
   }
   return out.join("");
 }
-/* 工具与权限页一次拿到三份读数：成员等级列表 + 工具清单（门槛在每张工具卡里改）+ 等级契约。 */
-function renderPermissions(perms, tools, levels) {
+/* 用户页拿到两份读数：成员等级列表 + 等级契约。工具门槛在工具页各自的卡片里改。 */
+function renderPermissions(perms, levels) {
   state.actors = perms.members || [];
   applyLevelContract(levels);
   state.defaultLevel = perms.default_level;
@@ -31,8 +31,14 @@ function renderPermissions(perms, tools, levels) {
   if (sub) {
     sub.textContent = `发送者等级决定它能触发哪些工具 · 未登记成员默认 ${levelLabel(state.defaultLevel)}`;
   }
-  setTools(tools);
+  renderActorForm();
   renderActors();
+}
+function renderActorForm() {
+  const sel = qs("#actor-level");
+  if (!sel || state.maxLevel == null) return;
+  const want = sel.value || state.defaultLevel;
+  sel.innerHTML = levelOptions(want, 0, state.maxLevel);
 }
 function renderActors() {
   const body = qs("#actor-body");
@@ -47,12 +53,28 @@ function renderActors() {
   </div>`);
   body.innerHTML = rows.join("") || '<div class="empty">还没有人发言，成员会在会话里自动出现</div>';
 }
+async function addActor() {
+  const openid = (qs("#actor-openid")?.value || "").trim();
+  const name = (qs("#actor-name")?.value || "").trim();
+  const level = Number(qs("#actor-level")?.value || state.defaultLevel || 0);
+  if (!openid) {
+    toast("先填 openid", "error");
+    return;
+  }
+  try {
+    await api("/api/actors", { method: "POST", body: { openid, name, level } });
+    toast(`已保存 ${name || openid.slice(0, 8)}：${levelLabel(level)}`, "success");
+    qs("#actor-openid").value = "";
+    qs("#actor-name").value = "";
+  } catch (err) { toast(err.message, "error"); }
+  reloadPage("permissions");
+}
 async function saveActorLevel(openid, level) {
   try {
     await api("/api/actors", { method: "POST", body: { openid, level: Number(level) } });
     toast(`已把 ${openid.slice(0, 8)} 设为 ${levelLabel(level)}`, "success");
   } catch (err) { toast(err.message, "error"); }
-  reloadPage("tools");
+  reloadPage("permissions");
 }
 async function saveToolLevel(name, level) {
   try {

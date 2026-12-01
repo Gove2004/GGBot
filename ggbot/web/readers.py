@@ -239,10 +239,9 @@ async def _ds_tools(p, q: _Q) -> dict:
     # 运维仍要能在这里启停、改门槛，卡片上用「仅运维」标出来。
     rows = [] if ex is None else list(ex.list_tools())
     for row in rows:
-        # 密钥只在这里脱敏：工具配置既给「工具」页也给「权限」页，两份都得是脱敏后的
+        # 密钥只在这里脱敏：工具页与调试接口都从这份读数走
         row["config"] = mask_secrets(row.get("config") or {})
-    # 门槛要显示成「L4 心腹」，级别名字表得跟着这一页来——工具页可能先于权限页打开，
-    # 权限页也共用这份读数，两处不必各写一遍
+    # 门槛要显示成「L4 心腹」，级别名字表得跟着这一页来；用户页也带同一份 level_contract
     return {"tools": rows, "levels": level_contract()}
 
 
@@ -288,7 +287,8 @@ async def _ds_settings(p, q: _Q) -> dict:
 
 async def _ds_permissions(p, q: _Q) -> dict:
     perms = p.perms()
-    return {"permissions": {"members": perms.members(), "default_level": perms.default_level}}
+    return {"permissions": {"members": perms.members(), "default_level": perms.default_level},
+            "levels": level_contract()}
 
 
 PAGES: dict[str, list] = {
@@ -301,7 +301,8 @@ PAGES: dict[str, list] = {
     "emojis": [_ds_emojis],
     "persona": [_ds_system_prompt],
     "settings": [_ds_settings],
-    "tools": [_ds_permissions, _ds_tools],
+    "permissions": [_ds_permissions],
+    "tools": [_ds_tools],
 }
 
 

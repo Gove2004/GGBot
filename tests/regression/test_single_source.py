@@ -133,13 +133,13 @@ assert d["kinds"] == KIND_LABELS, d
 assert d["importance_min"] == IMPORTANCE_MIN and d["importance_max"] == IMPORTANCE_MAX, d
 print("[PASS] memory_page")
 
-# ---- 5) 等级契约一份：工具与权限合并成一页，工具清单、成员等级、等级契约同源 ----
-lv = client.get("/api/page/tools").json()["levels"]
+# ---- 5) 等级契约一份：用户页与工具页各取自己那份，等级契约同源 ----
+lv = client.get("/api/page/permissions").json()["levels"]
 assert lv == readers.level_contract(), "面板读到的等级契约不是后端那一份"
 assert lv["level_names"] == {str(k): v for k, v in LEVEL_NAMES.items()}, lv
 assert lv["max_level"] == LEVEL_MAX and lv["locked_level"] == LEVEL_LOCKED, lv
 assert lv["locked_name"] == LEVEL_LOCKED_NAME, lv
-assert client.get("/api/page/permissions").status_code == 404, "权限页已并入工具页"
+assert client.get("/api/page/tools").json()["levels"] == lv, "用户页与工具页的等级契约不一致"
 print("[PASS] level_page")
 
 # ---- 6) 人设字数上限、日志窗口口径由后端给 ----

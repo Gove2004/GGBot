@@ -19,7 +19,8 @@ const PAGE_META = {
   emojis: ["表情包", "本地素材库"],
   persona: ["人设", "所有会话共用的系统提示词"],
   settings: ["设置", "热更新，写回 config.json"],
-  tools: ["工具与权限", "工具启停、成员等级与工具门槛"],
+  permissions: ["用户", "成员等级 · 未登记成员用默认等级"],
+  tools: ["工具", "启停、门槛与模型可见性"],
 };
 
 const REASON = {

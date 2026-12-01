@@ -88,6 +88,6 @@ print("v4.0 删除的 #mem-session 无残留")
 
 # 每个页面容器都在，且各页的渲染入口有对应节点（防止切页时对空节点写属性）
 for page in ("dash", "sessions", "memory", "emojis", "settings",
-             "persona", "tools", "logs", "task"):
+             "persona", "permissions", "tools", "logs", "task"):
     assert f'id="page-{page}"' in html, f"缺少页面容器 #page-{page}"
 print("[PASS] web_dom_contract")

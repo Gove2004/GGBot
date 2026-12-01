@@ -69,24 +69,31 @@ class Presence:
 client = TestClient(server.create_app(cfg, storage, object(), Presence()))
 
 # 未登录不可访问
+assert client.get("/api/page/permissions").status_code == 401
 assert client.get("/api/page/tools").status_code == 401
 assert client.post("/api/actors", json={"openid": "u1", "level": 3}).status_code == 401
 assert client.post("/api/tools/send_text/level", json={"level": 6}).status_code == 401
 
 assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 
-# 成员列表（工具与权限合并后，同一份快照给全：成员表 + 工具门槛表 + 等级契约）
-r = client.get("/api/page/tools")
+# 用户页：成员表 + 默认等级 + 等级契约；工具页不再夹带成员表
+r = client.get("/api/page/permissions")
 assert r.status_code == 200, r.text
 d = r.json()["permissions"]
 assert d["default_level"] == 2
 assert d["members"] == []
+assert "tools" not in r.json(), "用户页不该再带工具清单"
 # 等级的名字表与上下限是一份契约（后端 _level_contract），挂在快照的 levels 上：
 # 前端不留兜底名字也不留兜底数字
 lv = r.json()["levels"]
 assert lv["max_level"] == 5 and lv["locked_level"] == 6
 assert lv["level_names"]["0"] == "禁止" and lv["level_names"]["5"] == "归属"
+
+r = client.get("/api/page/tools")
+assert r.status_code == 200, r.text
+assert "permissions" not in r.json(), "工具页不该再带成员表"
 assert [t["name"] for t in r.json()["tools"]], "工具清单没跟着给，门槛表就是空的"
+assert r.json()["levels"]["max_level"] == 5
 
 # 设置成员
 r = client.post("/api/actors", json={"openid": "user-1", "level": 4, "name": "阿泽"})
@@ -116,7 +123,7 @@ assert client.post("/api/tools/send_email/level", json={"level": 0}).status_code
 assert client.post("/api/tools/send_email/level", json={"level": 7}).status_code == 400
 assert client.post("/api/tools/nope/level", json={"level": 2}).status_code == 404
 
-# 工具页与权限页吃同一份 tools 数据集，门槛口径两边都得对
+# 工具页的 generate_image 门槛与工具清单同源
 r = client.get("/api/page/tools")
 assert r.status_code == 200
 row = next(t for t in r.json()["tools"] if t["name"] == "generate_image")

@@ -13,7 +13,7 @@ function fmtCfgValue(v) {
   if (v && typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
-/* 工具清单由工具与权限页一次拿全（配置已脱敏），启停与门槛都画在同一张卡片上。 */
+/* 工具清单由工具页一次拿全（配置已脱敏），启停与门槛都画在同一张卡片上。 */
 function setTools(rows) {
   state.tools = (rows || []).slice().sort((a, b) =>
     toolOrder(a.category) - toolOrder(b.category) || a.name.localeCompare(b.name));

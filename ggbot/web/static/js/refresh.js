@@ -63,8 +63,9 @@ const PAGE_RENDER = {
   emojis: (d) => renderEmojis(d.emojis),
   persona: (d) => applyPersona(d.system_prompt),
   settings: (d) => renderSettings(d.settings),
-  // 工具与权限合成一页：工具清单和门槛表吃同一份数据，等级契约也由这一页带下来
-  tools: (d) => { renderPermissions(d.permissions, d.tools, d.levels); renderToolsPage(d.tools); },
+  // 用户与工具各占一页：用户页吃成员表 + 等级契约，工具页吃工具清单 + 同一份等级契约
+  permissions: (d) => renderPermissions(d.permissions, d.levels),
+  tools: (d) => { applyLevelContract(d.levels); renderToolsPage(d.tools); },
 };
 
 async function loadPage(name, params) {

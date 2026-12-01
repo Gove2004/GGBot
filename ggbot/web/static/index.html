@@ -101,9 +101,13 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H3v-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6V3h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
           <span>设置</span>
         </button>
+        <button class="nav-item" data-page="permissions">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 8a3 3 0 0 1 0 6"/><path d="M17.5 14.5A4.5 4.5 0 0 1 21 19"/></svg>
+          <span>用户</span>
+        </button>
         <button class="nav-item" data-page="tools">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a6 6 0 0 1-7.9 7.9l-6.6 6.6a2.1 2.1 0 0 1-3-3l6.6-6.6a6 6 0 0 1 7.9-7.9l-3.1 3.1Z"/></svg>
-          <span>工具与权限</span>
+          <span>工具</span>
         </button>
       </div>
     </nav>
@@ -452,25 +456,33 @@
         </div>
       </section>
 
-      <!-- 工具与权限 -->
-      <section id="page-tools" class="page hidden">
-        <div class="perm-grid">
-          <div class="card perm-card">
-            <div class="card-head">
-              <div><h2>用户列表</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
-            </div>
-            <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
+      <!-- 用户 -->
+      <section id="page-permissions" class="page hidden">
+        <div class="card perm-card page-fill">
+          <div class="card-head">
+            <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
+            <div class="head-ops"><button class="btn ghost small" data-action="refresh-permissions">刷新</button></div>
           </div>
+          <div class="perm-toolbar">
+            <input id="actor-openid" class="input grow" placeholder="openid（必填）" autocomplete="off">
+            <input id="actor-name" class="input small-input" placeholder="备注名（可选）" autocomplete="off">
+            <select id="actor-level" class="sel small-input" title="设置等级"></select>
+            <button class="btn primary small" data-action="actor-add">保存</button>
+          </div>
+          <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
+        </div>
+      </section>
 
-          <div class="card perm-card">
-            <div class="card-head">
-              <div><h2>工具与门槛</h2><p class="card-sub">目录名即分类 · 「仅运维」的保留在后台，不下发给模型</p></div>
-              <div class="row-actions"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
-            </div>
-            <div class="perm-tools">
-              <div id="tool-cats" class="chip-row"></div>
-              <div id="tool-list" class="tool-grid"></div>
-            </div>
+      <!-- 工具 -->
+      <section id="page-tools" class="page hidden">
+        <div class="card perm-card page-fill">
+          <div class="card-head">
+            <div><h2>工具</h2><p class="card-sub">目录名即分类 · 「仅运维」的保留在后台，不下发给模型</p></div>
+            <div class="head-ops"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
+          </div>
+          <div class="perm-tools">
+            <div id="tool-cats" class="chip-row"></div>
+            <div id="tool-list" class="tool-grid"></div>
           </div>
         </div>
       </section>

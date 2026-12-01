@@ -309,7 +309,7 @@ print(f"[PASS] asset_refs（{len(js_ref)} 个 js + {len(css_ref)} 个 css）")
 # ---- 14) 任务页在侧栏与页面注册表里都在（归在「对话」组，位置由 web_nav 钉） ----
 assert 'data-page="task"' in html and 'id="page-task"' in html
 assert 'data-page="schedule"' not in html and 'id="page-schedule"' not in html
-assert html.count('class="nav-item') == 10, "侧栏应是 10 项（工具与权限合并、新增生活页）"
+assert html.count('class="nav-item') == 11, "侧栏应是 11 项（用户与工具分页、新增生活页）"
 for anchor in ("task-status", "task-session", "task-q", "task-body", "task-more",
                "task-count", "task-tip"):
     assert f'id="{anchor}"' in html, f"任务页缺 #{anchor}"

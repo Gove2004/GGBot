@@ -27,11 +27,11 @@
   .duty { grid-column: 1 / -1; grid-row: 2; }
   .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
-  .perm-grid { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; }
+  .page-fill { height: auto; min-height: 0; }
   .perm-card { overflow: visible; }
-  .actor-list { max-height: 360px; }
+  .actor-list { max-height: 420px; }
   .perm-tools { overflow: visible; }
-  .tool-grid { column-count: 3; }
+  .tool-grid { column-count: 2; }
   .mem-band { grid-template-columns: 42px minmax(0, 1fr); }
 }
 
@@ -177,6 +177,9 @@
   .chip-row { gap: 6px; }
   .chip { height: 30px; padding: 0 var(--s-3); }
   .tool-grid { column-count: 1; }
+  .perm-toolbar .grow, .perm-toolbar .input.small-input, .perm-toolbar .sel { flex: 1 1 100%; width: 100%; }
+  .actor-row { grid-template-columns: minmax(0, 1fr) 132px; }
+  .actor-row .sel { width: 132px; }
 
   /* 手机上素材网格跟着页面一起滚，不再套一层内滚动 */
   .emoji-wrap { max-height: none; overflow: visible; }

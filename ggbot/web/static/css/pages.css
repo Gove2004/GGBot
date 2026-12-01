@@ -528,14 +528,17 @@ tr:hover .row-actions { opacity: 1; }
 .chip.active { color: var(--ink-live); border-color: rgba(var(--live-ch), .4); background: rgba(var(--live-ch), .12); }
 .chip.active span { color: var(--live); }
 
-/* ================= 工具与权限两栏 ================= */
-.perm-grid {
-  display: grid;
-  grid-template-columns: minmax(340px, .82fr) minmax(0, 1.45fr);
-  gap: var(--s-3);
-  height: calc(100vh - 124px);
-  min-height: 520px;
+/* ================= 用户 / 工具 ================= */
+/* 两页各自占满内容区：用户页是「一行添加栏 + 成员列表」，工具页是「分类 + 卡片流」。
+   不再把两张表硬塞进同一屏的左右两栏。 */
+.page-fill { height: calc(100vh - 124px); min-height: 520px; }
+.perm-toolbar {
+  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
+  padding: 0 var(--s-4) var(--s-3);
 }
+.perm-toolbar .grow { flex: 1 1 260px; min-width: 180px; }
+.perm-toolbar .input.small-input { flex: 0 1 170px; }
+.perm-toolbar .sel { flex: 0 0 132px; }
 .perm-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
 .perm-card > .card-head { flex: none; padding: var(--s-4) var(--s-4) 0; margin-bottom: var(--s-3); }
 .actor-list {
@@ -544,7 +547,7 @@ tr:hover .row-actions { opacity: 1; }
   padding: 0 var(--s-4) var(--s-4);
 }
 .actor-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 132px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 160px;
   gap: var(--s-2); align-items: center;
   padding: var(--s-2) 0; border-top: 1px solid var(--border-soft);
 }
@@ -553,12 +556,19 @@ tr:hover .row-actions { opacity: 1; }
 .actor-name { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-3); font-weight: 600; min-width: 0; }
 .actor-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actor-meta { grid-column: 1 / -1; color: var(--faint); font-size: var(--fs-1); }
-.actor-row .sel { width: 132px; }
+.actor-row .sel { width: 160px; }
+/* 宽屏成员多时两列铺开，别让一张长条列表把右半边空着 */
+@media (min-width: 1400px) {
+  .actor-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .actor-row { padding: var(--s-2) var(--s-3); border-top: 0; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); }
+}
 .perm-tools { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
 .perm-tools .chip-row { margin-top: 0; }
 
 /* ================= 工具 ================= */
 .tool-grid { column-count: 2; column-gap: var(--s-3); }
+/* 超宽屏三列，卡片流仍按列高自动平衡 */
+@media (min-width: 1600px) { .tool-grid { column-count: 3; } }
 .tool-card {
   position: relative; overflow: hidden;
   break-inside: avoid; margin-bottom: var(--s-3);

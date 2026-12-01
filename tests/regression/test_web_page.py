@@ -1,4 +1,4 @@
-"""页面读数契约：侧栏的九页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
+"""页面读数契约：侧栏的十一页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
 
 重构后面板只剩两条读路径（/api/shell 与 /api/page/<name>），好处是切一页只发一次请求，
 代价是「页面 → 数据集 → 渲染函数」这条链任何一环改名都不会报错：
@@ -113,12 +113,12 @@ def block_of(text, anchor):
 # ---- 1) 四处页面名单必须是同一批 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 11:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
 meta_pages = re.findall(r"^\s{2}(\w+): \[", block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 11, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
 assert render_pages == nav_pages, f"PAGE_RENDER 没跟侧栏一致：{render_pages}"
 print(f"[PASS] 四处页面名单一致（{len(nav_pages)} 页）")
