@@ -150,7 +150,11 @@ def is_sleeping(storage, now: datetime | None = None) -> bool:
 
 def write(storage, day: str, start: str, end: str, event: str,
           *, max_writes: int = 6) -> dict:
-    """写一条今天的事件：同 start 替换，否则插入；重叠/超额/非法都拒绝。"""
+    """写一条今天的事件：同 start 替换，否则插入；落在单个已有块里就切开那一段。
+
+    预写时间线覆盖 24 小时，所以新事件必然与某块相交；切开后前后两段保留原事件。
+    跨多个块、超出每日次数或时间非法才拒绝。
+    """
     event = (event or "").strip()
     if not event:
         return {"ok": False, "error": "事件不能为空"}

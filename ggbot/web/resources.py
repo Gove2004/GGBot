@@ -162,7 +162,7 @@ async def session_delete(sid: str, request: Request):
 
 @router.put("/api/life/blocks")
 async def life_write(body: LifeBlockIn, request: Request):
-    """面板写一块：同 start 替换，否则插入；不允许重叠。"""
+    """面板写一块：同 start 替换，否则插入；落在已有块里就切开那一段。"""
     from ggbot.core.presence import day_script
 
     p = panel_of(request)
