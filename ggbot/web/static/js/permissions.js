@@ -31,8 +31,6 @@ function renderPermissions(perms, tools, levels) {
   if (sub) {
     sub.textContent = `发送者等级决定它能触发哪些工具 · 未登记成员默认 ${levelLabel(state.defaultLevel)}`;
   }
-  const addSel = qs("#actor-level");
-  if (addSel) addSel.innerHTML = levelOptions(state.defaultLevel, 0, state.maxLevel);
   setTools(tools);
   renderActors();
 }
@@ -47,20 +45,7 @@ function renderActors() {
     <select class="sel small-input" data-actor-level data-openid="${esc(a.openid)}">${levelOptions(a.level, 0, state.maxLevel)}</select>
     <div class="actor-meta">${a.messages || 0} 条消息 · 最近 ${esc(a.last_ts || "—")}</div>
   </div>`);
-  body.innerHTML = rows.join("") || '<div class="empty">还没有发言记录，可在上方直接填 openid 添加</div>';
-}
-async function addActor() {
-  const openid = qs("#actor-openid").value.trim();
-  const name = qs("#actor-name").value.trim();
-  const level = Number(qs("#actor-level").value);
-  if (!openid) { toast("请填写 openid", "error"); return; }
-  try {
-    await api("/api/actors", { method: "POST", body: { openid, level, name: name || null } });
-    qs("#actor-openid").value = "";
-    qs("#actor-name").value = "";
-    toast(`已设为 ${levelLabel(level)}`, "success");
-  } catch (err) { toast(err.message, "error"); }
-  reloadPage("tools");
+  body.innerHTML = rows.join("") || '<div class="empty">还没有人发言，成员会在会话里自动出现</div>';
 }
 async function saveActorLevel(openid, level) {
   try {

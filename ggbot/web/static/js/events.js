@@ -50,9 +50,6 @@ document.addEventListener("click", async (event) => {
     case "refresh-tools":
       reloadPage("tools");
       break;
-    case "actor-add":
-      addActor();
-      break;
     case "tool-cat":
       state.toolCat = el.dataset.cat || "";
       renderToolCats();

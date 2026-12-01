@@ -516,14 +516,6 @@ tr:hover .row-actions { opacity: 1; }
 }
 .perm-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
 .perm-card > .card-head { flex: none; padding: var(--s-4) var(--s-4) 0; margin-bottom: var(--s-3); }
-.actor-add {
-  display: flex; flex-direction: column; gap: var(--s-2);
-  padding: 0 var(--s-4); margin-bottom: var(--s-3);
-}
-.actor-add-row { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: var(--s-2); align-items: center; }
-.actor-add-row .input { min-width: 0; }
-.actor-add-row .sel { width: 132px; }
-.actor-add-row .btn { grid-column: 1 / -1; }
 .actor-list {
   display: flex; flex-direction: column; gap: var(--s-2);
   flex: 1 1 auto; min-height: 0; overflow: auto;
@@ -542,18 +534,12 @@ tr:hover .row-actions { opacity: 1; }
 .actor-row .sel { width: 132px; }
 .perm-tools { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
 .perm-tools .chip-row { margin-top: 0; }
-.perm-tools .tool-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 
 /* ================= 工具 ================= */
-.tool-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
-  gap: var(--s-3);
-  /* 让卡片按内容收高度：整行拉等高时，没配置项的短说明卡片内部会空出一大截 */
-  align-items: start;
-}
+.tool-grid { column-count: 2; column-gap: var(--s-3); }
 .tool-card {
   position: relative; overflow: hidden;
+  break-inside: avoid; margin-bottom: var(--s-3);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
   background: var(--panel-solid);
@@ -579,12 +565,7 @@ tr:hover .row-actions { opacity: 1; }
 .tool-name { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; font-family: var(--mono); font-size: var(--fs-3); color: var(--live); font-weight: 600; }
 .tool-state { width: 6px; height: 6px; border-radius: 50%; background: var(--idle); flex: 0 0 auto; }
 .tool-state.on { background: var(--live); }
-/* 说明与配置各截到固定行数：一条 300 字的工具说明以前会把整行卡片顶到十行高，
-   同排的短说明卡片下面就是大片空白。全文留在 title 里。 */
-.tool-desc {
-  margin-top: var(--s-1); line-height: 1.5;
-  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
-}
+.tool-desc { margin-top: var(--s-1); line-height: 1.5; }
 .tool-meta {
   margin-top: auto;
   font-family: var(--mono);
@@ -594,7 +575,6 @@ tr:hover .row-actions { opacity: 1; }
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
   padding: var(--s-2);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   overflow-wrap: anywhere;
 }
 .tool-card.off { opacity: .58; }
