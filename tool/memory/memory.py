@@ -13,7 +13,7 @@ from ggbot.util.text import to_str
 
 class MemorySearch(Tool):
     name = "memory_search"
-    description = "查长期记忆，问过去的事或某人的偏好时用。"
+    description = "查长期记忆，问过去的事、某人的偏好或你自己的旧事时用。"
     parameters = {
         "type": "object",
         "properties": {
@@ -39,15 +39,15 @@ class MemorySearch(Tool):
 class MemoryAdd(Tool):
     name = "memory_add"
     min_level = 2
-    description = "把对方刚说的新事记进长期记忆。"
+    description = "把新事、或关于你自己的新发现记进长期记忆。"
     parameters = {
         "type": "object",
         "properties": {
             "content": {"type": "string", "description": "要记住的内容，一句话完整表述（带上是谁）"},
             "kind": {"type": "string", "enum": list(KIND_LABELS),
-                     "description": "profile=某人的当前状态（默认），event=发生过的一件事"},
+                     "description": "profile=某人的当前状态（默认），event=发生过的一件事，self=关于你自己的记忆"},
             "subject": {"type": "string",
-                        "description": "这条是关于谁的，抄上下文里的 `昵称#id` 标签；说不清就留空"},
+                        "description": "这条是关于谁的，抄上下文里的 `昵称#id` 标签；说不清就留空，self 不用填"},
             "importance": {"type": "integer",
                            "description": f"重要度 {IMPORTANCE_MIN}-{IMPORTANCE_MAX}，默认 {IMPORTANCE_MIN}"},
             "expires_in_days": {"type": "integer",
