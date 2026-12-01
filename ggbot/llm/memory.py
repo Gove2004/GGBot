@@ -3,8 +3,6 @@
 两类记忆各有各的活法：
 - `profile`（人物档案）：关于某个人的当前状态，同一份档案靠"新说法改写旧说法"滚动更新，不按年龄删
 - `event`（事件流水）：发生过的事，按时间追加，靠到期/淡出/上限清理
-- `self`（自我记忆）：关于童心然自己的事（喜好、习惯、决定、想起的旧事），全局、不淡出，
-  写入时固定挂在 `童心然#self` 名下；上下文会把它自动带到历史后面，像一点点想起来的自己
 
 写入不再只是追加：一批新事实先找出库里的相关旧条目（向量近邻 + 同一个人的档案），
 整批一次交给 LLM 判「新增 / 改写某条 / 不写 / 顺带作废哪几条」，判不了才退回余弦去重直写。
@@ -38,10 +36,7 @@ FADE_KEEP_IMPORTANCE = 4  # 标到 ★4 以上的事件不淡出（人/模型明
 HIT_LONGEN = 3.0          # 被命中过的事件，淡出门槛按这个倍数放宽
 
 # 记忆类别的取值与叫法：写入校验、面板的选项与徽章都以这一份为准，前端不再抄第二遍
-KIND_LABELS = {"profile": "人物档案", "event": "事件流水", "self": "自我记忆"}
-SELF_KIND = "self"
-SELF_SUBJECT = "童心然"
-SELF_SUBJECT_ID = "__self__"
+KIND_LABELS = {"profile": "人物档案", "event": "事件流水"}
 IMPORTANCE_MIN = 1
 IMPORTANCE_MAX = 5  # ★ 的个数上限
 
@@ -87,8 +82,8 @@ def subject_matches(new_id: str | None, new_name: str | None, row: dict) -> bool
 
 
 def default_scope(kind: str, source_session: str | None) -> str:
-    """profile / self 是全局台账；event 有来源会话就只在该会话里默认可见。"""
-    if kind in ("profile", SELF_KIND) or not source_session:
+    """profile 是全局档案；event 有来源会话就只在该会话里默认可见。"""
+    if kind == "profile" or not source_session:
         return MEMORY_SCOPE_GLOBAL
     return MEMORY_SCOPE_SESSION
 
@@ -456,12 +451,7 @@ class MemoryStore:
         subject 里有 `#id` 会解析成稳定 subject_id；同名不同 id 不会互相改写。
         """
         kind = kind_of(kind)
-        if kind == SELF_KIND:
-            # 自我记忆不归属于某个群友：固定挂在童心然名下，跨群也只有一份；不设到期
-            display, subject_id = SELF_SUBJECT, SELF_SUBJECT_ID
-            expires_at = None
-        else:
-            display, subject_id = self.storage.resolve_subject(subject, session_id)
+        display, subject_id = self.storage.resolve_subject(subject, session_id)
         content = (content or "").strip()
         expires_at = normalize_expires(expires_at)
         scope = MEMORY_SCOPE_GLOBAL if kind == "profile" else (
@@ -599,14 +589,9 @@ class MemoryStore:
             if not expires and f.get("expires_in_days"):
                 expires = (datetime.now() + timedelta(days=int(f["expires_in_days"]))).strftime(TS_FMT)
             raw_session = f.get("session_id") or session_id
-            if kind == SELF_KIND:
-                # 无论模型/调用方给什么 subject，自我记忆都归到同一个人（自己）名下；不设到期
-                display, subject_id = SELF_SUBJECT, SELF_SUBJECT_ID
-                expires = None
-            else:
-                display, subject_id = self.storage.resolve_subject(f.get("subject"), raw_session)
-                if f.get("subject_id"):
-                    subject_id = str(f["subject_id"])
+            display, subject_id = self.storage.resolve_subject(f.get("subject"), raw_session)
+            if f.get("subject_id"):
+                subject_id = str(f["subject_id"])
             source_session = f.get("source_session") or raw_session
             prepared.append({
                 "content": content,
@@ -843,9 +828,6 @@ class MemoryStore:
         subject_id = str(row.get("subject_id") or "").strip()
         sid = row.get("session_id") or row.get("source_session") or ""
         scope = row.get("scope") or MEMORY_SCOPE_GLOBAL
-        if kind == SELF_KIND:
-            # 所有自我记忆都属于同一个"我"，近似重复可以合并；没 id 的旧数据按行隔离
-            return (kind, "subject_id", subject_id or SELF_SUBJECT_ID)
         if kind == "profile":
             # 有稳定 id 才跨群归并；没有 id 的同名档案可能是两个人，按行隔离
             if subject_id:

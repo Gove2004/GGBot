@@ -2,8 +2,7 @@
 
 前两段所有会话逐字节相同，是厂商上下文缓存的前缀；历史是一条跨会话追加式时间线（同样保前缀），
 新消息每轮都换，排在最后。最后一段有两种：群友发来的新消息，或定时任务到点的指令。
-长期记忆不在这里自动注入——模型要回忆别人的事时自己调 `memory_search`；只有关于自己的
-`self` 记忆会截一小段附在历史后面，像慢慢想起来的自己。上下文里其余只留对话本身。
+长期记忆不在这里自动注入——模型要回忆时自己调 `memory_search`，上下文里只留对话本身。
 这里只负责"拼出发给模型的 messages"，不决定发不发消息、也不动数据库里的状态。
 """
 
@@ -24,10 +23,6 @@ logger = logging.getLogger("ggbot.presence")
 
 # 当前会话被别群消息挤到时间线中间时，尾部重复最近多少条做衔接
 TAIL_REPEAT_LIMIT = 12
-
-# 自我记忆自动注入的上限：只带最重要的几条并截断，别把整本记忆塞进请求
-SELF_LIMIT = 8
-SELF_CHARS = 60
 
 
 def sender_label(m: dict) -> str:
@@ -216,38 +211,6 @@ class ContextBuilder:
             logger.warning("读取当前日记块失败", exc_info=True)
             return ""
 
-    @property
-    def self_block(self) -> str:
-        """关于童心然自己的记忆：重要度最高的几条，截断后附在历史后面。
-
-        这段属于每轮可变的尾巴，排在静态人设与历史之后，不破坏前缀缓存；
-        没有自我记忆时返回空，模型仍可按人设里"想不起来"的口径回答。
-        """
-        lister = getattr(self.storage, "list_memories", None)
-        if lister is None:
-            return ""
-        try:
-            rows = lister(None, 40, 0, None, "self")
-        except TypeError:
-            rows = [r for r in lister(None, 400)
-                    if (r.get("type") or r.get("kind")) == "self"]
-        except Exception:  # noqa: BLE001 - 记忆坏了不能拖垮聊天
-            logger.warning("读取自我记忆失败", exc_info=True)
-            return ""
-        if not rows:
-            return ""
-        rows.sort(key=lambda r: (int(r.get("importance") or 0), r.get("ts") or ""), reverse=True)
-        lines, seen = [], set()
-        for r in rows:
-            text = " ".join(str(r.get("content") or "").split())
-            if not text or text in seen:
-                continue
-            seen.add(text)
-            lines.append("- " + (text if len(text) <= SELF_CHARS else text[:SELF_CHARS] + "…"))
-            if len(lines) >= SELF_LIMIT:
-                break
-        return ("【你记得的自己】\n" + "\n".join(lines)) if lines else ""
-
     # ---------- 各段 ----------
 
     def history_window(self, sid: str, turn_count: int, overflow: int) -> tuple[list[dict], int | None]:
@@ -274,7 +237,7 @@ class ContextBuilder:
         每轮只换尾巴，前缀才命中得了；窗口装满时把要消化的最旧一段一并报给调用方
         （这里不碰归档，只负责"该消化了"这个判断）。
         task 给了就是定时任务到点：本轮没有群友消息，尾巴换成那条任务的指令。
-        别人的长期记忆不注入：需要回忆时由模型自己调 `memory_search`；自我记忆自动带一小段。
+        长期记忆不注入：需要回忆时由模型自己调 `memory_search`。
         """
         # SQLite 读放线程里：历史窗口每次都要查消息表和全局游标，别卡住事件循环的收发。
         # v3.7：一条跨会话合并、锚在全局游标上的时间线（每条带群/用户标签）。
@@ -314,10 +277,7 @@ class ContextBuilder:
                     "只是放在这里便于衔接；不要当成新消息。")})
                 for h in recent:
                     add_line(h)
-        # 关于自己的记忆先在历史后带出来；当前日记块紧跟其后，都是每轮可变的尾巴。
-        mine = self.self_block
-        if mine:
-            messages.append({"role": "system", "content": mine})
+        # v5.4：当前日记块在历史之后、新消息之前；只一行，不注入整天。
         life = self.life_block
         if life:
             messages.append({"role": "system", "content": life})
