@@ -45,6 +45,8 @@ tool/emoji/**
 !tool/emoji/stickers/
 !tool/emoji/stickers/**
 tool/media/audio/*.wav
+# 默认参考音色随仓库走（部署时也要同步）；其余个人录音仍留在本地
+!tool/media/audio/voice_ref.wav
 # 元宝搜索的当天用量计数（按次计费，发版会重启进程，计数要留在服务器上；本地运行数据，不进仓库）
 tool/web/search_usage.json
 

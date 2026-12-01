@@ -111,11 +111,13 @@ for m in must:
 # 旧的 tool/media/emoji/ 留在清单里，否则 --delete 会在服务器跑搬迁脚本之前把线上素材删掉
 check("整目录排掉 tool/emoji/**", "- tool/emoji/**" in rules)
 inc = [ln[2:] for ln in rules if ln.startswith("+ ")]
-check("只放行表情目录的 .py、配置模板与初始表情包",
+check("只放行表情目录的代码/模板/初始表情与默认参考音频",
       sorted(inc) == sorted(["tool/emoji/*.py", "tool/emoji/config.example.json",
-                             "tool/emoji/stickers/", "tool/emoji/stickers/**"]), inc)
-check("放行行排在 - tool/emoji/** 之前（rsync 首个匹配生效，与 .gitignore 的最后匹配相反）",
-      min(rules.index(f"+ {p}") for p in inc) < rules.index("- tool/emoji/**"))
+                             "tool/emoji/stickers/", "tool/emoji/stickers/**",
+                             "tool/media/audio/voice_ref.wav"]), inc)
+check("表情放行行排在 - tool/emoji/** 之前（rsync 首个匹配生效，与 .gitignore 的最后匹配相反）",
+      min(rules.index(f"+ {p}") for p in inc if p.startswith("tool/emoji/"))
+      < rules.index("- tool/emoji/**"))
 
 
 # 本机没有 rsync，就用一份照 rsync 口径的最小匹配器把清单跑一遍：`*` 不跨 /、`**` 跨 /，
@@ -157,6 +159,8 @@ for name in sorted(p.name for p in (ROOT / "tool" / "emoji").glob("*.py")) + ["c
 for name in ["index.json", "config.json", "vectors.json", "usage.json", "sticker.png"]:
     check(f"清单排掉 tool/emoji/{name}", not is_sent(f"tool/emoji/{name}"))
 check("初始表情包跟着代码一起同步", is_sent("tool/emoji/stickers/happy.png"))
+check("默认参考音频跟着代码一起同步", is_sent("tool/media/audio/voice_ref.wav"))
+check("其它个人语音素材仍留在服务器", not is_sent("tool/media/audio/other.wav"))
 check("清单排掉 tests/ 整个目录", not is_sent("tests/run_regression.py")
       and not is_sent("tests/regression/test_bash.py"))
 check("清单排掉 temp/ 整个目录", not is_sent("temp/logs/ggbot.log"))

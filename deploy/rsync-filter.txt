@@ -18,5 +18,6 @@
 + tool/emoji/stickers/**
 - tool/emoji/**
 - tool/media/emoji/
++ tool/media/audio/voice_ref.wav
 - tool/media/audio/
 - tool/web/search_usage.json
