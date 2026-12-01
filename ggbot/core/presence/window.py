@@ -1,6 +1,6 @@
 """上线驱动：全局在线窗口 + 会话队列。
 
-消息只入库；@ / 私聊 / 任务到点 / 每 60 分钟才开窗。窗口默认 10 分钟，
+消息只入库；@ / 私聊 / 任务到点 / 每 60 分钟才开窗。窗口默认 1 分钟，
 每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5-10 秒挑一个会话处理。
 """
 
@@ -75,7 +75,7 @@ class WindowOrchestrator:
 
     @property
     def _window_sec(self) -> float:
-        return max(5.0, float(self.p.get("online_window_min", 10) or 10) * 60)
+        return max(5.0, float(self.p.get("online_window_min", 1) or 1) * 60)
 
     @property
     def _extend_sec(self) -> float:

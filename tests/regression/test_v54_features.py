@@ -16,6 +16,7 @@ from ggbot.core.presence import day_script  # noqa: E402
 from ggbot.core.presence.context import ContextBuilder  # noqa: E402
 from ggbot.core.presence.defaults import SYSTEM_TEMPLATE  # noqa: E402
 from ggbot.core.storage import REPLY_ANSWERED, Storage  # noqa: E402
+from ggbot.util.text import strip_context_tags  # noqa: E402
 from test_startup_online import StubLLM, inbound, make_pm  # noqa: E402
 from tool.base import AI_HIDDEN, ToolRegistry, ToolRuntime  # noqa: E402
 
@@ -40,6 +41,7 @@ async def _pipe_context() -> None:
     root = Path(tempfile.mkdtemp())
     st = Storage(root / "t.db")
     sid = st.get_or_create_session("group:G", "group")
+    st.add_message(sid, "assistant", "bot", "旧回答", msg_id="c", ts="2026-11-30 23:58:00")
     st.add_message(sid, "user", "u1", "旧消息", msg_id="a", ts="2026-11-30 23:59:00",
                    sender_name="小红")
     st.add_message(sid, "user", "u2", "新消息", msg_id="b", ts="2026-12-01 00:01:00",
@@ -59,6 +61,11 @@ async def _pipe_context() -> None:
     text = "\n".join(m["content"] for m in asm.messages)
     assert "23:59|群聊#G|小红#u1|旧消息" in text, text
     assert "00:01|群聊#G|小红#u2|新消息" in text, text
+    # 自己的历史回复不带输入格式：否则模型会把 `时间|会话|我|` 当成输出格式照抄
+    assistant = [m for m in asm.messages if m["role"] == "assistant"]
+    assert assistant and assistant[-1]["content"] == "旧回答", assistant
+    assert strip_context_tags("20:05|群聊#22857B46|我|行，你忙") == "行，你忙"
+    assert strip_context_tags("11-30 23:59|群聊#G|我|跨天") == "跨天"
     assert "[今天 " in text, text
     st.close()
 
@@ -118,7 +125,7 @@ class _SeedStore:
 async def _window() -> None:
     root = Path(tempfile.mkdtemp())
     storage, pm = make_pm({
-        "mode": "window", "wake_interval_min": 60, "online_window_min": 10,
+        "mode": "window", "wake_interval_min": 60, "online_window_min": 1,
         "online_extend_per_turn_min": 1, "online_max_min": 60,
         "wake_on_at_message": True, "wake_on_name": False, "wake_on_private": True,
         "session_turn_gap_min_sec": 0, "session_turn_gap_max_sec": 0,

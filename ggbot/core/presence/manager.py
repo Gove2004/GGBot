@@ -119,7 +119,7 @@ class PresenceManager:
         if mode == "window":
             # 窗口模式的窗口长度/唤醒间隔是分钟键；旧版的秒键留在配置里只给 legacy 用，
             # 别让 online_duration_sec=60 把面板的「本轮在线窗口」画成 1 分钟。
-            online_base = float(p.get("online_window_min", 10) or 10) * 60
+            online_base = float(p.get("online_window_min", 1) or 1) * 60
             offline_base = float(p.get("wake_interval_min", 60) or 60) * 60
         else:
             online_base = p.get("online_duration_sec", 60)

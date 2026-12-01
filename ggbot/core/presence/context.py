@@ -255,6 +255,10 @@ class ContextBuilder:
         def add_line(h: dict) -> None:
             nonlocal prev_date
             if self.pipe_format:
+                if h.get("role") == "assistant":
+                    # 自己的历史回复只放正文：带 `时间|会话|我|` 会让模型把输入格式当输出格式
+                    messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
+                    return
                 line, prev_date = fmt_pipe_message(h, prev_date)
                 messages.append({"role": h["role"], "content": line})
                 return

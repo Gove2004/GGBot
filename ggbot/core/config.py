@@ -234,7 +234,7 @@ class Config:
                              ("mode", "window"),
                              ("wake_on_private", True),
                              ("wake_interval_min", 60),
-                             ("online_window_min", 10),
+                             ("online_window_min", 1),
                              ("online_extend_per_turn_min", 1),
                              ("online_max_min", 60),
                              ("session_turn_gap_min_sec", 5),

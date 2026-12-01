@@ -247,7 +247,7 @@ OFFLINE
   - @ / 私聊 / 任务到点 → 立即开窗
 
 ONLINE
-  - 初始 deadline = 开始 + 10 分钟
+  - 初始 deadline = 开始 + 1 分钟
   - 每完成一次会话回复，deadline += 1 分钟
   - 最长到开始 + 60 分钟
   - 不限制模型调用次数
@@ -382,7 +382,7 @@ ggbot/core/presence/window.py
   "presence": {
     "mode": "window",
     "wake_interval_min": 60,
-    "online_window_min": 10,
+    "online_window_min": 1,
     "online_extend_per_turn_min": 1,
     "online_max_min": 60,
     "session_turn_gap_sec": [5, 10],
@@ -405,7 +405,7 @@ ggbot/core/presence/window.py
 1. **提示词瘦身**：人设砍半、工具描述一句话；跑回归，确认行为和缓存前缀稳定。
 2. **历史格式**：四段式 + 跨天日期 + 满了滑半；验证 token 下降。
 3. **预写日记**：建表、0 点生成、当前块入口、`diary_write`、面板编辑、`diary_at`。
-4. **上线窗口**：整点/@/私聊/任务唤醒，10 分钟 + 每次 1 分钟，最长 60 分钟。
+4. **上线窗口**：整点/@/私聊/任务唤醒，1 分钟 + 每次 1 分钟，最长 60 分钟。
 5. **排队与闸门**：P0/P1/P2、轮转、必回/可跳过。
 
 ---
