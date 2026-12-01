@@ -366,6 +366,7 @@ class LLMClient:
         prompt = (
             "已有记忆：\n" + old_lines + "\n\n新记忆：\n" + new_lines +
             "\n\n对每条新记忆输出一个对象，按这个口径判：\n"
+            "- kind 里的 self 是童心然自己的记忆，和别人的档案分开，不要混到某个群友名下\n"
             '- action="new"：库里没有说过这件事，写进去\n'
             '- action="update"：和某个已有条目（target 填它的编号）说的是同一件事，'
             "content 给合并后的最终说法，不要重复写两条\n"
