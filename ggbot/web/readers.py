@@ -235,13 +235,29 @@ async def _ds_emojis(p, q: _Q) -> dict:
 
 async def _ds_tools(p, q: _Q) -> dict:
     ex = p.executor
-    rows = [] if ex is None else ex.list_tools()
+    rows = [] if ex is None else [r for r in ex.list_tools() if r.get("ai_facing", True)]
     for row in rows:
         # 密钥只在这里脱敏：工具配置既给「工具」页也给「权限」页，两份都得是脱敏后的
         row["config"] = mask_secrets(row.get("config") or {})
     # 门槛要显示成「L4 心腹」，级别名字表得跟着这一页来——工具页可能先于权限页打开，
     # 权限页也共用这份读数，两处不必各写一遍
     return {"tools": rows, "levels": level_contract()}
+
+
+async def _ds_life(p, q: _Q) -> dict:
+    """日记页：按天给整条时间线；没有就先生成预写稿。"""
+    from ggbot.core.presence import day_script
+
+    day = q.text("day") or day_script.today()
+    if day == day_script.today():
+        await asyncio.to_thread(day_script.ensure_day, p.storage, day)
+    row = await asyncio.to_thread(p.storage.get_life_day, day)
+    return {"life": {
+        "day": day,
+        "today": day_script.today(),
+        "blocks": (row or {}).get("blocks") or [],
+        "writes": int((row or {}).get("writes") or 0),
+    }}
 
 
 async def _ds_system_prompt(p, q: _Q) -> dict:
@@ -263,6 +279,7 @@ PAGES: dict[str, list] = {
     "logs": [_ds_logs],
     "sessions": [_ds_sessions, _ds_timeline],
     "task": [_ds_sessions, _ds_tasks],
+    "life": [_ds_life],
     "memory": [_ds_sessions, _ds_memories],
     "emojis": [_ds_emojis],
     "persona": [_ds_system_prompt],

@@ -42,11 +42,7 @@ class SendEmail(Tool):
     name = "send_email"
     min_level = 3
     data_name = "email"
-    description = (
-        "通过 SMTP 发送邮件。用户明确要求发就直接调，别先自己判断能不能发；"
-        "收件人传用户给的地址，工具校验白名单并返回具体原因。"
-        "支持纯文本/HTML 正文与多个附件（附件只能是 temp 目录下已生成的文件）；绝不把配置、密钥、数据库文件当附件发"
-    )
+    description = "发一封邮件。"
     parameters = {
         "type": "object",
         "properties": {

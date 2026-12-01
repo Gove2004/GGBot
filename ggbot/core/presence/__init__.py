@@ -8,9 +8,9 @@
 
 历史归档（archiver.py）挂在满窗之后，默认人设（defaults.py）是给面板「人设」页兜底的原文。
 
-作息是会话级的：私聊唤醒不会让群聊上线，A 群唤醒不影响 B 群；离线周期到点自然上线，
-被@则立刻醒并把旧积压只读不回。进程重启后该会话的第一条消息直接上线接话
-（start_online，默认开），否则每条新会话都要先压满一个离线周期才像「活过来」。
+v5.4 默认是全局上线窗口（`behavior.presence.mode=window`）：普通消息只入库，
+@ / 私聊 / 任务到点 / 每 60 分钟才开窗；窗口内按 P0/P1/P2 排队、每 5-10 秒处理一个会话。
+旧配置缺 `mode` 时仍走会话级作息（legacy），方便回退。
 """
 
 from ggbot.core.presence.defaults import SYSTEM_TEMPLATE

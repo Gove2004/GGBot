@@ -1,0 +1,212 @@
+"""预写日记：一天一条时间线，块只有 start / end / event。
+
+0 点后第一次用到时生成；白天可追加/改写；当前块只给请求尾部一行。
+这里是纯规则 + 日期种子，不调模型，生成稳定、可复现、零运行时成本。
+"""
+
+from __future__ import annotations
+
+import random
+from datetime import datetime
+
+DAY_FMT = "%Y-%m-%d"
+MINUTE_FMT = "%H:%M"
+
+
+def today(now: datetime | None = None) -> str:
+    return (now or datetime.now()).strftime(DAY_FMT)
+
+
+def _minutes(text: str) -> int:
+    """HH:MM → 当天分钟数；24:00 记作 1440。"""
+    if text == "24:00":
+        return 1440
+    h, m = text.split(":")
+    return int(h) * 60 + int(m)
+
+
+def _clock(minutes: int) -> str:
+    if minutes >= 1440:
+        return "24:00"
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _block(start: str, end: str, event: str) -> dict:
+    return {"start": start, "end": end, "event": event}
+
+
+def _template(day: str) -> list[dict]:
+    """按日期种子挑一套低细节生活，不写学校/公司/城市/亲友。"""
+    rng = random.Random(day)
+    lunch = rng.choice(["土豆粉", "盖饭", "面", "饺子", "炒饭"])
+    dinner = rng.choice(["家常菜", "面", "粥和小菜", "剩饭热一下"])
+    outside = rng.choice(["出去走了一圈", "下楼买了点东西", "在窗边站了会儿"])
+    evening = rng.choice(["听歌，回消息", "追剧", "刷了会儿手机", "看了会儿书"])
+    late = rng.choice(["准备睡", "洗漱，准备睡", "关灯躺下"])
+    blocks = [
+        _block("00:00", "07:50", "睡觉"),
+        _block("07:50", "08:30", "起床，洗漱"),
+        _block("08:30", "12:00", "上午有事，回消息慢"),
+        _block("12:00", "13:00", f"午饭吃了{lunch}"),
+        _block("13:00", "14:00", "午休，刷了会儿手机"),
+        _block("14:00", "17:30", "下午忙"),
+        _block("17:30", "18:30", outside),
+        _block("18:30", "19:30", f"晚饭，{dinner}"),
+        _block("19:30", "23:30", evening),
+        _block("23:30", "24:00", late),
+    ]
+    # 周末把上午那块松一点，仍然不写具体身份
+    if datetime.strptime(day, DAY_FMT).weekday() >= 5:
+        blocks[2] = _block("08:30", "12:00", "上午没什么事，赖了会儿")
+    return blocks
+
+
+def validate(blocks: list[dict]) -> str | None:
+    """校验时间线；返回错误文案，合法返回 None。"""
+    if not blocks:
+        return "日记是空的"
+    last_end = 0
+    for b in blocks:
+        try:
+            start, end = _minutes(str(b["start"])), _minutes(str(b["end"]))
+        except (KeyError, ValueError):
+            return "时间格式不对"
+        if end <= start:
+            return "结束时间必须晚于开始时间"
+        if start < last_end:
+            return "时间块重叠或顺序不对"
+        last_end = end
+    if last_end < 1440:
+        return "没有覆盖到 24:00"
+    return None
+
+
+def generate(day: str) -> list[dict]:
+    blocks = _template(day)
+    err = validate(blocks)
+    if err:
+        raise ValueError(err)
+    return blocks
+
+
+def ensure_day(storage, day: str) -> dict:
+    """当天没有就生成；已有直接返回。重复调用只落一次库。"""
+    row = storage.get_life_day(day)
+    if row:
+        return row
+    blocks = generate(day)
+    storage.save_life_day(day, blocks, writes=0)
+    return storage.get_life_day(day) or {"day": day, "blocks": blocks, "writes": 0}
+
+
+def current(storage, now: datetime | None = None) -> dict | None:
+    now = now or datetime.now()
+    day = today(now)
+    row = storage.get_life_day(day)
+    if not row:
+        return None
+    minute = now.hour * 60 + now.minute
+    for b in row.get("blocks") or []:
+        try:
+            if _minutes(b["start"]) <= minute < _minutes(b["end"]):
+                return {**b, "day": day}
+        except (KeyError, ValueError):
+            continue
+    return None
+
+
+def current_line(storage, now: datetime | None = None) -> str:
+    b = current(storage, now)
+    if not b:
+        return ""
+    return f"[今天 {b['start']}-{b['end']}] {b['event']}"
+
+
+def at(storage, day: str, time_text: str) -> dict:
+    row = storage.get_life_day(day)
+    if not row:
+        return {}
+    blocks = row.get("blocks") or []
+    minute = _minutes(time_text)
+    for i, b in enumerate(blocks):
+        try:
+            if _minutes(b["start"]) <= minute < _minutes(b["end"]):
+                return {
+                    "day": day,
+                    "block": b,
+                    "prev": blocks[i - 1] if i > 0 else None,
+                    "next": blocks[i + 1] if i + 1 < len(blocks) else None,
+                }
+        except (KeyError, ValueError):
+            continue
+    return {}
+
+
+def is_sleeping(storage, now: datetime | None = None) -> bool:
+    """周期窗口不吵睡觉：当前事件带「睡」就算睡觉；@/私聊/任务仍可叫醒。"""
+    b = current(storage, now)
+    return bool(b and "睡" in str(b.get("event") or ""))
+
+
+def write(storage, day: str, start: str, end: str, event: str,
+          *, max_writes: int = 6) -> dict:
+    """写一条今天的事件：同 start 替换，否则插入；重叠/超额/非法都拒绝。"""
+    event = (event or "").strip()
+    if not event:
+        return {"ok": False, "error": "事件不能为空"}
+    if len(event) > 80:
+        return {"ok": False, "error": "事件太长（最多 80 字）"}
+    try:
+        s, e = _minutes(start), _minutes(end)
+    except (ValueError, AttributeError):
+        return {"ok": False, "error": "时间格式不对"}
+    if e <= s:
+        return {"ok": False, "error": "结束时间必须晚于开始时间"}
+    row = ensure_day(storage, day)
+    blocks = list(row.get("blocks") or [])
+    writes = int(row.get("writes") or 0)
+    if writes >= max(0, int(max_writes)):
+        return {"ok": False, "error": f"今天最多写 {max_writes} 次"}
+    # 预写时间线覆盖 24 小时，新事件一定落在某块里：把那一块切开，而不是拒绝。
+    hits = []
+    for i, b in enumerate(blocks):
+        try:
+            bs, be = _minutes(b["start"]), _minutes(b["end"])
+        except (KeyError, ValueError):
+            continue
+        if s < be and bs < e:
+            hits.append((i, bs, be))
+    if len(hits) > 1:
+        return {"ok": False, "error": "跨了多个时间块，先查 diary_at 再写"}
+    if hits:
+        i, bs, be = hits[0]
+        pieces = []
+        if bs < s:
+            pieces.append(_block(_clock(bs), _clock(s), blocks[i]["event"]))
+        if e < be:
+            pieces.append(_block(_clock(e), _clock(be), blocks[i]["event"]))
+        blocks[i:i + 1] = pieces
+    blocks.append(_block(start, end, event))
+    if len(blocks) > 24:
+        return {"ok": False, "error": "今天的块太多了，先整理一下"}
+    blocks.sort(key=lambda b: _minutes(str(b.get("start", "00:00"))))
+    err = validate(blocks)
+    if err:
+        return {"ok": False, "error": err}
+    storage.save_life_day(day, blocks, writes=writes + 1)
+    return {"ok": True, "block": _block(start, end, event), "writes": writes + 1}
+
+
+def delete(storage, day: str, start: str) -> dict:
+    """面板删除一块；删完不能破坏 24 小时覆盖，所以拒绝。"""
+    row = storage.get_life_day(day)
+    if not row:
+        return {"ok": False, "error": "这一天还没有日记"}
+    blocks = [b for b in (row.get("blocks") or []) if b.get("start") != start]
+    if len(blocks) == len(row.get("blocks") or []):
+        return {"ok": False, "error": "没有这个时间块"}
+    err = validate(blocks)
+    if err:
+        return {"ok": False, "error": err}
+    storage.save_life_day(day, blocks, writes=int(row.get("writes") or 0))
+    return {"ok": True}

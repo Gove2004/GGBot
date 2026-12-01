@@ -11,10 +11,7 @@ _WEEKDAYS = "一二三四五六日"
 
 class CurrentTime(Tool):
     name = "time"
-    description = (
-        "获取当前日期、时间、星期与时区。回答“今天几号”“现在几点”“星期几”、"
-        "或写带日期的文案、换算相对时间时调用，不要凭记忆猜"
-    )
+    description = "查当前日期和时间。"
     parameters = {"type": "object", "properties": {}}
 
     async def run(self, args: dict, ctx: dict) -> dict:

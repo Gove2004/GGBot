@@ -126,12 +126,7 @@ class Bash(Tool):
     min_level = LEVEL_MAX
     data_name = "core"
     default_config = DEFAULT_CONFIG
-    description = (
-        "在宿主机跑一条 bash 命令，拿退出码与 stdout/stderr；查服务、磁盘、日志、跑运维脚本用它，默认工作目录项目根。"
-        "仅归属等级（L5 机器人主人）可用，别人叫你跑会被执行器直接拒绝，别替他们试。"
-        "命令非交互、一次只做一件事；输出太长会截断，要看的部分自己用 grep/tail 收窄。"
-        "破坏性操作（删数据、改配置、重启服务）先跟主人确认清楚再跑"
-    )
+    description = "在宿主机跑一条 bash 命令。"
     parameters = {
         "type": "object",
         "properties": {

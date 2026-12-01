@@ -117,13 +117,13 @@ def main():
     res = run({"action": "grant", "target": OWNER, "level": 2})
     assert res["ok"] and res["warning"] and storage.get_actor(OWNER)["level"] == 2, res
 
-    # 注册表：管理工具对所有人下发（门槛只在执行期拦）；门槛 6 即永久锁，不进列表
+    # 注册表：后台管理不再下发给模型，只在面板/运维侧使用
     from tool.base import ToolRegistry
     cfg2 = SimpleNamespace(data={"permissions": {"default_level": 2}},
                            temp_dir=ROOT / "temp", tool_dir=Path(__file__).resolve().parents[2] / "tool")
     registry = ToolRegistry(ToolRuntime(cfg2, storage, None, None))
     names = {t.name for t in registry.dispatched()}
-    assert "admin_manage" in names, "默认 L2 也看得到管理工具，越权调用才失败"
+    assert "admin_manage" not in names, "后台管理不属于人格工具，不应下发"
 
     lock_dir = ROOT / "tool" / "admin"
     lock_dir.mkdir(parents=True, exist_ok=True)

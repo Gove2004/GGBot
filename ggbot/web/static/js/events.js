@@ -47,6 +47,28 @@ document.addEventListener("click", async (event) => {
     case "refresh-task":
       reloadPage("task");
       break;
+    case "life-load":
+      reloadPage("life");
+      break;
+    case "life-write": {
+      const body = {
+        day: qs("#life-day").value || undefined,
+        start: qs("#life-start").value.trim(),
+        end: qs("#life-end").value.trim(),
+        event: qs("#life-event").value.trim(),
+      };
+      if (!body.start || !body.end || !body.event) {
+        toast("开始、结束、事件都要填", "error");
+        break;
+      }
+      try {
+        await api("/api/life/blocks", { method: "PUT", body });
+        toast("已写入日记", "success");
+        qs("#life-event").value = "";
+        reloadPage("life");
+      } catch (err) { toast(err.message, "error"); }
+      break;
+    }
     case "refresh-tools":
       reloadPage("tools");
       break;

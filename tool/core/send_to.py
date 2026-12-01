@@ -28,11 +28,7 @@ _OPENID_RE = re.compile(r"^[0-9A-Fa-f]{16,}$")
 class SendTo(Tool):
     name = "send_to"
     min_level = 3
-    description = (
-        "把一句话主动发给另一个会话：给某个人发单聊（to 填 TA 的昵称或 openid），"
-        "或往某个群发（to 填 group:<群openid>）。用于「甲让你给乙带话/提醒乙」这类跨会话委托。"
-        "只发真正要送达的那句话；当前会话的回复仍走正文。目标不认识或平台拒发会返回失败原因。"
-    )
+    description = "把话发到别的群或私聊。"
     parameters = {
         "type": "object",
         "properties": {

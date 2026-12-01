@@ -16,6 +16,7 @@ from datetime import datetime
 from ggbot.util.media import media_kind_label
 from ggbot.util.session import oid8, session_label
 
+from ggbot.core.presence import day_script
 from ggbot.core.presence.defaults import SYSTEM_TEMPLATE, TASK_BLOCK
 
 logger = logging.getLogger("ggbot.presence")
@@ -49,8 +50,59 @@ def fmt_time(ts) -> str:
     return "--:--"
 
 
-def fmt_user_messages(msgs: list[dict]) -> str:
-    """把一条或多条入站消息格式化为模型输入：[时:分] [群聊/私聊xxx] [昵称#id] 内容。"""
+def session_tag(sid: str | None) -> str:
+    """四段式历史的会话字段：群聊#abcd / 私聊#abcd。"""
+    label = session_label(sid)
+    if label.startswith("群聊"):
+        return "群聊#" + label[2:]
+    if label.startswith("私聊"):
+        return "私聊#" + label[2:]
+    return label
+
+
+def _date_of(ts) -> str:
+    s = str(ts or "").strip().replace("T", " ")
+    return s[:10] if len(s) >= 10 and s[4] == "-" and s[7] == "-" else ""
+
+
+def _pipe_stamp(ts, prev_date: str) -> tuple[str, str]:
+    """跨天第一条带 MM-DD，其余只带 HH:MM。返回（时间字段, 本条日期）。"""
+    day = _date_of(ts)
+    stamp = fmt_time(ts)
+    if day and day != prev_date:
+        stamp = day[5:] + " " + stamp
+    return stamp, day or prev_date
+
+
+def _one_line(text: str) -> str:
+    return " ".join(str(text or "").replace("|", "｜").split())
+
+
+def fmt_pipe_message(m: dict, prev_date: str = "") -> tuple[str, str]:
+    """一条历史/实时消息 → `时间|会话|用户|消息`，返回（行, 本条日期）。"""
+    stamp, day = _pipe_stamp(m.get("ts"), prev_date)
+    who = "我" if m.get("role") == "assistant" else sender_label(m)
+    parts = [_one_line(m.get("content"))]
+    if m.get("is_at"):
+        parts.append("@你")
+    for a in m.get("attachments", []) or []:
+        ct = (a.get("content_type") or "").lower()
+        local = a.get("local_path") or ""
+        label = media_kind_label(ct)
+        parts.append(f"[{label}{' local=' + local if local else ''}]")
+    body = " ".join(x for x in parts if x).strip() or "（无文本）"
+    return f"{stamp}|{session_tag(m.get('session_id'))}|{who}|{body}", day
+
+
+def fmt_user_messages(msgs: list[dict], *, pipe: bool = False,
+                      prev_date: str = "") -> str:
+    """本轮新消息：旧格式（兼容）或四段式（v5.4）。"""
+    if pipe:
+        lines = []
+        for m in msgs:
+            line, prev_date = fmt_pipe_message(m, prev_date)
+            lines.append(line)
+        return "\n".join(lines)
     lines = []
     for m in msgs:
         parts = [f"[{fmt_time(m.get('ts'))}]",
@@ -66,13 +118,12 @@ def fmt_user_messages(msgs: list[dict]) -> str:
         for a in attachments:
             ct = (a.get("content_type") or "").lower()
             url = a.get("url") or ""
-            # 已落地的本地副本可作为 save_emoji / generate_image 的 source 转发
             local = a.get("local_path") or ""
             ref = f" url={url}" if url else ""
             if local:
                 ref += f" local={local}"
             if not ref:
-                continue  # 正文里已有 [图片 文件名] 标记，无需重复
+                continue
             parts.append(f"[{media_kind_label(ct)}{ref}]")
         lines.append(" ".join(parts))
     return "\n".join(lines)
@@ -140,6 +191,26 @@ class ContextBuilder:
         """上下文 tokens 预算，只做校验口径记日志；窗口按条数截断，不再按它压缩历史。"""
         return int(self.cfg.context.get("token_budget", 128000))
 
+    @property
+    def pipe_format(self) -> bool:
+        """v5.4 四段式历史：`时间|会话|用户|消息`；旧配置缺省走原格式。"""
+        return str(self.cfg.context.get("message_format") or "legacy").lower() == "pipe"
+
+    @property
+    def life_enabled(self) -> bool:
+        return bool((getattr(self.cfg, "life", {}) or {}).get("enabled"))
+
+    @property
+    def life_block(self) -> str:
+        """当前时间块一行；日记未生成/未启用时为空。"""
+        if not self.life_enabled or not hasattr(self.storage, "get_life_day"):
+            return ""
+        try:
+            return day_script.current_line(self.storage)
+        except Exception:  # noqa: BLE001 - 日记坏了不能拖垮聊天
+            logger.warning("读取当前日记块失败", exc_info=True)
+            return ""
+
     # ---------- 各段 ----------
 
     def history_window(self, sid: str, turn_count: int, overflow: int) -> tuple[list[dict], int | None]:
@@ -179,8 +250,14 @@ class ContextBuilder:
         display = [h for h in window
                    if h.get("session_id") == sid or h.get("role") == "user"]
         messages = [{"role": "system", "content": self.system_prompt}]
+        prev_date = ""
 
         def add_line(h: dict) -> None:
+            nonlocal prev_date
+            if self.pipe_format:
+                line, prev_date = fmt_pipe_message(h, prev_date)
+                messages.append({"role": h["role"], "content": line})
+                return
             where = session_label(h.get("session_id"))
             stamp = fmt_time(h.get("ts"))
             if h["role"] == "user":
@@ -200,10 +277,15 @@ class ContextBuilder:
                     "只是放在这里便于衔接；不要当成新消息。")})
                 for h in recent:
                     add_line(h)
+        # v5.4：当前日记块在历史之后、新消息之前；只一行，不注入整天。
+        life = self.life_block
+        if life:
+            messages.append({"role": "system", "content": life})
         if task:
             tail = TASK_BLOCK + fmt_task(task)
         else:
-            tail = "你收到了一条新消息（只回应这里的内容）\n" + fmt_user_messages(msgs)
+            body = fmt_user_messages(msgs, pipe=self.pipe_format, prev_date=prev_date)
+            tail = "你收到了一条新消息（只回应这里的内容）\n" + body
         messages.append({"role": "user", "content": tail})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。
         # 128k 预算装 1024 条历史足够，这里只留一行做观测，不再按它压缩历史。

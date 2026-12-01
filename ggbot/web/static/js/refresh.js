@@ -39,6 +39,10 @@ const PAGE_PARAMS = {
     if (q) p.q = q;
     return p;
   },
+  life: () => {
+    const day = qs("#life-day").value;
+    return day ? { day } : {};
+  },
 };
 
 /* 有的页不能想拉就拉：人设页正编辑的时候，一次自动重载会把没保存的改动冲掉。
@@ -54,6 +58,7 @@ const PAGE_RENDER = {
   logs: (d) => renderLogs(d.logs),
   sessions: (d) => { setSessions(d.sessions); renderSessionsPage(d.timeline); },
   task: (d) => { setSessions(d.sessions); renderTaskPage(d.tasks); },
+  life: (d) => renderLifePage(d.life),
   memory: (d) => { setSessions(d.sessions); renderMemories(d.memories); },
   emojis: (d) => renderEmojis(d.emojis),
   persona: (d) => applyPersona(d.system_prompt),

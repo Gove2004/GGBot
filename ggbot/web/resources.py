@@ -72,6 +72,13 @@ class TaskEditIn(BaseModel):
     instruction: str | None = None
 
 
+class LifeBlockIn(BaseModel):
+    day: str | None = None
+    start: str
+    end: str
+    event: str
+
+
 # ---------- 外壳读数与会话 ----------
 
 
@@ -148,6 +155,36 @@ async def session_delete(sid: str, request: Request):
     logger.info("Web 删除会话 %s: %d 条消息 · %d 个任务（记忆保留）",
                 session_label(sid), removed["messages"], removed["tasks"])
     return {"ok": True, **removed}
+
+
+# ---------- 日记 ----------
+
+
+@router.put("/api/life/blocks")
+async def life_write(body: LifeBlockIn, request: Request):
+    """面板写一块：同 start 替换，否则插入；不允许重叠。"""
+    from ggbot.core.presence import day_script
+
+    p = panel_of(request)
+    day = (body.day or day_script.today()).strip()
+    cap = max(0, int((getattr(p.cfg, "life", {}) or {}).get("max_writes_per_day", 6) or 0))
+    out = await asyncio.to_thread(
+        day_script.write, p.storage, day, body.start, body.end, body.event, max_writes=cap)
+    if not out.get("ok"):
+        raise HTTPException(status_code=400, detail=out.get("error") or "写入失败")
+    logger.info("Web 写日记 %s %s-%s: %s", day, body.start, body.end, body.event)
+    return out
+
+
+@router.delete("/api/life/blocks")
+async def life_delete(day: str, start: str, request: Request):
+    """面板删一块；删完会破坏 24 小时覆盖，接口会拒绝并提示改成改写。"""
+    from ggbot.core.presence import day_script
+
+    out = await asyncio.to_thread(day_script.delete, panel_of(request).storage, day, start)
+    if not out.get("ok"):
+        raise HTTPException(status_code=400, detail=out.get("error") or "删除失败")
+    return out
 
 
 # ---------- 表情包 ----------

@@ -26,6 +26,7 @@ from ggbot.core.presence.archiver import HistoryArchiver
 from ggbot.core.presence.context import ContextBuilder
 from ggbot.core.presence.decision import TurnDecider
 from ggbot.core.presence.inbound import InboundOrchestrator
+from ggbot.core.presence.window import WindowOrchestrator
 
 TICK_SEC = 2.0
 """作息扫描间隔：上下线倒计时最粗的粒度，也让面板改完配置很快生效。"""
@@ -48,7 +49,11 @@ class PresenceManager:
         self.archiver = HistoryArchiver(cfg, storage, llm, memory)
         self.decision = TurnDecider(storage, llm, self.perms, self.context,
                                     self.archiver, executor, self.outbox)
-        self.inbound = InboundOrchestrator(cfg, storage, self.perms, self.decision)
+        mode = str((cfg.presence or {}).get("mode") or "legacy").lower()
+        if mode == "window":
+            self.inbound = WindowOrchestrator(cfg, storage, self.perms, self.decision)
+        else:
+            self.inbound = InboundOrchestrator(cfg, storage, self.perms, self.decision)
 
         self._loop_task: asyncio.Task | None = None
         # 面板每秒都会读一次 status，待回数每次全表 COUNT 没必要：缓存 2 秒，
@@ -104,7 +109,8 @@ class PresenceManager:
     def status(self) -> dict:
         """聚合各会话作息与现读配置，供 Web 面板展示。"""
         rows = self.inbound.panel_rows()
-        online = sum(1 for s in rows if s["state"] == "online")
+        window_online = bool(getattr(self.inbound, "window_online", False))
+        online = 1 if window_online else sum(1 for s in rows if s["state"] == "online")
         # 顶层聚合字段：优先第一个在线会话的倒计时，否则第一个会话
         head = next((s for s in rows if s["state"] == "online"), rows[0] if rows else None)
         p = self.cfg.presence
@@ -117,8 +123,11 @@ class PresenceManager:
             "remaining_sec": head["remaining_sec"] if head else 0,
             "debounce_count": sum(s["debounce_count"] for s in rows),
             "waiting_count": self._waiting_count(),
-            "online_duration_sec": p.get("online_duration_sec"),
-            "offline_interval_sec": p.get("offline_interval_sec"),
+            "online_duration_sec": p.get("online_duration_sec",
+                                         float(p.get("online_window_min", 10) or 10) * 60),
+            "offline_interval_sec": p.get("offline_interval_sec",
+                                          float(p.get("wake_interval_min", 60) or 60) * 60),
+            "mode": p.get("mode", "legacy"),
             "renew_on_reply": p.get("renew_on_reply"),
             "renew_per_reply_sec": p.get("renew_per_reply_sec", 30),
             "renew_max_sec": p.get("renew_max_sec", 600),

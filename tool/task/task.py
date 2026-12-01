@@ -381,16 +381,7 @@ class _TaskTool(Tool):
 class TaskAdd(_TaskTool):
     name = "task_add"
     min_level = 4
-    description = (
-        "定时任务：到点按 instruction 真去做一件事（不是到点念台词），"
-        "兑现「每天 18 点看这个网站价格，变了就告诉我」「明天 8 点提醒我交材料」这类约定。"
-        "到点跑完整的一轮你：能查网页、存取 kv 算增量，再决定要不要汇报。"
-        f"when 只认固定写法，自然语言先调 time 换算成绝对时间：{WHEN_HELP}。"
-        f"要周期填 repeat：{REPEAT_HELP}；repeat 填了才用 times 限场数（0=一直排到被取消）。"
-        "instruction 写到点该做的事：查什么、跟什么比、什么情况下汇报。"
-        "到点就在排它的这个会话里说话，要单独知会谁把名字写进 instruction。"
-        "设好后正文回一句约好的时间（周期说清多久一次），别设完不作声"
-    )
+    description = "记一条到点要做的任务。"
     parameters = {
         "type": "object",
         "properties": {
@@ -411,11 +402,7 @@ class TaskList(_TaskTool):
     min_level = 4
     config_owner = False
     toggleable = False
-    description = (
-        "看本会话挂着哪些定时任务（默认只看还没结束的，按下次到期排序；"
-        "周期项带频率与已跑场次，连着失败的带次数与原因）。"
-        "对方问「我让你盯着什么来着」「还有几个任务」时调用，照返回的编号和时间说"
-    )
+    description = "看还没到点的任务。"
     parameters = {
         "type": "object",
         "properties": {
@@ -433,11 +420,7 @@ class TaskDel(_TaskTool):
     min_level = 4
     config_owner = False
     toggleable = False
-    description = (
-        "取消一条还没结束的定时任务（置已取消，记录保留）。id 填 task_list 里的编号；"
-        "指令只对上唯一一条时也可直接给那句关键词。取消周期项等于整条停下（已跑场次还在）。"
-        "只能取消自己设的那条；已跑完的一次性任务取消不了"
-    )
+    description = "删掉一条任务。"
     parameters = {
         "type": "object",
         "properties": {

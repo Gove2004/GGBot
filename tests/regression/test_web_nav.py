@@ -21,7 +21,7 @@ STATIC = ROOT / "ggbot" / "web" / "static"
 
 GROUPS = {
     "现场": ["dash", "logs"],
-    "对话": ["sessions", "task"],
+    "对话": ["sessions", "task", "life"],
     "知识": ["memory", "emojis", "persona"],
     "配置": ["settings", "tools"],
 }
@@ -85,7 +85,7 @@ nav = NavParser()
 nav.feed(html)
 
 items = nav.items
-assert len(items) == 9, f"侧栏应有 9 项，实得 {len(items)}"
+assert len(items) == 10, f"侧栏应有 10 项，实得 {len(items)}"
 assert len(nav.groups) == 4, f"侧栏应有 4 组，实得 {len(nav.groups)}"
 assert nav.nav_label, "side-nav 没有 aria-label，读屏听不出这坨按钮是导航"
 
@@ -103,7 +103,7 @@ for g in nav.groups:
     n = len(GROUPS[g["label"]])
     group_pages.append([i["page"] for i in items[idx:idx + n]])
     idx += n
-assert idx == 9, "组里数出来的项和对不上，导航结构被改坏了"
+assert idx == 10, "组里数出来的项和对不上，导航结构被改坏了"
 for g, pages in zip(nav.groups, group_pages):
     assert pages == GROUPS[g["label"]], f"组「{g['label']}」装的是 {pages}，应为 {GROUPS[g['label']]}"
 print(f"分组：{len(nav.groups)} 组 {len(items)} 项 → " +
@@ -113,9 +113,9 @@ print(f"分组：{len(nav.groups)} 组 {len(items)} 项 → " +
 for it in items:
     assert it["text"], f"{it['page']} 的按钮没有文字"
     assert f'data-page="{it["page"]}"' in html
-assert html.count('class="nav-item') == 9, "nav-item 计数和解析结果对不上"
+assert html.count('class="nav-item') == 10, "nav-item 计数和解析结果对不上"
 pages = [i["page"] for i in items]
-assert len(set(pages)) == 9, f"有页面挂了两处：{pages}"
+assert len(set(pages)) == 10, f"有页面挂了两处：{pages}"
 for p in pages:
     assert f'id="page-{p}"' in html, f"{p} 有按钮但没有 #page-{p} 容器"
 

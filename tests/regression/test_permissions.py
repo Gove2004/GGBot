@@ -89,7 +89,7 @@ l = names()
 assert "send_text" not in l, "正文由 outbound 通道发，不进工具列表"
 assert "send_text" not in ex.registry.tools, "正文通道不是 Tool（住在 ggbot/core/outbound.py）"
 assert not hasattr(ex, "hints"), "工具提示词注入已去掉，全靠 schema 里的 description"
-assert "memory_add" in l and "admin_manage" in l, "低等级成员也看得到全部工具，门槛只在执行期校验"
+assert "memory_add" in l and "admin_manage" not in l, "后台管理不再下发给模型"
 assert ex.registry.tools["send_email"].required_level() == 3
 assert ex.registry.tools["send_voice"].required_level() == 2
 assert ex.registry.tools["generate_image"].required_level() == 4

@@ -125,7 +125,7 @@ def test_gate():
     assert reg.tools["generate_image"].key == "media/generate"
     set_config(api_key="sk-test")
     on = {t.name for t in reg.dispatched()}
-    assert "generate_image" in on, "填上 key 后下发，不看发送者等级"
+    assert "generate_image" not in on, "生图已从 AI 工具列表移除，填 key 也不下发"
     assert reg.tools["generate_image"].required_level() == 4, "生成要烧钱、要等——跟 clear_context 同档"
     assert (ROOT / "tool" / "media" / "generate" / "config.json").exists()
     print("[PASS] gen_gate")

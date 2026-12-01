@@ -7,10 +7,7 @@ from ..base import Tool
 
 class Silence(Tool):
     name = "silence"
-    description = (
-        "本轮什么都不发、安静结束。话不是冲你来、对方只是随口一句、刚说过同样意思、不值得回应时调它。"
-        "不想接就调它，别硬凑一句——写进正文的话一定会被发出去"
-    )
+    description = "不想接话时调用，本轮不发消息。"
     parameters = {
         "type": "object",
         "properties": {"reason": {"type": "string",

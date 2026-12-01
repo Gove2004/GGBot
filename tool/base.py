@@ -32,6 +32,10 @@ from ggbot.util.session import session_label
 
 logger = logging.getLogger("ggbot.tools")
 
+# 这些能力保留在代码里给运维/面板用，但不再下发给模型：
+# 生图是明显的 AI 能力；bash/后台管理不是“人”会做的事。
+AI_HIDDEN = frozenset({"generate_image", "bash", "admin_manage"})
+
 
 class ToolRuntime:
     """Tool 的公共运行时：配置读写 + 数据目录 + 富媒体发送（正文走 ggbot.core.outbound，
@@ -260,7 +264,9 @@ class ToolRegistry:
         排序固定让所有会话拿到同一份列表：这份列表和静态人设一起构成请求前缀，
         厂商的上下文缓存才命中得了。6 级（永久锁）永远不出现在任何人的列表里。
         """
-        rows = [t for t in self.tools.values() if t.is_enabled() and t.required_level() < LEVEL_LOCKED]
+        rows = [t for t in self.tools.values()
+                if t.is_enabled() and t.required_level() < LEVEL_LOCKED
+                and t.name not in AI_HIDDEN]
         rows.sort(key=lambda t: (t.required_level(), t.category, t.name))
         return rows
 
@@ -278,6 +284,7 @@ class ToolRegistry:
                 "toggleable": t.toggleable,
                 "min_level": t.required_level(),
                 "level_default": int(t.min_level),
+                "ai_facing": t.name not in AI_HIDDEN,
                 "config": t.config if t.config_owner else {},
             })
         return out

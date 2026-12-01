@@ -80,6 +80,13 @@ CREATE TABLE IF NOT EXISTS actors(
     note TEXT,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS life_days(
+    day TEXT PRIMARY KEY,
+    blocks_json TEXT NOT NULL,
+    writes INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tasks(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL,

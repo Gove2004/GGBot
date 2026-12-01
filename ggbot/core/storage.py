@@ -29,7 +29,7 @@ from ggbot.core.storage_meta import (  # noqa: F401
     _task_filter, split_subject_label, subject_key,
 )
 from ggbot.core.storage_dao import (
-    ActorDAO, MemoryDAO, MessageDAO, SendDAO, SessionDAO, TaskDAO,
+    ActorDAO, LifeDAO, MemoryDAO, MessageDAO, SendDAO, SessionDAO, TaskDAO,
 )
 
 
@@ -103,7 +103,8 @@ class _StorageBase:
                 "sessions": c.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
                 "memories": c.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
             }
-            for table in ("messages", "sessions", "memories", "reply_anchors", "sends"):
+            for table in ("messages", "sessions", "memories", "reply_anchors", "sends",
+                          "life_days"):
                 c.execute(f"DELETE FROM {table}")
             return counts
 
@@ -129,5 +130,5 @@ class _StorageBase:
             }
 
 
-class Storage(SessionDAO, MessageDAO, SendDAO, ActorDAO, TaskDAO, MemoryDAO, _StorageBase):
+class Storage(SessionDAO, MessageDAO, SendDAO, ActorDAO, TaskDAO, MemoryDAO, LifeDAO, _StorageBase):
     """组合各域 DAO 的持久化入口；对外方法与拆分前逐一对应。"""

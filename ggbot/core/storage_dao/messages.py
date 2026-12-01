@@ -264,6 +264,18 @@ class MessageDAO:
                 [(READ_READ, reply_state, m, REPLY_BACKLOG) for m in msg_ids],
             )
 
+    def backlog_sessions(self) -> list[dict]:
+        """有未读的会话汇总（上线窗口排队用）：待回数、最早一条 id、最后时间、@ 数。"""
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT session_id, COUNT(*) AS pending, MIN(id) AS first_id, "
+                "MAX(ts) AS last_ts, SUM(CASE WHEN is_at=1 THEN 1 ELSE 0 END) AS at_count "
+                "FROM messages WHERE reply_state=? AND role='user' "
+                "GROUP BY session_id ORDER BY first_id ASC",
+                (REPLY_BACKLOG,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def count_backlog(self, session_id: str | None = None) -> int:
         with self._lock, self._conn() as c:
             if session_id:

@@ -50,7 +50,7 @@ class Outbound:
             return {
                 "ok": False,
                 "error": "不要用 [表情]/[语音]/[图片] 占位符；发表情调 send_emoji，"
-                         "发语音调 send_voice，要一张图就调 generate_image",
+                         "发语音调 send_voice",
             }
         tool_full, tool_inline = tool_placeholder_res(self.tool_names)
         if tool_full.match(content):

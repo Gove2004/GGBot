@@ -124,11 +124,7 @@ class GenerateImage(Tool):
     name = "generate_image"
     min_level = 4
     data_name = "media/generate"
-    description = (
-        "按文字描述生成一张图片并发送；对方想看某个画面、或想把群里已有的图改一版时用。"
-        "改图把它的本地路径放进 refs（上下文 [图片 … local=…] 的 local 就是本地路径）。"
-        "描述写清主体、风格、光线；一次一张，生成要几十秒，别连着刷屏"
-    )
+    description = "按文字描述生成一张图片并发送。"
     parameters = {
         "type": "object",
         "properties": {

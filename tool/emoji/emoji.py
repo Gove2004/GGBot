@@ -273,12 +273,7 @@ class _EmojiTool(Tool):
 
 class SendEmoji(_EmojiTool):
     name = "send_emoji"
-    description = (
-        "从本地表情库挑最贴的一张发出去，说语气、代替干打字。"
-        "query 写想表达的意思+想要的画面（如「无语到想翻白眼」「恭喜对方，热烈一点」），按语义匹配；"
-        "库里没有贴近的会返回失败并附几张相近素材的说法，照着说话就行，别硬凑或反复换词试。"
-        "一次回复最多一张，同一句正文可照发；对方说正事时别用表情打岔"
-    )
+    description = "发一个表情。"
     parameters = {
         "type": "object",
         "properties": {
@@ -295,10 +290,7 @@ class ListEmoji(_EmojiTool):
     name = "list_emoji"
     config_owner = False
     toggleable = False
-    description = (
-        "看表情库里有什么素材：query 留空按入库顺序列全部（最多 limit 条），"
-        "给了 query 按语义相似度排序并带匹配分"
-    )
+    description = "看表情库里有什么。"
     parameters = {
         "type": "object",
         "properties": {
@@ -316,10 +308,7 @@ class SaveEmoji(_EmojiTool):
     min_level = 2
     config_owner = False
     toggleable = False
-    description = (
-        "把用户明确投喂并同意收藏的图片收进表情库（只接受 temp 目录下的图片路径）。"
-        "描述默认识图自动生成，识图没开或识别不准才传 desc 覆盖。群友随手发的图未经同意不要收藏"
-    )
+    description = "把一张图存进表情库。"
     parameters = {
         "type": "object",
         "properties": {

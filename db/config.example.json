@@ -28,7 +28,9 @@
     },
     "context": {
       "max_history_messages": 1024,
+      "history_slide_ratio": 0.5,
       "token_budget": 128000,
+      "message_format": "pipe",
       "archive_overflow_messages": 512,
       "archive_batch_messages": 64,
       "archive_enabled": true
@@ -48,6 +50,11 @@
     "sweep_every_writes": 50,
     "reconcile": true
   },
+  "life": {
+    "enabled": true,
+    "role": "neutral",
+    "max_writes_per_day": 6
+  },
   "vision": {
     "enabled": true,
     "base_url": "",
@@ -61,7 +68,18 @@
   },
   "behavior": {
     "presence": {
+      "mode": "window",
       "start_online": true,
+      "wake_interval_min": 60,
+      "online_window_min": 10,
+      "online_extend_per_turn_min": 1,
+      "online_max_min": 60,
+      "session_turn_gap_min_sec": 5,
+      "session_turn_gap_max_sec": 10,
+      "max_unread_per_turn": 8,
+      "wake_on_private": true,
+      "reply_gate_enabled": true,
+      "stale_min": 120,
       "online_duration_sec": 60,
       "offline_interval_sec": 600,
       "wake_on_at_message": true,

@@ -64,7 +64,7 @@ async def run(command, level=LEVEL_MAX):
 async def test_level_gate():
     assert tool.name == "bash" and tool.category == "core", (tool.name, tool.category)
     assert tool.min_level == LEVEL_MAX == 5 and tool.required_level() == LEVEL_MAX
-    assert "bash" in [s["function"]["name"] for s in ex.schemas()], "门槛不裁剪下发列表"
+    assert "bash" not in [s["function"]["name"] for s in ex.schemas()], "运维 shell 不再下发给模型"
     for level in (0, 1, 2, 3, 4):
         r = await ex.execute("bash", {"command": "echo 不该跑"}, ctx(level))
         assert not r["ok"] and "权限不足" in r["error"], (level, r)

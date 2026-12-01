@@ -73,6 +73,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><path d="M12 12.5V15l1.8 1.2"/></svg>
           <span>任务</span>
         </button>
+        <button class="nav-item" data-page="life">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+          <span>生活</span>
+        </button>
       </div>
 
       <div class="nav-group" role="group" aria-label="知识">
@@ -508,6 +512,32 @@
         </div>
       </section>
 
+      <!-- 生活日记 -->
+      <section id="page-life" class="page hidden">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>生活日记</h2>
+              <p class="card-sub">每天 0 点预写时间线，只记时间范围和事件；当前块会进入对话上下文</p>
+            </div>
+            <div class="head-ops">
+              <input id="life-day" class="input small-input" type="date" title="选择日期">
+              <button class="btn ghost small" data-action="life-load">查看</button>
+            </div>
+          </div>
+
+          <div class="tool-row">
+            <input id="life-start" class="input small-input" placeholder="开始 15:10">
+            <input id="life-end" class="input small-input" placeholder="结束 15:30">
+            <input id="life-event" class="input grow" placeholder="发生了什么">
+            <button class="btn primary small" data-action="life-write">写入</button>
+          </div>
+
+          <div id="life-body" class="task-body"><div class="empty">加载中…</div></div>
+          <p class="card-sub" id="life-tip">写同 start 会替换；和已有块重叠会被拒绝。删块会破坏 24 小时覆盖，所以面板只改不删。</p>
+        </div>
+      </section>
+
     </main>
   </div>
 </div>
@@ -544,6 +574,7 @@
 <script src="/static/js/permissions.js"></script>
 <script src="/static/js/logs.js"></script>
 <script src="/static/js/task.js"></script>
+<script src="/static/js/life.js"></script>
 <script src="/static/js/refresh.js"></script>
 <script src="/static/js/events.js"></script>
 </body>

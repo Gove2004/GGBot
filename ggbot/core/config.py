@@ -29,11 +29,22 @@ ALLOWED_SETTINGS = [
     "llm.request.top_p",
     "llm.request.max_tokens",
     "llm.request.thinking",
+    "behavior.presence.mode",
     "behavior.presence.start_online",
     "behavior.presence.online_duration_sec",
     "behavior.presence.offline_interval_sec",
     "behavior.presence.wake_on_at_message",
     "behavior.presence.wake_on_c2c",
+    "behavior.presence.wake_on_private",
+    "behavior.presence.wake_interval_min",
+    "behavior.presence.online_window_min",
+    "behavior.presence.online_extend_per_turn_min",
+    "behavior.presence.online_max_min",
+    "behavior.presence.session_turn_gap_min_sec",
+    "behavior.presence.session_turn_gap_max_sec",
+    "behavior.presence.max_unread_per_turn",
+    "behavior.presence.reply_gate_enabled",
+    "behavior.presence.stale_min",
     "behavior.presence.renew_on_reply",
     "behavior.presence.renew_per_reply_sec",
     "behavior.presence.renew_max_sec",
@@ -48,10 +59,15 @@ ALLOWED_SETTINGS = [
     "behavior.backlog.max_scan_messages",
     "behavior.backlog.online_max_messages",
     "llm.context.max_history_messages",
+    "llm.context.history_slide_ratio",
     "llm.context.token_budget",
+    "llm.context.message_format",
     "llm.context.archive_overflow_messages",
     "llm.context.archive_batch_messages",
     "llm.context.archive_enabled",
+    "life.enabled",
+    "life.role",
+    "life.max_writes_per_day",
     "vision.enabled",
     "vision.model",
     "vision.thinking",
@@ -193,6 +209,20 @@ class Config:
                 "reconcile": True,
             }
             changed = True
+        if "life" not in self.data:
+            self.data["life"] = {
+                "enabled": True,
+                "role": "neutral",
+                "max_writes_per_day": 6,
+            }
+            changed = True
+        context = self.data.setdefault("llm", {}).setdefault("context", {})
+        for key, default in (("message_format", "pipe"),
+                             ("history_slide_ratio", 0.5),
+                             ("archive_overflow_messages", 512)):
+            if key not in context:
+                context[key] = default
+                changed = True
         # 主动发送闸门三键：outbox 一直在读（带默认值），但旧配置与模板里曾缺项，
         # 面板也改不了；补齐让模板成为唯一真相，存量配置下次启动自动带上
         presence = self.data.setdefault("behavior", {}).setdefault("presence", {})
@@ -200,7 +230,18 @@ class Config:
                              ("proactive_per_minute", 6),
                              ("proactive_per_day", 1000),
                              ("self_names", "童心然"),
-                             ("wake_on_name", True)):
+                             ("wake_on_name", True),
+                             ("mode", "window"),
+                             ("wake_on_private", True),
+                             ("wake_interval_min", 60),
+                             ("online_window_min", 10),
+                             ("online_extend_per_turn_min", 1),
+                             ("online_max_min", 60),
+                             ("session_turn_gap_min_sec", 5),
+                             ("session_turn_gap_max_sec", 10),
+                             ("max_unread_per_turn", 8),
+                             ("reply_gate_enabled", True),
+                             ("stale_min", 120)):
             if key not in presence:
                 presence[key] = default
                 changed = True
@@ -291,8 +332,13 @@ class Config:
 
     @property
     def context(self) -> dict:
-        """上下文预算：max_history_messages / token_budget / archive_overflow_messages / archive_batch_messages。"""
+        """上下文预算与历史格式。"""
         return self.llm.get("context", {})
+
+    @property
+    def life(self) -> dict:
+        """预写日记配置；缺省关闭（老配置/测试不会突然多出一段上下文）。"""
+        return self.data.get("life", {})
 
     @property
     def presence(self) -> dict:
