@@ -94,12 +94,38 @@ function taskItem(r, now) {
 const TASK_PAGE = 50;      // 一次拉 50 条；「载入更多」是把窗口撑大，不是翻页
 const TASK_WINDOW = 500;   // 后端单次最多给 500 条，再要靠筛选缩小范围
 
-/* 任务页一次拿到 {items,total,offset,stats,limits}；筛选参数由 refresh.js 从这几个控件读。 */
+const TASK_ORIGIN = {
+  ai_nightly: "AI 编排",
+  ai_inline: "AI 自排",
+  user: "用户",
+  system: "系统",
+};
+
+/* 今天的时间线：plan 块只记录、不唤醒；「此刻」由后端算好，前端只负责画 */
+function taskTimelineHtml() {
+  const rows = state.taskTimeline || [];
+  if (!rows.length) return "";
+  const items = rows.map((b) => `<div class="life-row">
+      <span class="life-time mono">${esc(b.start)}-${esc(b.end)}</span>
+      <span class="life-event">${esc(b.event)}
+        <span class="badge ${b.now ? "on" : "gray"}">${b.now ? "此刻" : esc(TASK_ORIGIN[b.origin] || b.origin || "计划")}</span>
+      </span>
+    </div>`).join("");
+  return `<div class="task-group">
+    <div class="task-group-head"><span class="badge ok">今天 ${esc(state.taskDay || "")}</span>
+      <span class="muted">${rows.length} 块</span></div>
+    ${items}
+  </div>`;
+}
+
+/* 任务页一次拿到 {items,total,offset,stats,limits,day,timeline}；筛选参数由 refresh.js 从这几个控件读。 */
 function renderTaskPage(d) {
   state.taskItems = d.items || [];
   state.taskTotal = Number(d.total) || 0;
   state.taskStats = d.stats || {};
   state.taskLimits = d.limits || {};
+  state.taskDay = d.day || "";
+  state.taskTimeline = d.timeline || [];
   paintTasks();
 }
 
@@ -123,14 +149,16 @@ function paintTasks() {
         <span class="muted">${groups[k].length} 条</span></div>
       ${groups[k].map((r) => taskItem(r, now)).join("")}
     </div>`;
-  }).join("") || `<div class="empty">${
+  }).join("");
+  const timeline = taskTimelineHtml();
+  const bodyHtml = timeline + (html || (timeline ? "" : `<div class="empty">${
     qs("#task-session").value || qs("#task-q").value.trim()
-      ? "这个筛选下没有任务"
-      : "还没有任务（对机器人说「五分钟后提醒我…」或「每天 18 点看看这个网站有没有变化」就会挂上）"
-  }</div>`;
+      ? "这个筛选下没有日程"
+      : "还没有日程（对机器人说「五分钟后提醒我…」或「每天 18 点看看这个网站有没有变化」就会挂上）"
+  }</div>`));
   // 每秒轮询都会重画这张列表：不记一下滚动位置，读到一半就被弹回顶部
   const top = body.scrollTop;
-  body.innerHTML = html;
+  body.innerHTML = bodyHtml;
   body.scrollTop = top;
 
   const s = state.taskStats;

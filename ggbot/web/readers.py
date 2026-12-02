@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request
@@ -191,6 +192,7 @@ async def _ds_logs(p, q: _Q) -> dict:
 
 
 async def _ds_tasks(p, q: _Q) -> dict:
+    from ggbot.core.presence import day_script
     from tool.task._rule import rule_label as _rule_label
 
     st = q.text("status") or "pending"
@@ -206,8 +208,34 @@ async def _ds_tasks(p, q: _Q) -> dict:
         r["rule_label"] = _rule_label(r.get("rule") or "")
     tasks = p.tasks_or_none()
     tool_cfg = tasks.config if tasks else {}
+
+    # 合并后的「日程」页顶部：今天的时间线（plan 块），和下面的 task 列表共用这一页
+    day = q.text("day") or day_script.today()
+    if day == day_script.today():
+        await asyncio.to_thread(day_script.ensure_day, p.storage, day)
+    try:
+        day_start = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
+    except ValueError:
+        day, day_start = day_script.today(), int(datetime.now().replace(
+            hour=0, minute=0, second=0, microsecond=0).timestamp())
+    plans = await asyncio.to_thread(p.storage.list_day_plans, day_start, day_start + 86400)
+
+    def clock(ts) -> str:
+        return datetime.fromtimestamp(int(ts)).strftime("%H:%M")
+
+    timeline = []
+    for r in plans:
+        end = clock(r["end_ts"]) if r.get("end_ts") else "24:00"
+        timeline.append({
+            "id": r["id"], "start": clock(r["start_ts"]),
+            "end": "24:00" if end == "00:00" else end,
+            "event": r.get("content") or "",
+            "status": r["status"], "origin": r.get("origin") or "",
+            "now": int(r["start_ts"]) <= now < int(r["end_ts"] or r["start_ts"]),
+        })
     return {"tasks": {
         "items": rows, "total": total, "offset": offset, "stats": stats,
+        "day": day, "timeline": timeline,
         "limits": {k: tool_cfg.get(k) for k in
                    ("max_pending", "max_days", "max_instruction_chars",
                     "min_interval_sec", "max_failures", "keep_history_days",
