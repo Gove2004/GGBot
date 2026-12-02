@@ -38,6 +38,72 @@ def _block(start: str, end: str, event: str) -> dict:
     return {"start": start, "end": end, "event": event}
 
 
+def _day_bounds(day: str) -> tuple[int, int]:
+    """本地日期 → [当天 0 点, 次日 0 点) 的 unix 秒。"""
+    start = int(datetime.strptime(day, DAY_FMT).timestamp())
+    return start, start + 86400
+
+
+def _block_ts(day: str, text: str) -> int:
+    """`HH:MM` → unix 秒；24:00 落在次日 0 点。"""
+    if text == "24:00":
+        return _day_bounds(day)[1]
+    return int(datetime.strptime(f"{day} {text}", "%Y-%m-%d %H:%M").timestamp())
+
+
+def _ts_clock(ts) -> str:
+    return datetime.fromtimestamp(int(ts)).strftime(MINUTE_FMT)
+
+
+def _rows_to_blocks(rows: list[dict]) -> list[dict]:
+    """plan 日程 → blocks；结束落在 0 点写成 24:00，保持原时间线格式。"""
+    blocks = []
+    for r in sorted(rows, key=lambda x: int(x["start_ts"])):
+        end = _ts_clock(r["end_ts"]) if r.get("end_ts") else "24:00"
+        blocks.append(_block(_ts_clock(r["start_ts"]), "24:00" if end == "00:00" else end,
+                             str(r.get("content") or "")))
+    return blocks
+
+
+def _read_day_blocks(storage, day: str) -> list[dict] | None:
+    """优先读 plan 日程，没有时回退 life_days（双读过渡）。"""
+    lister = getattr(storage, "list_day_plans", None)
+    if lister is not None:
+        try:
+            start, end = _day_bounds(day)
+            rows = lister(start, end)
+        except Exception:  # noqa: BLE001 - 旧库/替身存储没有这一层时回退
+            rows = None
+        if rows:
+            return _rows_to_blocks(rows)
+    getter = getattr(storage, "get_life_day", None)
+    if getter is None:
+        return None
+    row = getter(day)
+    return list(row.get("blocks") or []) if row else None
+
+
+def _writes_of(storage, day: str) -> int:
+    getter = getattr(storage, "get_life_day", None)
+    if getter is None:
+        return 0
+    row = getter(day) or {}
+    return int(row.get("writes") or 0)
+
+
+def _save_day_blocks(storage, day: str, blocks: list[dict], writes: int) -> None:
+    """双写：life_days 留作回滚，plan 日程作为主读。"""
+    saver = getattr(storage, "save_life_day", None)
+    if saver is not None:
+        saver(day, blocks, writes=writes)
+    sync = getattr(storage, "sync_day_plans", None)
+    if sync is not None:
+        start, end = _day_bounds(day)
+        items = [{"start_ts": _block_ts(day, b["start"]), "end_ts": _block_ts(day, b["end"]),
+                  "content": b["event"]} for b in blocks]
+        sync(start, end, items)
+
+
 def _seed_text(text) -> str:
     """记忆原文进日记前先清理：去掉 `昵称#id` 的稳定 id 尾巴，压平空白。
 
@@ -130,15 +196,16 @@ def ensure_day(storage, day: str, seeds: list[str] | None = None) -> dict:
     """当天没有就生成；已有直接返回。重复调用只落一次库。
 
     seeds 不给时现读最近记忆：新的一天第一次被用到时，把记得的事带进预写稿。
+    生成结果同时写成 plan 日程（chat 上下文主读）与 life_days（回滚用）。
     """
-    row = storage.get_life_day(day)
-    if row:
-        return row
+    blocks = _read_day_blocks(storage, day)
+    if blocks:
+        return {"day": day, "blocks": blocks, "writes": _writes_of(storage, day)}
     if seeds is None:
         seeds = memory_seeds(storage)
     blocks = generate(day, seeds)
-    storage.save_life_day(day, blocks, writes=0)
-    return storage.get_life_day(day) or {"day": day, "blocks": blocks, "writes": 0}
+    _save_day_blocks(storage, day, blocks, 0)
+    return {"day": day, "blocks": blocks, "writes": 0}
 
 
 def regenerate(storage, day: str, seeds: list[str] | None = None) -> dict:
@@ -146,18 +213,34 @@ def regenerate(storage, day: str, seeds: list[str] | None = None) -> dict:
     if seeds is None:
         seeds = memory_seeds(storage)
     blocks = generate(day, seeds)
-    storage.save_life_day(day, blocks, writes=0)
-    return storage.get_life_day(day) or {"day": day, "blocks": blocks, "writes": 0}
+    _save_day_blocks(storage, day, blocks, 0)
+    return {"day": day, "blocks": blocks, "writes": 0}
 
 
 def current(storage, now: datetime | None = None) -> dict | None:
     now = now or datetime.now()
-    day = today(now)
-    row = storage.get_life_day(day)
-    if not row:
+    finder = getattr(storage, "current_plan", None)
+    if finder is not None:
+        try:
+            row = finder(int(now.timestamp()))
+        except Exception:  # noqa: BLE001 - 旧库/替身存储没有这一层时回退
+            row = None
+        if row:
+            end = _ts_clock(row["end_ts"]) if row.get("end_ts") else "24:00"
+            return {
+                "start": _ts_clock(row["start_ts"]),
+                "end": "24:00" if end == "00:00" else end,
+                "event": str(row.get("content") or ""),
+                "day": datetime.fromtimestamp(int(row["start_ts"])).strftime(DAY_FMT),
+                "schedule_id": int(row["id"]),
+                "due_ts": int(row["due_ts"]),
+            }
+    blocks = _read_day_blocks(storage, today(now))
+    if not blocks:
         return None
+    day = today(now)
     minute = now.hour * 60 + now.minute
-    for b in row.get("blocks") or []:
+    for b in blocks:
         try:
             if _minutes(b["start"]) <= minute < _minutes(b["end"]):
                 return {**b, "day": day}
@@ -196,10 +279,7 @@ def current_entry(storage, now: datetime | None = None) -> str:
 
 
 def at(storage, day: str, time_text: str) -> dict:
-    row = storage.get_life_day(day)
-    if not row:
-        return {}
-    blocks = row.get("blocks") or []
+    blocks = _read_day_blocks(storage, day) or []
     minute = _minutes(time_text)
     for i, b in enumerate(blocks):
         try:
@@ -239,9 +319,11 @@ def write(storage, day: str, start: str, end: str, event: str,
         return {"ok": False, "error": "时间格式不对"}
     if e <= s:
         return {"ok": False, "error": "结束时间必须晚于开始时间"}
-    row = ensure_day(storage, day)
-    blocks = list(row.get("blocks") or [])
-    writes = int(row.get("writes") or 0)
+    row_blocks = _read_day_blocks(storage, day)
+    if row_blocks is None:
+        row_blocks = ensure_day(storage, day)["blocks"]
+    blocks = list(row_blocks)
+    writes = _writes_of(storage, day)
     if writes >= max(0, int(max_writes)):
         return {"ok": False, "error": f"今天最多写 {max_writes} 次"}
     # 预写时间线覆盖 24 小时，新事件一定落在某块里：把那一块切开，而不是拒绝。
@@ -270,20 +352,21 @@ def write(storage, day: str, start: str, end: str, event: str,
     err = validate(blocks)
     if err:
         return {"ok": False, "error": err}
-    storage.save_life_day(day, blocks, writes=writes + 1)
+    _save_day_blocks(storage, day, blocks, writes + 1)
     return {"ok": True, "block": _block(start, end, event), "writes": writes + 1}
 
 
 def delete(storage, day: str, start: str) -> dict:
     """面板删除一块；删完不能破坏 24 小时覆盖，所以拒绝。"""
-    row = storage.get_life_day(day)
-    if not row:
+    row_blocks = _read_day_blocks(storage, day)
+    if not row_blocks:
         return {"ok": False, "error": "这一天还没有日记"}
-    blocks = [b for b in (row.get("blocks") or []) if b.get("start") != start]
-    if len(blocks) == len(row.get("blocks") or []):
+    writes = _writes_of(storage, day)
+    blocks = [b for b in row_blocks if b.get("start") != start]
+    if len(blocks) == len(row_blocks):
         return {"ok": False, "error": "没有这个时间块"}
     err = validate(blocks)
     if err:
         return {"ok": False, "error": err}
-    storage.save_life_day(day, blocks, writes=int(row.get("writes") or 0))
+    _save_day_blocks(storage, day, blocks, writes)
     return {"ok": True}

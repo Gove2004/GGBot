@@ -72,6 +72,76 @@ class ScheduleDAO:
             return int(c.execute(
                 f"SELECT COUNT(*) FROM schedules{where}", params).fetchone()[0])
 
+    def list_day_plans(self, day_start_ts: int, day_end_ts: int) -> list[dict]:
+        """某一天的计划块（plan），按开始时间从早到晚；面板时间线与日记共用一份口径。"""
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM schedules WHERE kind='plan' AND start_ts>=? AND start_ts<? "
+                "ORDER BY start_ts ASC",
+                (int(day_start_ts), int(day_end_ts)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def current_plan(self, now_ts: int) -> dict | None:
+        """此刻所在的 plan 块：已开始的最近一块，结束时间还没到。
+
+        done 也保留：计划块到点记完就置 done，但它在自己的时间段里仍是「当前」。
+        """
+        with self._lock, self._conn() as c:
+            row = c.execute(
+                "SELECT * FROM schedules WHERE kind='plan' AND start_ts<=? "
+                "AND (end_ts IS NULL OR end_ts>?) AND status IN ('pending','running','done') "
+                "ORDER BY start_ts DESC LIMIT 1",
+                (int(now_ts), int(now_ts)),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def sync_day_plans(self, day_start_ts: int, day_end_ts: int, items: list[dict]) -> None:
+        """把一天的 blocks 同步成 plan 日程：同 start_ts 就地改，缺的插入，多出来的待触发行删掉。
+
+        就地改是为了保住行 id：到点记录的幂等键 `sched:<id>:<due_ts>` 不会因为文案变了就重写一遍；
+        已落定的行只改正文，不改状态，历史事实不回头改。
+        """
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT id, start_ts, status FROM schedules WHERE kind='plan' "
+                "AND start_ts>=? AND start_ts<?",
+                (int(day_start_ts), int(day_end_ts)),
+            ).fetchall()
+            existing = {int(r["start_ts"]): dict(r) for r in rows}
+            wanted = set()
+            for it in items:
+                start = int(it["start_ts"])
+                wanted.add(start)
+                body = str(it.get("content") or "").strip()
+                end = int(it["end_ts"]) if it.get("end_ts") is not None else None
+                row = existing.get(start)
+                if row:
+                    if row["status"] == "pending":
+                        c.execute(
+                            "UPDATE schedules SET content=?, end_ts=?, due_ts=?, updated_at=? "
+                            "WHERE id=?",
+                            (body, end, start, _now(), int(row["id"])),
+                        )
+                    else:
+                        c.execute(
+                            "UPDATE schedules SET content=?, end_ts=?, updated_at=? WHERE id=?",
+                            (body, end, _now(), int(row["id"])),
+                        )
+                else:
+                    c.execute(
+                        "INSERT INTO schedules(kind, source, origin, scope, content, start_ts, "
+                        "end_ts, due_ts, repeat, times, fired_count, wake, visibility, status, "
+                        "created_at, updated_at) "
+                        "VALUES('plan','ai','ai_nightly','global',?,?,?,?,'',1,0,0,'public',"
+                        "'pending',?,?)",
+                        (body, start, end, start, _now(), _now()),
+                    )
+            for start, row in existing.items():
+                if start not in wanted and row["status"] == "pending":
+                    c.execute("DELETE FROM schedules WHERE id=? AND status='pending'",
+                              (int(row["id"]),))
+
     def claim_due(self, now_ts: int, limit: int = 20, lease_sec: int = 120) -> list[dict]:
         """事务领取到点日程：置 running + 租约，返回本次领到的行。
 

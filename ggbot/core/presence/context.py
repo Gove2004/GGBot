@@ -217,8 +217,14 @@ class ContextBuilder:
             return None, ""
 
     def _record_life(self, block: dict, line: str) -> None:
-        """把注入的日程记进系统会话；同一块（天 + 开始时间）只记一次。"""
+        """把注入的日程记进系统会话；同一块（天 + 开始时间）只记一次。
+
+        plan 日程有行 id 时用 `sched:<id>:<due_ts>` 作幂等键，和调度器到点写的记录是同一个键，
+        聊天先注入过、后来巡检再触发也不会写第二条。
+        """
         key = f"life:{block.get('day')}:{block.get('start')}"
+        if block.get("schedule_id"):
+            key = f"sched:{int(block['schedule_id'])}:{int(block.get('due_ts') or 0)}"
         with self._life_lock:
             if key in self._life_seen:
                 return
@@ -267,7 +273,8 @@ class ContextBuilder:
         # 当前会话若已经被后面的别群消息挤到中间，就在尾部重复最近一小段做衔接，
         # 既不重排时间线，也不用把整条线按会话重切。
         display = [h for h in window
-                   if h.get("session_id") == sid or h.get("role") == "user"]
+                   if h.get("session_id") != SYSTEM_SESSION_ID
+                   and (h.get("session_id") == sid or h.get("role") == "user")]
         messages = [{"role": "system", "content": self.system_prompt}]
         prev_date = ""
 
