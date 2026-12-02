@@ -181,15 +181,18 @@ def _clock_text(text: str, cn: bool = False) -> str:
     return f"{h}:{m:02d}"
 
 
+def entry_text(block: dict) -> str:
+    """一块日记 → 四段式注入消息：`8:00|系统0000|日程状态|8点-10点, 晨起跑步`。"""
+    event = " ".join(str(block.get("event") or "").split())
+    start = _clock_text(block["start"])
+    span = f"{_clock_text(block['start'], True)}-{_clock_text(block['end'], True)}"
+    return f"{start}|系统0000|日程状态|{span}, {event}"
+
+
 def current_entry(storage, now: datetime | None = None) -> str:
     """start 注入用的四段式消息：`8:00|系统0000|日程状态|8点-10点, 晨起跑步`。"""
     b = current(storage, now)
-    if not b:
-        return ""
-    event = " ".join(str(b.get("event") or "").split())
-    start = _clock_text(b["start"])
-    span = f"{_clock_text(b['start'], True)}-{_clock_text(b['end'], True)}"
-    return f"{start}|系统0000|日程状态|{span}, {event}"
+    return entry_text(b) if b else ""
 
 
 def at(storage, day: str, time_text: str) -> dict:

@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 SYSTEM_LABEL = "系统00000000"
+# 面板里的两个固定会话：全局会话是跨会话时间线，系统会话记录日程注入等系统消息。
+GLOBAL_SESSION_ID = "global:timeline"
+GLOBAL_LABEL = "全局会话"
+SYSTEM_SESSION_ID = "system:0000"
+SYSTEM_SESSION_LABEL = "系统会话"
 
 
 def oid8(oid: str | None) -> str:

@@ -1,5 +1,8 @@
 "use strict";
 
+const GLOBAL_SID = "global:timeline";
+const SYSTEM_SID = "system:0000";
+
 /* ================= 会话 ================= */
 /* 会话清单是会话、任务等页共用的一份数据：写进 state 后，列表和任务下拉都从它画 */
 function setSessions(rows) {
@@ -12,6 +15,7 @@ function setSessions(rows) {
    选中项还在就保持不动，会话被删了则退回全局时间线。 */
 function renderSessionsPage(timeline) {
   if (timeline) state.timeline = timeline;
+  if (state.selectedSession === GLOBAL_SID) state.selectedSession = null;
   if (state.selectedSession && state.sessions.some((s) => s.id === state.selectedSession)) {
     openSessionDetail(state.selectedSession);
     return;
@@ -32,8 +36,14 @@ function renderSessions() {
   list.innerHTML = rows.map((s) => {
     const l = s.live || { state: "offline", reason: "idle", remaining_sec: 0, idle_sec: null };
     const preview = s.last_message || "—";
-    return `<button class="session-item${s.id === state.selectedSession ? " active" : ""}" data-action="session-view" data-sid="${esc(s.id)}">
-      <div class="session-top">${sessChip(s.id)}${stateBadge(l.state)}</div>
+    const active = s.virtual ? !state.selectedSession : s.id === state.selectedSession;
+    const badge = s.virtual
+      ? '<span class="badge gray">聚合</span>'
+      : s.id === SYSTEM_SID
+        ? '<span class="badge gray">记录</span>'
+        : stateBadge(l.state);
+    return `<button class="session-item${active ? " active" : ""}" data-action="session-view" data-sid="${esc(s.id)}">
+      <div class="session-top">${sessChip(s.id)}${badge}</div>
       <div class="session-preview">${esc(preview)}</div>
       <div class="session-meta">
         <span>${s.message_count || 0} 条</span>
@@ -47,7 +57,7 @@ function renderSessions() {
 }
 
 function populateSessionSelects() {
-  const opts = state.sessions.map((s) =>
+  const opts = state.sessions.filter((s) => !s.virtual && s.id !== SYSTEM_SID).map((s) =>
     `<option value="${esc(s.id)}">${esc(s.label || labelFromKey(s.id))} · ${esc(String(s.id).split(":")[1] || "").slice(0, 8)}</option>`
   ).join("");
   const el = qs("#task-session");
@@ -91,7 +101,7 @@ function renderGlobalTimeline() {
   pane.innerHTML = `<div class="detail-inner">
     <div class="detail-head">
       <div>
-        <div class="detail-title">全局时间线 <span class="badge gray">跨会话</span></div>
+        <div class="detail-title">全局会话 <span class="badge gray">时间线</span></div>
         <div class="sid-line">历史按全局游标合并，所有会话共用这一条</div>
       </div>
       <div class="row-actions">
@@ -116,6 +126,7 @@ function renderGlobalTimeline() {
 
 async function openSessionDetail(sid) {
   if (!sid) return;
+  if (sid === GLOBAL_SID) { backToTimeline(); return; }
   state.selectedSession = sid;
   renderSessions();
   const pane = qs("#session-detail");

@@ -16,6 +16,7 @@ from ggbot.core.presence import day_script  # noqa: E402
 from ggbot.core.presence.context import ContextBuilder  # noqa: E402
 from ggbot.core.presence.defaults import SYSTEM_TEMPLATE  # noqa: E402
 from ggbot.core.storage import REPLY_ANSWERED, Storage  # noqa: E402
+from ggbot.util.session import SYSTEM_SESSION_ID  # noqa: E402
 from test_startup_online import StubLLM, inbound, make_pm  # noqa: E402
 from tool.base import AI_HIDDEN, ToolRegistry, ToolRuntime  # noqa: E402
 
@@ -66,6 +67,15 @@ async def _pipe_context() -> None:
     assert "|系统0000|日程状态|" in text, text
     # 日记是 start 时注入的独立消息，排在历史前，但不是历史记录
     assert text.index("|系统0000|日程状态|") < text.index("旧消息"), text
+    # 同一条日程要落进系统会话，重复组装不能重复记录
+    sys_msgs = st.get_recent_messages(SYSTEM_SESSION_ID, 10)
+    assert len(sys_msgs) == 1, sys_msgs
+    assert sys_msgs[0]["sender_name"] == "日程状态", sys_msgs[0]
+    await ctx.assemble(sid, [{
+        "sender": "u2", "sender_name": "小红", "content": "在吗",
+        "session_id": sid, "ts": "2026-12-01 00:02:00",
+    }], overflow=0)
+    assert len(st.get_recent_messages(SYSTEM_SESSION_ID, 10)) == 1, "同一块只记一次"
     st.close()
 
 

@@ -169,7 +169,7 @@ async function deleteTask(id) {
 
 function openTaskPurge() {
   const s = state.taskStats;
-  const sess = state.sessions.map((x) =>
+  const sess = state.sessions.filter((x) => !x.virtual && x.id !== "system:0000").map((x) =>
     `<option value="${esc(x.id)}">${esc(x.label || labelFromKey(x.id))}</option>`).join("");
   openModal(
     "清理历史任务",

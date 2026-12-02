@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 
+from ggbot.core.storage_meta import READ_READ, REPLY_NONE
 from ggbot.util.media import media_kind_label
-from ggbot.util.session import oid8, session_label
+from ggbot.util.session import SYSTEM_SESSION_ID, oid8, session_label
 
 from ggbot.core.presence import day_script
 from ggbot.core.presence.defaults import SYSTEM_TEMPLATE, TASK_BLOCK
@@ -174,6 +176,9 @@ class ContextBuilder:
         self.cfg = cfg
         self.storage = storage
         self.llm = llm
+        # 日程块只在第一次注入时落一条系统会话记录，之后的请求直接跳过。
+        self._life_seen: set[str] = set()
+        self._life_lock = threading.Lock()
 
     # ---------- 配置现读 ----------
 
@@ -200,16 +205,30 @@ class ContextBuilder:
     def life_enabled(self) -> bool:
         return bool((getattr(self.cfg, "life", {}) or {}).get("enabled"))
 
-    @property
-    def life_block(self) -> str:
-        """当前时间块一行；日记未生成/未启用时为空。"""
+    def life_snapshot(self) -> tuple[dict | None, str]:
+        """当前时间块与它的四段式注入消息；日记未生成/未启用时为空。"""
         if not self.life_enabled or not hasattr(self.storage, "get_life_day"):
-            return ""
+            return None, ""
         try:
-            return day_script.current_entry(self.storage)
+            block = day_script.current(self.storage)
+            return block, day_script.entry_text(block) if block else ""
         except Exception:  # noqa: BLE001 - 日记坏了不能拖垮聊天
             logger.warning("读取当前日记块失败", exc_info=True)
-            return ""
+            return None, ""
+
+    def _record_life(self, block: dict, line: str) -> None:
+        """把注入的日程记进系统会话；同一块（天 + 开始时间）只记一次。"""
+        key = f"life:{block.get('day')}:{block.get('start')}"
+        with self._life_lock:
+            if key in self._life_seen:
+                return
+            if not self.storage.message_exists(key):
+                sid = self.storage.get_or_create_session(SYSTEM_SESSION_ID, "system")
+                self.storage.add_message(
+                    sid, "user", "", line.split("|", 3)[-1], msg_id=key,
+                    sender_name="日程状态", ts=f"{block.get('day')} {block.get('start')}:00",
+                    read_state=READ_READ, reply_state=REPLY_NONE)
+            self._life_seen.add(key)
 
     # ---------- 各段 ----------
 
@@ -272,9 +291,13 @@ class ContextBuilder:
                                  "content": f"[{stamp}] [{where}] [我] {h['content']}"})
 
         # v5.5：每次组装上下文时，在 start 注入一条独立消息（不写入历史表、不占历史窗口），
-        # 格式 `时间|系统0000|日程状态|事件`；它排在历史消息之前，但本身不是历史记录。
-        life = self.life_block
+        # 格式 `时间|系统0000|日程状态|事件`；同时把它记进系统会话，面板里可以回看。
+        block, life = self.life_snapshot()
         if life:
+            try:
+                await asyncio.to_thread(self._record_life, block, life)
+            except Exception:  # noqa: BLE001 - 记录失败不能拖垮本轮回复
+                logger.warning("系统会话记录日程失败", exc_info=True)
             messages.append({"role": "system", "content": life})
         for h in display:
             add_line(h)

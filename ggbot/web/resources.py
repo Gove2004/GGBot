@@ -17,7 +17,13 @@ from pydantic import BaseModel
 
 from ggbot.core.runtime_stats import runtime
 from ggbot.llm.memory import KIND_LABELS, clamp_importance, normalize_expires
-from ggbot.util.session import session_label
+from ggbot.util.session import (
+    GLOBAL_LABEL,
+    GLOBAL_SESSION_ID,
+    SYSTEM_SESSION_ID,
+    SYSTEM_SESSION_LABEL,
+    session_label,
+)
 from ggbot.web.guards import panel_of, protected_router
 
 logger = logging.getLogger("ggbot.web")
@@ -103,10 +109,20 @@ async def shell(request: Request):
 @router.get("/api/sessions/{sid}/messages")
 async def session_messages(sid: str, request: Request):
     p = panel_of(request)
+    if sid == GLOBAL_SESSION_ID:
+        return {
+            "session": {"id": sid, "label": GLOBAL_LABEL, "virtual": True,
+                        "message_count": p.storage.count_messages_global(),
+                        "waiting_count": 0},
+            "messages": p.storage.recent_messages_global(SESSION_DETAIL_LIMIT),
+            "sends": [],
+        }
+    if sid == SYSTEM_SESSION_ID:
+        p.storage.get_or_create_session(sid, "system")
     row = p.storage.get_session(sid)
     if not row:
         raise HTTPException(status_code=404, detail="session not found")
-    row["label"] = session_label(sid)
+    row["label"] = SYSTEM_SESSION_LABEL if sid == SYSTEM_SESSION_ID else session_label(sid)
     return {
         "session": row,
         "messages": p.storage.get_recent_messages(sid, SESSION_DETAIL_LIMIT),
@@ -118,6 +134,8 @@ async def session_messages(sid: str, request: Request):
 @router.delete("/api/sessions/{sid}/context")
 async def session_clear(sid: str, request: Request):
     p = panel_of(request)
+    if sid == GLOBAL_SESSION_ID:
+        raise HTTPException(status_code=400, detail="全局会话是聚合视图，不能清空")
     if not p.storage.get_session(sid):
         raise HTTPException(status_code=404, detail="session not found")
     if p.presence is not None:
@@ -151,6 +169,8 @@ async def context_archive(request: Request):
 async def session_delete(sid: str, request: Request):
     """删掉整条会话：会话行、消息、锚点、出站回执与它的定时任务；长期记忆保留。"""
     p = panel_of(request)
+    if sid == GLOBAL_SESSION_ID:
+        raise HTTPException(status_code=400, detail="全局会话是聚合视图，不能删除")
     if not p.storage.get_session(sid):
         raise HTTPException(status_code=404, detail="session not found")
     if p.presence is not None:

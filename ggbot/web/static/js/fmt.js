@@ -18,7 +18,8 @@ function senderCell(m) {
   if (m.role === "assistant") return '<span class="role-assistant">机器人</span>';
   const name = (m.sender_name || "").trim();
   const head = name ? esc(name) : `<span class="mono">${esc(shortId(m.sender))}</span>`;
-  const tail = name ? ` <span class="mono muted">${esc(shortId(m.sender))}</span>` : "";
+  const tail = name && String(m.sender || "").trim()
+    ? ` <span class="mono muted">${esc(shortId(m.sender))}</span>` : "";
   return `<span class="role-user">${head}${tail}</span>`;
 }
 function fmtAgo(sec) {
@@ -45,6 +46,8 @@ function fmtNum(v) {
 }
 function labelFromKey(key) {
   const s = String(key || "");
+  if (s === "global:timeline") return "全局会话";
+  if (s === "system:0000") return "系统会话";
   const i = s.indexOf(":");
   const prefix = i < 0 ? "" : s.slice(0, i);
   const rest = i < 0 ? s : s.slice(i + 1);

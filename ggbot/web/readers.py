@@ -20,7 +20,14 @@ from fastapi import HTTPException, Request
 from ggbot.core.auth import LEVEL_LOCKED, LEVEL_LOCKED_NAME, LEVEL_MAX, LEVEL_NAMES
 from ggbot.core.config import ALLOWED_SETTINGS, RESTART_SETTINGS
 from ggbot.llm.memory import IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS
-from ggbot.util.session import SYSTEM_LABEL, session_label
+from ggbot.util.session import (
+    GLOBAL_LABEL,
+    GLOBAL_SESSION_ID,
+    SYSTEM_LABEL,
+    SYSTEM_SESSION_ID,
+    SYSTEM_SESSION_LABEL,
+    session_label,
+)
 from ggbot.web.guards import mask_secrets, panel_of, protected_router
 from ggbot.web.settings import system_prompt_payload
 
@@ -82,15 +89,46 @@ async def _ds_sessions(p, q: _Q) -> dict:
     return {"sessions": await asyncio.to_thread(_live_sessions, p, SESSIONS_LIMIT)}
 
 
+def _global_session_row(p) -> dict:
+    """全局会话是聚合视图，不是 sessions 表里的行；计数和最后一条直接读全局时间线。"""
+    last = p.storage.recent_messages_global(1)
+    last = last[-1] if last else {}
+    return {
+        "id": GLOBAL_SESSION_ID,
+        "key": GLOBAL_SESSION_ID,
+        "scene": "global",
+        "label": GLOBAL_LABEL,
+        "virtual": True,
+        "message_count": p.storage.count_messages_global(),
+        "waiting_count": 0,
+        "last_ts": last.get("ts"),
+        "last_message": last.get("content"),
+        "last_role": last.get("role"),
+        "updated_at": last.get("ts"),
+        "live": {"state": "offline", "reason": "timeline", "remaining_sec": 0, "idle_sec": None},
+    }
+
+
 def _live_sessions(p, limit: int) -> list[dict]:
-    rows = p.storage.list_sessions(limit)
+    if not p.storage.get_session(SYSTEM_SESSION_ID):
+        p.storage.get_or_create_session(SYSTEM_SESSION_ID, "system")
+    system = p.storage.get_session(SYSTEM_SESSION_ID)
+    rows = [r for r in p.storage.list_sessions(limit)
+            if r.get("id") not in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID)]
     live = {s["sid"]: s for s in (p.presence.status().get("sessions") or [])}
-    for row in rows:
-        row["label"] = session_label(row.get("id"))
-        st = live.get(row.get("id"))
-        row["live"] = st or {"state": "offline", "reason": "idle",
-                             "remaining_sec": 0, "idle_sec": None}
-    return rows
+
+    def fill(row: dict) -> dict:
+        sid = row.get("id")
+        row["label"] = SYSTEM_SESSION_LABEL if sid == SYSTEM_SESSION_ID else session_label(sid)
+        row["live"] = live.get(sid) or {
+            "state": "offline", "reason": "idle", "remaining_sec": 0, "idle_sec": None}
+        return row
+
+    out = [_global_session_row(p)]
+    if system:
+        out.append(fill(system))
+    out.extend(fill(row) for row in rows)
+    return out
 
 
 def _timeline_snapshot(p, limit: int) -> dict:

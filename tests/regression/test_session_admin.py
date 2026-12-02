@@ -27,6 +27,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from ggbot.core.presence.archiver import HistoryArchiver  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
+from ggbot.util.session import GLOBAL_SESSION_ID, SYSTEM_SESSION_ID  # noqa: E402
 from ggbot.llm.memory import MemoryStore  # noqa: E402
 from ggbot.web import server  # noqa: E402
 
@@ -198,6 +199,16 @@ print("[PASS] archive_respects_cursor")
 page = client.get("/api/page/sessions").json()
 tl = page["timeline"]
 assert page["sessions"], page
+assert page["sessions"][0]["id"] == GLOBAL_SESSION_ID, page["sessions"][:2]
+assert page["sessions"][0]["label"] == "全局会话", page["sessions"][0]
+assert page["sessions"][1]["id"] == SYSTEM_SESSION_ID, page["sessions"][:2]
+assert page["sessions"][1]["label"] == "系统会话", page["sessions"][1]
+g = client.get(f"/api/sessions/{GLOBAL_SESSION_ID}/messages")
+assert g.status_code == 200 and g.json()["session"]["label"] == "全局会话", g.text
+s = client.get(f"/api/sessions/{SYSTEM_SESSION_ID}/messages")
+assert s.status_code == 200 and s.json()["session"]["label"] == "系统会话", s.text
+assert client.delete(f"/api/sessions/{GLOBAL_SESSION_ID}").status_code == 400
+assert client.delete(f"/api/sessions/{GLOBAL_SESSION_ID}/context").status_code == 400
 assert tl["cursor"] == storage.get_global_cursor(), tl
 assert tl["total"] == storage.stats()["messages"], tl
 assert tl["unarchived"] == 0, "刚归档完，游标之后应为 0"
