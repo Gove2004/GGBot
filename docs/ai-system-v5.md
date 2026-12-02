@@ -93,9 +93,9 @@ user       本轮新消息（1-8 条）
 | `time` | 查当前日期和时间。 |
 | `search` | 搜索网页。 |
 | `fetch` | 打开网页读正文。 |
-| `task_add` | 记一条到点要做的任务。 |
-| `task_list` | 看还没到点的任务。 |
-| `task_del` | 删掉一条任务。 |
+| `schedule_add` | 记一条到点要做的日程。 |
+| `schedule_list` | 看还没到点的日程。 |
+| `schedule_del` | 删掉一条日程。 |
 | `send_emoji` | 发一个表情。 |
 | `list_emoji` | 看表情库里有什么。 |
 | `save_emoji` | 把一张图存进表情库。 |
@@ -328,13 +328,29 @@ tools + system 人设 + 历史
 ### 8.1 表
 
 ```sql
-CREATE TABLE life_days (
-  day         TEXT PRIMARY KEY,
-  blocks_json TEXT NOT NULL,
-  created_at  TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
+CREATE TABLE schedules (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL,              -- plan（预写时间线）/ task（到点要做的事）
+  source     TEXT NOT NULL,
+  origin     TEXT NOT NULL DEFAULT '',
+  scope      TEXT NOT NULL DEFAULT 'session',
+  session_id TEXT,
+  content    TEXT NOT NULL,
+  action     TEXT,
+  start_ts   INTEGER NOT NULL,
+  end_ts     INTEGER,
+  due_ts     INTEGER NOT NULL,
+  repeat     TEXT NOT NULL DEFAULT '',
+  times      INTEGER NOT NULL DEFAULT 1,
+  fired_count INTEGER NOT NULL DEFAULT 0,
+  wake       INTEGER NOT NULL DEFAULT 0, -- 1 = 到点开模型回合
+  status     TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT,
+  updated_at TEXT
 );
 ```
+
+旧版的 `life_days` 与 `tasks` 在 26.12.3 启动时一次性迁进 `schedules`（plan/task 只差 `kind`），随后删表；代码里不再保留旧表读写路径。
 
 ### 8.2 模块
 
@@ -361,7 +377,7 @@ ggbot/core/presence/window.py
 | `presence/context.py` | 历史格式改为四段式；历史后面插入当前日记块 |
 | `presence/inbound.py` | 消息只入库；唤醒交给窗口 |
 | `presence/manager.py` | tick 改成窗口 tick |
-| `storage.py` | 建 `life_days`；历史滑半 |
+| `storage.py` | 建 `schedules`（plan/task 同表）；一次性迁移旧 `life_days` / `tasks` 后删表 |
 | `tool/` | 移除生图、bash、admin；保留语音、KVDB |
 | `web/` | 新增「生活」页，可查看/编辑日记 |
 

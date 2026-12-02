@@ -13,8 +13,8 @@
 
 | 模块 | 存储 | 形态 | 到点行为 |
 |---|---|---|---|
-| 预写日记 | `life_days.blocks_json` | 一天十来个连续时间块 | start 时把当前块注入上下文，不做事 |
-| 定时任务 | `tasks` 表 | 单点或周期触发 | 到点开一个完整回合，执行 instruction |
+| 预写日记 | `schedules`（`kind=plan`） | 一天十来个连续时间块 | start 时把当前块注入上下文，不做事 |
+| 定时任务 | `schedules`（`kind=task`） | 单点或周期触发 | 到点先记录，`wake=1` 才开完整回合 |
 
 两者都在回答「什么时候、做什么」，但：
 
@@ -42,7 +42,7 @@
 3. `wake=true` 或带 `action` 的日程才开回合；其余只记录。
 4. 支持来源区分：别人安排、AI 夜间编排、AI 临时自排。
 5. 预写日记变成「AI 编撰的当天 plan 日程」，当前块仍注入上下文。
-6. 旧 `tasks` 和 `life_days` 可迁移、可回滚，不一步删表。
+6. 旧 `tasks` 和 `life_days` 一次性迁进 schedules，随后删表（26.12.3 已完成）。
 7. 面板合并为「日程」页；系统会话成为所有触发的记录落点。
 
 ### 2.2 非目标
@@ -457,7 +457,7 @@ POST   /api/schedules/{id}/run         # 手动触发一次
 GET    /api/schedules/day?day=YYYY-MM-DD
 ```
 
-旧 `/api/tasks` 在过渡期代理到 schedules，返回结构保持兼容。
+旧 `/api/tasks` 已删除；面板与脚本统一走 `/api/schedules`。
 
 ---
 
@@ -523,11 +523,10 @@ GET    /api/schedules/day?day=YYYY-MM-DD
 - 系统会话显示记录；全局会话包含记录。
 - 前端测试：时间线、待触发、历史、筛选。
 
-### 阶段 5：清理
+### 阶段 5：清理（26.12.3 已完成）
 
-- 稳定一个版本后停写 `life_days` / `tasks`。
-- 删除旧表、旧工具别名、旧页面。
-- 保留只读导出脚本。
+- 已停写 `life_days` / `tasks`，启动迁移后直接删表。
+- 已删除旧表、旧工具别名、旧页面与旧 `/api/tasks`、`/api/life`。
 
 ---
 
