@@ -1,4 +1,4 @@
-"""面板的资源接口：外壳读数、会话、表情素材、任务、记忆——按资源走的那一半（读快照在 readers）。
+"""面板的资源接口：外壳读数、会话、表情素材、日程、记忆——按资源走的那一半（读快照在 readers）。
 
 一页的完整快照走 GET /api/page/<name>；这里只放写操作，加上两条不进聚合的读：
 /api/shell 是每秒轮询的在线态，会话详情是点进某个会话才读的那一条。
@@ -73,20 +73,9 @@ class EmojiDescIn(BaseModel):
     desc: str = ""
 
 
-class TaskEditIn(BaseModel):
+class ScheduleEditIn(BaseModel):
     due_ts: int | None = None
-    instruction: str | None = None
-
-
-class LifeBlockIn(BaseModel):
-    day: str | None = None
-    start: str
-    end: str
-    event: str
-
-
-class LifeDayIn(BaseModel):
-    day: str | None = None
+    content: str | None = None
 
 
 # ---------- 外壳读数与会话 ----------
@@ -176,51 +165,9 @@ async def session_delete(sid: str, request: Request):
     if p.presence is not None:
         await p.presence.forget_session(sid)
     removed = p.storage.delete_session(sid)
-    logger.info("Web 删除会话 %s: %d 条消息 · %d 个任务（记忆保留）",
-                session_label(sid), removed["messages"], removed["tasks"])
+    logger.info("Web 删除会话 %s: %d 条消息 · %d 条日程（记忆保留）",
+                session_label(sid), removed["messages"], removed["schedules"])
     return {"ok": True, **removed}
-
-
-# ---------- 日记 ----------
-
-
-@router.put("/api/life/blocks")
-async def life_write(body: LifeBlockIn, request: Request):
-    """面板写一块：同 start 替换，否则插入；落在已有块里就切开那一段。"""
-    from ggbot.core.presence import day_script
-
-    p = panel_of(request)
-    day = (body.day or day_script.today()).strip()
-    cap = max(0, int((getattr(p.cfg, "life", {}) or {}).get("max_writes_per_day", 6) or 0))
-    out = await asyncio.to_thread(
-        day_script.write, p.storage, day, body.start, body.end, body.event, max_writes=cap)
-    if not out.get("ok"):
-        raise HTTPException(status_code=400, detail=out.get("error") or "写入失败")
-    logger.info("Web 写日记 %s %s-%s: %s", day, body.start, body.end, body.event)
-    return out
-
-
-@router.delete("/api/life/blocks")
-async def life_delete(day: str, start: str, request: Request):
-    """面板删一块；删完会破坏 24 小时覆盖，接口会拒绝并提示改成改写。"""
-    from ggbot.core.presence import day_script
-
-    out = await asyncio.to_thread(day_script.delete, panel_of(request).storage, day, start)
-    if not out.get("ok"):
-        raise HTTPException(status_code=400, detail=out.get("error") or "删除失败")
-    return out
-
-
-@router.post("/api/life/regenerate")
-async def life_regenerate(body: LifeDayIn, request: Request):
-    """按当前记忆种子重写一整天，用于修掉旧规则生成的短句；会覆盖当天已写内容。"""
-    from ggbot.core.presence import day_script
-
-    p = panel_of(request)
-    day = (body.day or day_script.today()).strip()
-    row = await asyncio.to_thread(day_script.regenerate, p.storage, day)
-    logger.info("Web 重新生成日记 %s", day)
-    return {"ok": True, **row}
 
 
 # ---------- 表情包 ----------
@@ -271,40 +218,40 @@ async def emoji_image(rel: str, request: Request):
     )
 
 
-# ---------- 任务 ----------
+# ---------- 日程 ----------
 # 表里的那份是唯一真相（巡检循环也读它），所以面板给「看 + 改 + 删 + 清理」，
-# 刻意不给新建：面板排任务要的是另一套时间输入，而 when/repeat 的解析只该有一份实现。
+# 刻意不给新建：面板排日程要的是另一套时间输入，而 when/repeat 的解析只该有一份实现。
 
 
-@router.post("/api/tasks/{rid}/cancel")
-async def cancel_task(rid: int, request: Request):
+@router.post("/api/schedules/{rid}/cancel")
+async def cancel_schedule(rid: int, request: Request):
     storage = panel_of(request).storage
-    row = await asyncio.to_thread(storage.get_task, rid)
+    row = await asyncio.to_thread(storage.get_schedule, rid)
     if not row:
-        raise HTTPException(status_code=404, detail="task not found")
+        raise HTTPException(status_code=404, detail="schedule not found")
     if row["status"] != "pending":
         raise HTTPException(status_code=400, detail=f"#{rid} 已经是 {row['status']}，不用再取消")
-    # finish_task 只动 pending 的行，置为 cancelled 后巡检就不会再跑它
-    await asyncio.to_thread(storage.finish_task, rid, "cancelled")
+    # finish_schedule 只动 pending/running 的行，置为 cancelled 后巡检就不会再跑它
+    await asyncio.to_thread(storage.finish_schedule, rid, "cancelled")
     return {"ok": True}
 
 
-@router.put("/api/tasks/{rid}")
-async def edit_task(rid: int, body: TaskEditIn, request: Request):
-    """改时间/指令：还在排的行改得了，失败退场的改一次就是重新排上（周期项改的是下一场）。"""
+@router.put("/api/schedules/{rid}")
+async def edit_schedule(rid: int, body: ScheduleEditIn, request: Request):
+    """改时间/正文：还在排的行改得了，失败退场的改一次就是重新排上（周期项改的是下一场）。"""
     p = panel_of(request)
-    instruction = None if body.instruction is None else str(body.instruction).strip()
-    if body.due_ts is None and instruction is None:
+    content = None if body.content is None else str(body.content).strip()
+    if body.due_ts is None and content is None:
         raise HTTPException(status_code=400, detail="没有需要修改的字段")
-    # 上限是任务工具自己的配置（tool/task/config.json），不是面板的数
-    tool_cfg = p.tasks().config
+    # 上限是日程工具自己的配置（tool/schedule/config.json），不是面板的数
+    tool_cfg = p.schedules().config
     now = int(time.time())
-    if instruction is not None:
-        cap = max(10, int(tool_cfg.get("max_instruction_chars", 500) or 500))
-        if not instruction:
-            raise HTTPException(status_code=400, detail="指令不能为空")
-        if len(instruction) > cap:
-            raise HTTPException(status_code=400, detail=f"指令太长（最多 {cap} 字）")
+    if content is not None:
+        cap = max(10, int(tool_cfg.get("max_content_chars", 500) or 500))
+        if not content:
+            raise HTTPException(status_code=400, detail="内容不能为空")
+        if len(content) > cap:
+            raise HTTPException(status_code=400, detail=f"内容太长（最多 {cap} 字）")
     if body.due_ts is not None:
         due = int(body.due_ts)
         if due <= now:
@@ -312,28 +259,28 @@ async def edit_task(rid: int, body: TaskEditIn, request: Request):
         max_days = max(1, int(tool_cfg.get("max_days", 30) or 30))
         if due > now + max_days * 86400:
             raise HTTPException(status_code=400, detail=f"最远只能约 {max_days} 天内的第一次触发")
-    row = await asyncio.to_thread(p.storage.get_task, rid)
+    row = await asyncio.to_thread(p.storage.get_schedule, rid)
     if not row:
-        raise HTTPException(status_code=404, detail="task not found")
+        raise HTTPException(status_code=404, detail="schedule not found")
     if row["status"] not in ("pending", "failed"):
         raise HTTPException(status_code=400, detail=f"#{rid} 已经结束了（{row['status']}），改不了")
-    changed = await asyncio.to_thread(p.storage.update_task, rid, body.due_ts, instruction)
+    changed = await asyncio.to_thread(p.storage.update_schedule, rid, body.due_ts, content)
     if not changed:
         raise HTTPException(status_code=409, detail=f"#{rid} 刚好被巡检触发了，刷新看看")
     return {"ok": True}
 
 
-@router.delete("/api/tasks/{rid}")
-async def delete_task(rid: int, request: Request):
+@router.delete("/api/schedules/{rid}")
+async def delete_schedule(rid: int, request: Request):
     """物理删一行：取消才是「不再触发」，删除只是把这条记录从表里拿掉。"""
-    if not await asyncio.to_thread(panel_of(request).storage.delete_task, rid):
-        raise HTTPException(status_code=404, detail="task not found")
+    if not await asyncio.to_thread(panel_of(request).storage.delete_schedule, rid):
+        raise HTTPException(status_code=404, detail="schedule not found")
     return {"ok": True}
 
 
-@router.delete("/api/tasks")
-async def purge_task_history(request: Request, status: str | None = None,
-                             session_id: str | None = None, before_days: int | None = None):
+@router.delete("/api/schedules")
+async def purge_schedule_history(request: Request, status: str | None = None,
+                                 session_id: str | None = None, before_days: int | None = None):
     """批量清历史：只碰终态行。条件全空时什么都不删（待触发的要退场得走取消）。"""
     if status == "pending":
         raise HTTPException(status_code=400, detail="待触发的行不能批量删，请先取消")
@@ -344,14 +291,14 @@ async def purge_task_history(request: Request, status: str | None = None,
     if before_days:
         before_ts = int(time.time()) - max(0, int(before_days)) * 86400
     removed = await asyncio.to_thread(
-        panel_of(request).storage.purge_tasks, session_id or None, status or None, before_ts)
+        panel_of(request).storage.purge_schedules, session_id or None, status or None, before_ts)
     return {"ok": True, "removed": removed}
 
 
-@router.post("/api/tasks/sweep")
-async def sweep_tasks(request: Request):
+@router.post("/api/schedules/sweep")
+async def sweep_schedules(request: Request):
     """按保留天数与总行数上限清历史（pending 不动），和巡检循环里的定时清理同一条路。"""
-    return await asyncio.to_thread(panel_of(request).tasks().sweep)
+    return await asyncio.to_thread(panel_of(request).schedules().sweep)
 
 
 # ---------- 记忆 ----------

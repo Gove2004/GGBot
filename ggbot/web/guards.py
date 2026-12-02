@@ -4,7 +4,7 @@
 不存在「新接口忘了 _auth」这种漏法。
 登录那三条是本模块自己的 router，它们必须在门禁之外（拿到 Cookie 之前不可能通过鉴权）。
 
-Panel 还是面板伸进运行中对象的唯一一只把手：工具注册表、表情库、任务、权限模块都从这里取，
+Panel 还是面板伸进运行中对象的唯一一只把手：工具注册表、表情库、日程、权限模块都从这里取，
 路由不 direct reach 进 presence 的内部结构。
 """
 
@@ -210,20 +210,20 @@ class Panel:
             raise HTTPException(503, "表情工具未启用（工具页里打开 send_emoji 才能管理素材）")
         return lib
 
-    def tasks_or_none(self):
-        """任务的操作面；工具没挂载就返回 None（配置是 tool/task/config.json）。"""
+    def schedules_or_none(self):
+        """日程的操作面；工具没挂载就返回 None（配置是 tool/schedule/config.json）。"""
         rt = getattr(self.executor, "rt", None)
         if rt is None:
             return None
-        from tool.task.task import Tasks
+        from tool.schedule.schedule import Schedules
 
-        return Tasks(rt)
+        return Schedules(rt)
 
-    def tasks(self):
-        tasks = self.tasks_or_none()
-        if tasks is None:
-            raise HTTPException(503, "任务工具未挂载，暂时改不了任务")
-        return tasks
+    def schedules(self):
+        schedules = self.schedules_or_none()
+        if schedules is None:
+            raise HTTPException(503, "日程工具未挂载，暂时改不了日程")
+        return schedules
 
     def perms(self):
         p = getattr(self.presence, "perms", None)

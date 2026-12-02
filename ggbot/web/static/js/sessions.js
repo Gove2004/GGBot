@@ -60,7 +60,7 @@ function populateSessionSelects() {
   const opts = state.sessions.filter((s) => !s.virtual && s.id !== SYSTEM_SID).map((s) =>
     `<option value="${esc(s.id)}">${esc(s.label || labelFromKey(s.id))} · ${esc(String(s.id).split(":")[1] || "").slice(0, 8)}</option>`
   ).join("");
-  const el = qs("#task-session");
+  const el = qs("#schedule-session");
   if (!el) return;
   const cur = el.value;
   el.innerHTML = `<option value="">全部会话</option>${opts}`;
@@ -222,7 +222,7 @@ async function deleteSession(sid) {
   if (!ok) return;
   try {
     const r = await api(`/api/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
-    toast(`已删除会话：${r.messages || 0} 条消息 · ${r.tasks || 0} 个任务`, "success");
+    toast(`已删除会话：${r.messages || 0} 条消息 · ${r.schedules || 0} 条日程`, "success");
     state.selectedSession = null;
     await reloadPage("sessions");
     refreshShell();

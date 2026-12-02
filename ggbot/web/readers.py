@@ -3,7 +3,7 @@
 面板的读全部收在这一条接口上：一次往返就是这一页要画的完整快照，筛选/分页参数原样带在 query 上，
 口径校验留在各页自己的 loader 里。写操作不跟着动——仍然按资源走（resources / settings），
 改完由前端重新拉一次这一页。
-一份数据一个名字（sessions / memories / tasks…），多页共用的那份只有一份实现。
+一份数据一个名字（sessions / memories / schedules…），多页共用的那份只有一份实现。
 
 一页要读哪几份数据全在 PAGES 这张表里；前端 PAGE_META 有同名条目才拉得到数据。
 """
@@ -191,25 +191,27 @@ async def _ds_logs(p, q: _Q) -> dict:
                      "total": snap["total"]}}
 
 
-async def _ds_tasks(p, q: _Q) -> dict:
+async def _ds_schedules(p, q: _Q) -> dict:
     from ggbot.core.presence import day_script
-    from tool.task._rule import rule_label as _rule_label
+    from tool.schedule._rule import rule_label as _rule_label
 
     st = q.text("status") or "pending"
     st = None if st == "all" else st
     sid, needle = q.text("session_id") or None, q.text("q") or None
     offset = q.num("offset", 0, 0)
     rows = await asyncio.to_thread(
-        p.storage.list_tasks, sid, st, q.num("limit", 200, 1, 500), offset, needle)
-    total = await asyncio.to_thread(p.storage.count_tasks, sid, st, needle)
+        p.storage.list_schedules, sid, st, "task", needle, None, None,
+        q.num("limit", 200, 1, 500), offset)
+    total = await asyncio.to_thread(
+        p.storage.count_schedules, sid, st, "task", needle)
     now = int(time.time())
-    stats = await asyncio.to_thread(p.storage.task_stats, now, _day_start_ts(now))
+    stats = await asyncio.to_thread(p.storage.schedule_stats, now, _day_start_ts(now))
     for r in rows:
-        r["rule_label"] = _rule_label(r.get("rule") or "")
-    tasks = p.tasks_or_none()
-    tool_cfg = tasks.config if tasks else {}
+        r["rule_label"] = _rule_label(r.get("repeat") or "")
+    schedules = p.schedules_or_none()
+    tool_cfg = schedules.config if schedules else {}
 
-    # 合并后的「日程」页顶部：今天的时间线（plan 块），和下面的 task 列表共用这一页
+    # 日程页顶部：今天的时间线（plan 块），和下面的 task 列表共用这一页
     day = q.text("day") or day_script.today()
     if day == day_script.today():
         await asyncio.to_thread(day_script.ensure_day, p.storage, day)
@@ -233,11 +235,11 @@ async def _ds_tasks(p, q: _Q) -> dict:
             "status": r["status"], "origin": r.get("origin") or "",
             "now": int(r["start_ts"]) <= now < int(r["end_ts"] or r["start_ts"]),
         })
-    return {"tasks": {
+    return {"schedules": {
         "items": rows, "total": total, "offset": offset, "stats": stats,
         "day": day, "timeline": timeline,
         "limits": {k: tool_cfg.get(k) for k in
-                   ("max_pending", "max_days", "max_instruction_chars",
+                   ("max_pending", "max_days", "max_content_chars",
                     "min_interval_sec", "max_failures", "keep_history_days",
                     "max_rows", "miss_grace_sec")}}}
 
@@ -321,24 +323,8 @@ async def _ds_dash(p, q: _Q) -> dict:
         line = await asyncio.to_thread(day_script.current_line, p.storage)
     presence = getattr(p.cfg, "presence", None) or {}
     return {"dash": {
-        "life_line": line or "",
+        "plan_line": line or "",
         "mode": str(presence.get("mode") or "legacy"),
-    }}
-
-
-async def _ds_life(p, q: _Q) -> dict:
-    """日记页：按天给整条时间线；没有就先生成预写稿。"""
-    from ggbot.core.presence import day_script
-
-    day = q.text("day") or day_script.today()
-    if day == day_script.today():
-        await asyncio.to_thread(day_script.ensure_day, p.storage, day)
-    row = await asyncio.to_thread(p.storage.get_life_day, day)
-    return {"life": {
-        "day": day,
-        "today": day_script.today(),
-        "blocks": (row or {}).get("blocks") or [],
-        "writes": int((row or {}).get("writes") or 0),
     }}
 
 
@@ -361,8 +347,7 @@ PAGES: dict[str, list] = {
     "dash": [_ds_dash],
     "logs": [_ds_logs],
     "sessions": [_ds_sessions, _ds_timeline],
-    "task": [_ds_sessions, _ds_tasks],
-    "life": [_ds_life],
+    "schedule": [_ds_sessions, _ds_schedules],
     "memory": [_ds_sessions, _ds_memories],
     "emojis": [_ds_emojis],
     "persona": [_ds_system_prompt],

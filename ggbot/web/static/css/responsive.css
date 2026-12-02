@@ -145,15 +145,14 @@
   .table td.msg { max-width: 220px; }
   .table td .badge { white-space: nowrap; }
   #page-dash .table th:nth-child(5), #page-dash .table td:nth-child(5) { display: none; }
-  /* 任务行：钟点那一格挤不进三列布局，改成整行占满、指令与按钮再并排 */
-  #page-task .task-body { max-height: none; }
-  #page-task .task-item { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
-  #page-task .task-when { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s-2); }
-  #page-task .task-gap { margin-top: 0; }
-  #page-task .task-meta { gap: 6px; }
-  /* 生活行同理：窄屏把时间列收窄，事件仍占满剩余宽度 */
-  #page-life .life-body { max-height: none; }
-  #page-life .life-row { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  /* 日程行：钟点那一格挤不进三列布局，改成整行占满、正文与按钮再并排 */
+  #page-schedule .schedule-body { max-height: none; }
+  #page-schedule .schedule-item { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  #page-schedule .schedule-when { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s-2); }
+  #page-schedule .schedule-gap { margin-top: 0; }
+  #page-schedule .schedule-meta { gap: 6px; }
+  /* 今天的时间线与窄屏日程列表同理：时间列收窄，事件仍占满剩余宽度 */
+  #page-schedule .plan-row { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
 
   .save-bar { flex-direction: column; align-items: stretch; bottom: 0; padding: var(--s-3) var(--s-4); }
   .form-grid { grid-template-columns: 1fr; }
@@ -189,7 +188,7 @@
 }
 
 @media (hover: none) {
-  .row-actions, .task-ops { opacity: 1; }
+  .row-actions, .schedule-ops { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

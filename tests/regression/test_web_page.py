@@ -1,4 +1,4 @@
-"""页面读数契约：侧栏的十一页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
+"""页面读数契约：侧栏的十页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
 
 重构后面板只剩两条读路径（/api/shell 与 /api/page/<name>），好处是切一页只发一次请求，
 代价是「页面 → 数据集 → 渲染函数」这条链任何一环改名都不会报错：
@@ -113,12 +113,12 @@ def block_of(text, anchor):
 # ---- 1) 四处页面名单必须是同一批 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 11:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
 meta_pages = re.findall(r"^\s{2}(\w+): \[", block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 11, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
 assert render_pages == nav_pages, f"PAGE_RENDER 没跟侧栏一致：{render_pages}"
 print(f"[PASS] 四处页面名单一致（{len(nav_pages)} 页）")
@@ -173,14 +173,14 @@ assert gets == {"/", "/api/auth", "/api/shell", "/api/page/{name}",
                 "/api/sessions/{sid}/messages", "/media/{exp}/{sig}/{rel:path}",
                 "/emoji/{rel:path}"}, sorted(gets)
 for gone in ("/api/status", "/api/stats", "/api/messages", "/api/logs", "/api/memories",
-             "/api/memories/search", "/api/tasks", "/api/emojis", "/api/tools",
+             "/api/memories/search", "/api/tasks", "/api/life", "/api/emojis", "/api/tools",
              "/api/actors", "/api/config", "/api/system-prompt"):
     assert gone not in gets, f"{gone} 还能读：页面会重新各拉各的"
 all_js = "".join(read_js(p) for p in (STATIC / "js").glob("*.js"))
 for stale in ('"/api/status"', '"/api/stats"', '"/api/messages"', '"/api/logs"',
               '"/api/memories/search"'):
     assert stale not in all_js, f"前端还在读已删的接口：{stale}"
-for keep in ("/api/memories", "/api/tasks/sweep", "/api/emojis/import",
+for keep in ("/api/memories", "/api/schedules/sweep", "/api/emojis/import",
              "/api/actors", "/api/config", "/api/system-prompt"):
     assert keep in writes, f"写入路由 {keep} 不见了：页面快照只该管读"
 print(f"[PASS] 读只剩 {len(gets)} 条 GET，写入 {len(writes)} 条按资源走")
@@ -189,7 +189,7 @@ print(f"[PASS] 读只剩 {len(gets)} 条 GET，写入 {len(writes)} 条按资源
 # 浏览器后台标签会把长寿命 setInterval 节流到分钟级，实测数不出秒数，只能在测试里钉住这份节奏
 live = dict(re.findall(r"(\w+): (\d+)",
                        re.search(r"const PAGE_LIVE = \{[^}]*\}", read_js("refresh.js")).group(0)))
-assert live == {"task": "5000", "logs": "1000"}, f"会自己变的页只有这两张：{live}"
+assert live == {"schedule": "5000", "logs": "1000"}, f"会自己变的页只有这两张：{live}"
 poll = read_js("poll.js")
 assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一次"
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"

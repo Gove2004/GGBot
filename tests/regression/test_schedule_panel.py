@@ -73,7 +73,7 @@ def main() -> None:
     client = TestClient(server.create_app(cfg, st, object(), Presence(FakeRT(st))))
     assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 
-    body = client.get("/api/page/task").json()["tasks"]
+    body = client.get("/api/page/schedule").json()["schedules"]
     assert body["day"] == day, body.get("day")
     tl = body["timeline"]
     assert tl, "日程页没有今天的时间线"
@@ -93,7 +93,7 @@ def main() -> None:
     html = (ROOT / "ggbot" / "web" / "static" / "index.html").read_text(encoding="utf-8")
     assert "<span>日程</span>" in html and "今天的时间线" in html
     util = (ROOT / "ggbot" / "web" / "static" / "js" / "util.js").read_text(encoding="utf-8")
-    assert 'task: ["日程"' in util, "PAGE_META 没改成日程"
+    assert 'schedule: ["日程"' in util, "PAGE_META 没改成日程"
     st.close()
     print("ALL PASS test_schedule_panel")
 

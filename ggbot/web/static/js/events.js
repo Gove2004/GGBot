@@ -44,43 +44,9 @@ document.addEventListener("click", async (event) => {
     case "refresh-logs":
       reloadPage("logs");
       break;
-    case "refresh-task":
-      reloadPage("task");
+    case "refresh-schedule":
+      reloadPage("schedule");
       break;
-    case "life-load":
-      reloadPage("life");
-      break;
-    case "life-reset": {
-      if (!confirm("重新生成会覆盖这一天的全部记录（包括手动写的），确定？")) break;
-      try {
-        await api("/api/life/regenerate", {
-          method: "POST",
-          body: { day: qs("#life-day").value || undefined },
-        });
-        toast("已按当前记忆重新生成");
-        reloadPage("life");
-      } catch (err) { toast(err.message, "error"); }
-      break;
-    }
-    case "life-write": {
-      const body = {
-        day: qs("#life-day").value || undefined,
-        start: qs("#life-start").value.trim(),
-        end: qs("#life-end").value.trim(),
-        event: qs("#life-event").value.trim(),
-      };
-      if (!body.start || !body.end || !body.event) {
-        toast("开始、结束、事件都要填", "error");
-        break;
-      }
-      try {
-        await api("/api/life/blocks", { method: "PUT", body });
-        toast("已写入日记", "success");
-        qs("#life-event").value = "";
-        reloadPage("life");
-      } catch (err) { toast(err.message, "error"); }
-      break;
-    }
     case "refresh-permissions":
       reloadPage("permissions");
       break;
@@ -146,20 +112,20 @@ document.addEventListener("click", async (event) => {
     case "memory-sweep":
       sweepMemory();
       break;
-    case "task-delete":
-      deleteTask(id);
+    case "schedule-delete":
+      deleteSchedule(id);
       break;
-    case "task-purge":
-      openTaskPurge();
+    case "schedule-purge":
+      openSchedulePurge();
       break;
-    case "task-purge-run":
-      purgeTasks();
+    case "schedule-purge-run":
+      purgeSchedules();
       break;
-    case "task-sweep":
-      sweepTasks();
+    case "schedule-sweep":
+      sweepSchedules();
       break;
-    case "task-more":
-      loadMoreTasks();
+    case "schedule-more":
+      loadMoreSchedules();
       break;
     case "emoji-view":
       openEmoji(el.dataset.file);
@@ -246,17 +212,17 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   qs("#persona-text").addEventListener("input", renderPersonaMeta);
   // 换筛选条件时把载入窗口收回默认，否则会带着上一次「载入更多」的偏移量
-  ["#task-session", "#task-status"].forEach((sel) =>
+  ["#schedule-session", "#schedule-status"].forEach((sel) =>
     qs(sel).addEventListener("change", () => {
-      state.taskLimit = 0;
-      reloadPage("task");
+      state.scheduleLimit = 0;
+      reloadPage("schedule");
     }));
-  let taskTimer = null;
-  qs("#task-q").addEventListener("input", () => {
-    clearTimeout(taskTimer);
-    taskTimer = setTimeout(() => {
-      state.taskLimit = 0;
-      reloadPage("task");
+  let scheduleTimer = null;
+  qs("#schedule-q").addEventListener("input", () => {
+    clearTimeout(scheduleTimer);
+    scheduleTimer = setTimeout(() => {
+      state.scheduleLimit = 0;
+      reloadPage("schedule");
     }, 350);
   });
 

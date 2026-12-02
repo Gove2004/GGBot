@@ -145,10 +145,10 @@ function renderEnv(env) {
 /* 仪表盘的日记读数：只在进入/刷新仪表盘时拉一次，不跟着每秒的 shell 轮询。 */
 function renderDash(d) {
   if (!d) return;
-  const line = d.life_line || "";
-  const el = qs("#env-life");
+  const line = d.plan_line || "";
+  const el = qs("#env-schedule");
   if (el) el.textContent = line || "—";
-  const note = qs("#env-life-note");
+  const note = qs("#env-schedule-note");
   if (note) note.textContent = line ? "当前预写日记块" : "今天还没有日记块";
 }
 

@@ -303,13 +303,13 @@ tr:hover .row-actions { opacity: 1; }
 
 /* ================= 定时任务 ================= */
 /* 列表自己滚动：「载入更多」把列表撑长时，底部的统计和清理说明仍留在视野里 */
-.task-body { overflow: auto; max-height: calc(100vh - 300px); padding: 2px 4px 0; }
+.schedule-body { overflow: auto; max-height: calc(100vh - 300px); padding: 2px 4px 0; }
 /* 一行一条：左边钟点 + 倒计时，中间正文与元信息，右边操作。
    用 grid 而不是 table，是因为正文长度不可控——表格会被长正文顶变形，窄屏更是一字一行。 */
-.task-group { margin-bottom: var(--s-3); }
-.task-group:last-child { margin-bottom: 0; }
-.task-group-head { display: flex; align-items: center; gap: var(--s-2); padding: 0 2px var(--s-2); }
-.task-item {
+.schedule-group { margin-bottom: var(--s-3); }
+.schedule-group:last-child { margin-bottom: 0; }
+.schedule-group-head { display: flex; align-items: center; gap: var(--s-2); padding: 0 2px var(--s-2); }
+.schedule-item {
   position: relative;
   display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center;
   padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); margin-bottom: var(--s-1);
@@ -317,32 +317,31 @@ tr:hover .row-actions { opacity: 1; }
   background: transparent;
   transition: border-color .12s, background .12s;
 }
-.task-item::before {
+.schedule-item::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
   border-radius: 2px; background: var(--info); opacity: .6;
 }
-.task-item:hover { border-color: var(--border); background: var(--wash-hover); }
-.task-item.overdue { border-color: rgba(var(--rose-ch), .3); background: rgba(var(--rose-ch), .05); }
-.task-item.overdue::before { background: var(--rose); opacity: .8; }
-.task-item.today::before { background: var(--amber); opacity: .75; }
-.task-item.history { opacity: .72; }
-.task-item.history::before { background: var(--idle); }
-.task-when { min-width: 0; }
-.task-clock { font-size: var(--fs-3); color: var(--text); }
-.task-gap { margin-top: var(--s-1); font-size: var(--fs-1); white-space: nowrap; }
-.task-main { min-width: 0; }
-.task-text { overflow-wrap: anywhere; line-height: 1.5; }
-.task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
-.task-ops { display: flex; align-items: center; gap: 6px; justify-content: flex-end; opacity: .78; transition: opacity .15s; }
-.task-item:hover .task-ops { opacity: 1; }
-.task-foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
-.task-foot .muted { font-variant-numeric: tabular-nums; }
+.schedule-item:hover { border-color: var(--border); background: var(--wash-hover); }
+.schedule-item.overdue { border-color: rgba(var(--rose-ch), .3); background: rgba(var(--rose-ch), .05); }
+.schedule-item.overdue::before { background: var(--rose); opacity: .8; }
+.schedule-item.today::before { background: var(--amber); opacity: .75; }
+.schedule-item.history { opacity: .72; }
+.schedule-item.history::before { background: var(--idle); }
+.schedule-when { min-width: 0; }
+.schedule-clock { font-size: var(--fs-3); color: var(--text); }
+.schedule-gap { margin-top: var(--s-1); font-size: var(--fs-1); white-space: nowrap; }
+.schedule-main { min-width: 0; }
+.schedule-text { overflow-wrap: anywhere; line-height: 1.5; }
+.schedule-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
+.schedule-ops { display: flex; align-items: center; gap: 6px; justify-content: flex-end; opacity: .78; transition: opacity .15s; }
+.schedule-item:hover .schedule-ops { opacity: 1; }
+.schedule-foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
+.schedule-foot .muted { font-variant-numeric: tabular-nums; }
 
 /* ================= 生活日记 ================= */
 /* 一行一块：左边时间范围固定宽，右边事件占满剩余；日期只在页头选一次，
    不再逐行重复，否则一屏里全是同一天。 */
-.life-body { overflow: auto; max-height: calc(100vh - 300px); padding: 2px 4px 0; }
-.life-row {
+.plan-row {
   position: relative;
   display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--s-3);
   align-items: start;
@@ -352,13 +351,13 @@ tr:hover .row-actions { opacity: 1; }
   cursor: pointer;
   transition: border-color .12s, background .12s;
 }
-.life-row::before {
+.plan-row::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
   border-radius: 2px; background: var(--info); opacity: .55;
 }
-.life-row:hover { border-color: var(--border); background: var(--wash-hover); }
-.life-time { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.life-event { min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.plan-row:hover { border-color: var(--border); background: var(--wash-hover); }
+.plan-time { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plan-event { min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
 
 /* ================= 设置 ================= */
 /* 卡片按内容收高度（align-items: start）：

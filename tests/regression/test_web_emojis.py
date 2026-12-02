@@ -187,7 +187,7 @@ assert 'data-page="emojis"' in html and 'id="page-emojis"' in html
 assert "/static/js/emojis.js" in html
 assert 'data-page="messages"' not in html and 'id="page-messages"' not in html
 assert (WEB_DIR / "js" / "messages.js").exists() is False
-assert html.count('class="nav-item') == 11, "侧栏现在 11 项（用户与工具分页，加入生活页）"
+assert html.count('class="nav-item') == 10, "侧栏现在 10 项（用户与工具分页）"
 for name in ("util.js", "nav.js", "poll.js", "refresh.js", "events.js", "sessions.js"):
     text = (WEB_DIR / "js" / name).read_text(encoding="utf-8")
     assert "refreshMessages" not in text and "#msg-" not in text, f"{name} 里还留着消息流的接线"
