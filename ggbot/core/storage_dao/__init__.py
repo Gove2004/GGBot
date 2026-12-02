@@ -10,7 +10,9 @@ from ggbot.core.storage_dao.messages import MessageDAO
 from ggbot.core.storage_dao.sends import SendDAO
 from ggbot.core.storage_dao.actors import ActorDAO
 from ggbot.core.storage_dao.tasks import TaskDAO
+from ggbot.core.storage_dao.schedules import ScheduleDAO, schedule_msg_id
 from ggbot.core.storage_dao.memories import MemoryDAO
 from ggbot.core.storage_dao.life import LifeDAO
 
-__all__ = ["SessionDAO", "MessageDAO", "SendDAO", "ActorDAO", "TaskDAO", "MemoryDAO", "LifeDAO"]
+__all__ = ["SessionDAO", "MessageDAO", "SendDAO", "ActorDAO", "TaskDAO",
+           "ScheduleDAO", "schedule_msg_id", "MemoryDAO", "LifeDAO"]

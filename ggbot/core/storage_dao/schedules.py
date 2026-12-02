@@ -1,0 +1,185 @@
+"""日程：统一承载 plan / task，事务领取、结算与失败退场。"""
+
+from __future__ import annotations
+
+import uuid
+
+from ggbot.core.storage_meta import _now, _schedule_filter
+
+
+def schedule_msg_id(row: dict) -> str:
+    """一条日程某一场触发的幂等键；同一行同一 due_ts 只记一次。"""
+    return f"sched:{int(row['id'])}:{int(row['due_ts'])}"
+
+
+class ScheduleDAO:
+    """schedules 表：面板读写、后台巡检领取与收尾。"""
+
+    def add_schedule(self, kind: str, source: str, content: str, start_ts: int,
+                     due_ts: int | None = None, end_ts: int | None = None,
+                     scope: str = "session", session_id: str | None = None,
+                     owner: str | None = None, owner_name: str | None = None,
+                     action: str | None = None, repeat: str = "", times: int = 1,
+                     wake: bool = False, visibility: str = "public",
+                     origin: str = "", status: str = "pending",
+                     fired_count: int = 0) -> int:
+        """落一条日程；due_ts 省略时等于 start_ts。
+
+        content 是人看的正文；action 是到点给模型的指令。两者可以只填一个：
+        只填 content 就是纯记录，只填 action 时正文用 action 兜底。
+        """
+        start = int(start_ts)
+        due = start if due_ts is None else int(due_ts)
+        body = (content or "").strip() or (action or "").strip()
+        if not body:
+            raise ValueError("日程 content/action 不能同时为空")
+        with self._lock, self._conn() as c:
+            cur = c.execute(
+                "INSERT INTO schedules(kind, source, origin, scope, session_id, owner, "
+                "owner_name, content, action, start_ts, end_ts, due_ts, repeat, times, "
+                "fired_count, wake, visibility, status, created_at, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (kind, source, origin or "", scope, session_id, owner, owner_name,
+                 body, (action or "").strip() or None, start, end_ts, due, repeat or "",
+                 max(0, int(times)), max(0, int(fired_count)), 1 if wake else 0,
+                 visibility or "public", status or "pending", _now(), _now()),
+            )
+            return int(cur.lastrowid)
+
+    def get_schedule(self, rid: int) -> dict | None:
+        with self._lock, self._conn() as c:
+            row = c.execute("SELECT * FROM schedules WHERE id=?", (int(rid),)).fetchone()
+        return dict(row) if row else None
+
+    def list_schedules(self, session_id: str | None = None, status: str | None = "pending",
+                       kind: str | None = None, q: str | None = None,
+                       from_ts: int | None = None, to_ts: int | None = None,
+                       limit: int = 50, offset: int = 0) -> list[dict]:
+        """待触发按时间从近到远，其余按最后一次落定的时间从新到旧。"""
+        where, params = _schedule_filter(session_id, status, kind, q, from_ts, to_ts)
+        order = ("due_ts ASC" if status == "pending" else
+                 "COALESCE(last_fired_at, created_at) DESC, due_ts DESC")
+        sql = f"SELECT * FROM schedules{where} ORDER BY {order} LIMIT ? OFFSET ?"
+        with self._lock, self._conn() as c:
+            rows = c.execute(sql, (*params, int(limit), int(offset))).fetchall()
+        return [dict(r) for r in rows]
+
+    def count_schedules(self, session_id: str | None = None, status: str | None = "pending",
+                        kind: str | None = None, q: str | None = None,
+                        from_ts: int | None = None, to_ts: int | None = None) -> int:
+        where, params = _schedule_filter(session_id, status, kind, q, from_ts, to_ts)
+        with self._lock, self._conn() as c:
+            return int(c.execute(
+                f"SELECT COUNT(*) FROM schedules{where}", params).fetchone()[0])
+
+    def claim_due(self, now_ts: int, limit: int = 20, lease_sec: int = 120) -> list[dict]:
+        """事务领取到点日程：置 running + 租约，返回本次领到的行。
+
+        SQLite 的 BEGIN IMMEDIATE 让多进程也只有一个能先拿到写锁；
+        后到的一个重新查时，这些行已经是 running，不会重复领取。
+        """
+        now = int(now_ts)
+        n = max(1, int(limit))
+        lease_until = now + max(1, int(lease_sec))
+        token = uuid.uuid4().hex
+        with self._lock, self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            rows = c.execute(
+                "SELECT id FROM schedules WHERE status='pending' AND due_ts<=? "
+                "ORDER BY due_ts ASC LIMIT ?", (now, n)).fetchall()
+            ids = [int(r["id"]) for r in rows]
+            if not ids:
+                return []
+            marks = ",".join("?" * len(ids))
+            c.execute(
+                f"UPDATE schedules SET status='running', lease_token=?, lease_until=?, "
+                f"updated_at=? WHERE id IN ({marks}) AND status='pending'",
+                (token, lease_until, _now(), *ids),
+            )
+            claimed = c.execute(
+                "SELECT * FROM schedules WHERE lease_token=? ORDER BY due_ts ASC",
+                (token,)).fetchall()
+        return [dict(r) for r in claimed]
+
+    def release_stale_leases(self, now_ts: int, max_failures: int = 0) -> int:
+        """回收租约过期的 running 行；max_failures>0 时到上限直接 failed。"""
+        cap = max(0, int(max_failures or 0))
+        with self._lock, self._conn() as c:
+            cur = c.execute(
+                "UPDATE schedules SET "
+                "status=CASE WHEN ?>0 AND fail_count+1>=? THEN 'failed' ELSE 'pending' END, "
+                "fail_count=fail_count+1, last_error=?, lease_token=NULL, lease_until=NULL, "
+                "updated_at=? WHERE status='running' AND lease_until IS NOT NULL AND lease_until<=?",
+                (cap, cap, "租约过期", _now(), int(now_ts)),
+            )
+            return int(cur.rowcount)
+
+    def reschedule_schedule(self, rid: int, next_due_ts: int,
+                            fired_at: str | None = None,
+                            lease_token: str | None = None) -> int:
+        """周期场次成功收尾：推进 due_ts，回到 pending。"""
+        sql = ("UPDATE schedules SET due_ts=?, fired_count=fired_count+1, last_fired_at=?, "
+               "fail_count=0, last_error=NULL, status='pending', lease_token=NULL, "
+               "lease_until=NULL, updated_at=? WHERE id=? AND status='running'")
+        params: list = [int(next_due_ts), fired_at or _now(), _now(), int(rid)]
+        if lease_token:
+            sql += " AND lease_token=?"
+            params.append(lease_token)
+        with self._lock, self._conn() as c:
+            return int(c.execute(sql, params).rowcount)
+
+    def complete_schedule(self, rid: int, fired_at: str | None = None,
+                          lease_token: str | None = None) -> int:
+        """一次性/排满的场次成功收尾：置 done。"""
+        sql = ("UPDATE schedules SET status='done', fired_count=fired_count+1, "
+               "last_fired_at=?, fail_count=0, last_error=NULL, lease_token=NULL, "
+               "lease_until=NULL, updated_at=? WHERE id=? AND status='running'")
+        params: list = [fired_at or _now(), _now(), int(rid)]
+        if lease_token:
+            sql += " AND lease_token=?"
+            params.append(lease_token)
+        with self._lock, self._conn() as c:
+            return int(c.execute(sql, params).rowcount)
+
+    def finish_schedule(self, rid: int, status: str, fired_at: str | None = None,
+                        lease_token: str | None = None) -> int:
+        """把 pending/running 的日程置为指定终态（cancelled/expired/failed）。"""
+        sql = ("UPDATE schedules SET status=?, last_fired_at=COALESCE(?, last_fired_at), "
+               "lease_token=NULL, lease_until=NULL, updated_at=? "
+               "WHERE id=? AND status IN ('pending','running')")
+        params: list = [status, fired_at, _now(), int(rid)]
+        if lease_token:
+            sql += " AND lease_token=?"
+            params.append(lease_token)
+        with self._lock, self._conn() as c:
+            return int(c.execute(sql, params).rowcount)
+
+    def cancel_schedule(self, rid: int, fired_at: str | None = None) -> int:
+        return self.finish_schedule(rid, "cancelled", fired_at)
+
+    def fail_schedule(self, rid: int, error: str, max_failures: int,
+                      fired_at: str | None = None,
+                      lease_token: str | None = None) -> dict:
+        """记一次失败：未到上限回 pending，到上限置 failed。"""
+        cap = max(0, int(max_failures or 0))
+        with self._lock, self._conn() as c:
+            sql = "SELECT fail_count, status FROM schedules WHERE id=?"
+            params: list = [int(rid)]
+            if lease_token:
+                sql += " AND lease_token=?"
+                params.append(lease_token)
+            row = c.execute(sql, params).fetchone()
+            if not row or row["status"] not in ("pending", "running"):
+                return {"count": 0, "terminal": False, "status": row["status"] if row else ""}
+            count = int(row["fail_count"]) + 1
+            terminal = bool(cap and count >= cap)
+            status = "failed" if terminal else "pending"
+            sql = ("UPDATE schedules SET status=?, fail_count=?, last_error=?, last_fired_at=?, "
+                   "lease_token=NULL, lease_until=NULL, updated_at=? "
+                   "WHERE id=? AND status IN ('pending','running')")
+            params = [status, count, (error or "")[:500], fired_at or _now(), _now(), int(rid)]
+            if lease_token:
+                sql += " AND lease_token=?"
+                params.append(lease_token)
+            c.execute(sql, params)
+        return {"count": count, "terminal": terminal, "status": status}

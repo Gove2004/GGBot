@@ -10,6 +10,7 @@ content=正文，attachments=附件JSON（图片URL等），msg_id/msg_seq/event
 两条独立时间线：read_state（有没有读进上下文）/ reply_state（这条要不要回、回合结果）。
 memories 表存长期记忆：type=profile/event（profile 取代判定、event 到期淡出），embedding=向量字节。
 tasks 表存定时任务：到点开一个真回合执行 instruction，不是到点原样发台词。
+schedules 表统一存日程：plan/task 都先落记录，再由 wake 决定要不要开回合。
 """
 
 from __future__ import annotations
@@ -29,7 +30,8 @@ from ggbot.core.storage_meta import (  # noqa: F401
     _task_filter, split_subject_label, subject_key,
 )
 from ggbot.core.storage_dao import (
-    ActorDAO, LifeDAO, MemoryDAO, MessageDAO, SendDAO, SessionDAO, TaskDAO,
+    ActorDAO, LifeDAO, MemoryDAO, MessageDAO, ScheduleDAO, SendDAO, SessionDAO, TaskDAO,
+    schedule_msg_id,
 )
 
 
@@ -130,5 +132,6 @@ class _StorageBase:
             }
 
 
-class Storage(SessionDAO, MessageDAO, SendDAO, ActorDAO, TaskDAO, MemoryDAO, LifeDAO, _StorageBase):
+class Storage(SessionDAO, MessageDAO, SendDAO, ActorDAO, TaskDAO, ScheduleDAO,
+              MemoryDAO, LifeDAO, _StorageBase):
     """组合各域 DAO 的持久化入口；对外方法与拆分前逐一对应。"""

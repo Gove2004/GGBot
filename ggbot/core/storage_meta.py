@@ -104,6 +104,34 @@ CREATE TABLE IF NOT EXISTS tasks(
     fail_count INTEGER NOT NULL DEFAULT 0,
     last_error TEXT
 );
+CREATE TABLE IF NOT EXISTS schedules(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    source TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT 'session',
+    session_id TEXT,
+    owner TEXT,
+    owner_name TEXT,
+    content TEXT NOT NULL,
+    action TEXT,
+    start_ts INTEGER NOT NULL,
+    end_ts INTEGER,
+    due_ts INTEGER NOT NULL,
+    repeat TEXT NOT NULL DEFAULT '',
+    times INTEGER NOT NULL DEFAULT 1,
+    fired_count INTEGER NOT NULL DEFAULT 0,
+    wake INTEGER NOT NULL DEFAULT 0,
+    visibility TEXT NOT NULL DEFAULT 'public',
+    status TEXT NOT NULL DEFAULT 'pending',
+    lease_token TEXT,
+    lease_until INTEGER,
+    last_fired_at TEXT,
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS meta(
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
@@ -117,6 +145,10 @@ CREATE INDEX IF NOT EXISTS idx_memories_subject_id ON memories(subject_id);
 CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(name);
 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_ts);
 CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, due_ts);
+CREATE INDEX IF NOT EXISTS idx_schedules_session ON schedules(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_schedules_kind ON schedules(kind, status, start_ts);
+CREATE INDEX IF NOT EXISTS idx_schedules_origin ON schedules(origin, start_ts);
 """
 
 
@@ -191,6 +223,36 @@ def _task_filter(session_id: str | None, status: str | None,
         like = "%" + needle.replace("%", "\\%").replace("_", "\\_") + "%"
         clauses.append("(instruction LIKE ? ESCAPE '\\' OR COALESCE(owner_name,'') LIKE ? ESCAPE '\\')")
         params += [like, like]
+    return (" WHERE " + " AND ".join(clauses) if clauses else ""), tuple(params)
+
+
+def _schedule_filter(session_id: str | None, status: str | None, kind: str | None,
+                     q: str | None, from_ts: int | None = None,
+                     to_ts: int | None = None) -> tuple[str, tuple]:
+    """日程列表/计数的共用条件（面板、CLI、后台巡检同一份口径）。"""
+    clauses: list[str] = []
+    params: list = []
+    if session_id:
+        clauses.append("session_id=?")
+        params.append(session_id)
+    if status and status != "all":
+        clauses.append("status=?")
+        params.append(status)
+    if kind:
+        clauses.append("kind=?")
+        params.append(kind)
+    needle = (q or "").strip()
+    if needle:
+        like = "%" + needle.replace("%", "\\%").replace("_", "\\_") + "%"
+        clauses.append("(content LIKE ? ESCAPE '\\' OR COALESCE(action,'') LIKE ? ESCAPE '\\' "
+                       "OR COALESCE(owner_name,'') LIKE ? ESCAPE '\\')")
+        params += [like, like, like]
+    if from_ts is not None:
+        clauses.append("due_ts>=?")
+        params.append(int(from_ts))
+    if to_ts is not None:
+        clauses.append("due_ts<?")
+        params.append(int(to_ts))
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), tuple(params)
 
 
