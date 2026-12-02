@@ -19,7 +19,6 @@ from ggbot.util.text import (
     PLACEHOLDER_RE,
     QUOTE_RE,
     strip_context_tags,
-    strip_task_done_lines,
     to_str,
     tool_placeholder_res,
 )
@@ -82,14 +81,7 @@ class Outbound:
         # 模型偶尔用换行/空行把多句拼进一条，这里拆成多条依次发送，
         # 避免出现"A 空行 B"式的整段回复
         segments = [strip_context_tags(s.strip()) for s in re.split(r"\n+", display) if s.strip()]
-        if ctx.get("task_mode"):
-            # 任务回合只发结果，不发「我已完成…的内容」这种交差话；
-            # 如果整条只剩这句话，就当成这轮没什么可说，不发。
-            segments = [s for s in (strip_task_done_lines(x) for x in segments) if s]
-            if not segments:
-                return {"ok": False, "error": "任务回合只有完成话术，已跳过发送"}
-        else:
-            segments = segments or [display]
+        segments = [s for s in segments if s] or [display]
         reply_cfg = getattr(self.cfg, "reply", {}) or {}
         gap = max(0.0, float(reply_cfg.get("segment_gap_sec", 2) or 0))
         for i, seg in enumerate(segments):

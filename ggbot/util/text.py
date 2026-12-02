@@ -112,24 +112,6 @@ INLINE_CONTEXT_TAG_RE = re.compile(
     rf"{_INNER}{_BRACKETED_TAG_NO_TIME}{_INNER}[：:]?{_INNER}")
 
 
-# v5.4 四段式 `时间|会话|用户|消息`：模型会照抄整行，行首前缀在出站前剥掉。
-# 跨天第一条带 `MM-DD `，其余只有 `HH:MM`；只剥行首，正文里正常出现的竖线不动。
-_PIPE_PREFIX_RE = re.compile(
-    r"^\s*(?:\d{2}-\d{2}\s+)?\d{1,2}:\d{2}\s*\|[^|\n]*\|[^|\n]*\|\s*"
-)
-
-# 任务到点偶尔把「我已完成…的内容」当成结果发出来；只认这种交差话，不误删真实结果。
-_TASK_DONE_RE = re.compile(
-    r"^\s*(?:我)?(?:已经|已)?完成(?:了)?.{0,30}?(?:的内容|的任务|任务)[。！!]?\s*$"
-)
-
-
-def strip_task_done_lines(s: str) -> str:
-    """任务回合按行剔除「我已完成…的内容」；其余正文原样保留。"""
-    lines = [line for line in str(s or "").splitlines() if not _TASK_DONE_RE.match(line)]
-    return "\n".join(lines).strip()
-
-
 def strip_context_tags(s: str) -> str:
     """剥掉照抄进正文的上下文标签：行首可叠多层，句中出现也剔除，其余正文原样保留。"""
     while True:
@@ -145,6 +127,4 @@ def strip_context_tags(s: str) -> str:
                 line = re.sub(r"[ \t]{2,}", " ", line).strip()
             out.append(line)
         s = "\n".join(out)
-    if _PIPE_PREFIX_RE.search(s):
-        s = "\n".join(_PIPE_PREFIX_RE.sub("", line) for line in s.split("\n"))
     return s
