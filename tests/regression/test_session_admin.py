@@ -227,24 +227,28 @@ assert storage.get_global_cursor() == cursor_before, "清一个会话不该动�
 assert presence.forgotten[-1] == G, "先丢弃运行态再清库"
 print("[PASS] clear_session_context", "只清该会话，全局游标与其它会话不受影响")
 
-# ---- 8) 删除会话：消息/锚点/出站/任务一起走，记忆保留 ----
+# ---- 8) 删除会话：消息/锚点/出站/日程一起走，记忆保留 ----
 ids3 = seed(G, 6)
-storage.add_task(G, "u1", "小明", int(time.time()) + 3600, "到点提醒喝水")
-storage.add_task(H, "u1", "小明", int(time.time()) + 3600, "别的会话的任务")
+storage.add_schedule("task", "user", "到点提醒喝水", int(time.time()) + 3600,
+                     int(time.time()) + 3600, None, "session", G, "u1", "小明",
+                     "到点提醒喝水", "", 1, True, "public", "user")
+storage.add_schedule("task", "user", "别的会话的日程", int(time.time()) + 3600,
+                     int(time.time()) + 3600, None, "session", H, "u1", "小明",
+                     "别的会话的日程", "", 1, True, "public", "user")
 storage.add_memory(G, "小明喜欢喝美式", "profile", 3, subject="小明")
 r = drop(G)
 assert r.status_code == 200, r.text
 d = r.json()
-assert d["messages"] == 6 and d["tasks"] == 1, d
+assert d["messages"] == 6 and d["schedules"] == 1, d
 assert storage.get_session(G) is None
 assert storage.list_sessions() and all(s["id"] != G for s in storage.list_sessions())
-assert storage.list_tasks(session_id=G, status=None) == []
-assert len(storage.list_tasks(session_id=H, status="pending")) == 1, "别的会话任务不受影响"
+assert storage.list_schedules(G, status=None) == []
+assert len(storage.list_schedules(H, status="pending")) == 1, "别的会话日程不受影响"
 assert len(storage.list_memories(session_id=G)) == 1, "长期记忆保留"
 assert storage.recent_sends(G) == [], "出站回执跟着会话一起删"
 assert presence.forgotten[-1] == G
 assert drop(G).status_code == 404
-print("[PASS] delete_session", "会话/消息/任务删干净，记忆与别的会话不动")
+print("[PASS] delete_session", "会话/消息/日程删干净，记忆与别的会话不动")
 
 # ---- 9) 删掉的会话再来消息会重新建立 ----
 sid_again = storage.get_or_create_session(G, "group")

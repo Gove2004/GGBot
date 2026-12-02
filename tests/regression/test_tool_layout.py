@@ -33,7 +33,6 @@ assert by_cat == {
     "memory": ["memory_add", "memory_search"],
     "media": ["generate_image", "send_voice"],
     "emoji": ["list_emoji", "save_emoji", "send_emoji"],
-    "task": ["task_add", "task_del", "task_list"],
     "schedule": ["schedule_add", "schedule_del", "schedule_list"],
     "kvdb": ["kv_del", "kv_get", "kv_list", "kv_set"],
     "web": ["fetch", "search", "time"],
@@ -50,7 +49,7 @@ for gone in ("chat", "knowledge", "mail", "remind"):
 
 # 数据目录：分类目录自己就是数据目录（配置、素材、参考音频同目录）
 for name in ("emoji/config.json", "media/audio/config.json", "media/generate/config.json",
-             "task/config.json", "kvdb/config.json", "core/config.json",
+             "schedule/config.json", "kvdb/config.json", "core/config.json",
              "web/config.json", "email/config.json"):
     assert (ROOT / "tool" / name).exists(), name
 assert not (ROOT / "tool" / "sticker").exists()
@@ -72,13 +71,10 @@ emoji = reg.tools["send_emoji"]
 assert emoji.key == "emoji"
 assert reg.tools["list_emoji"].key == "emoji" and not reg.tools["list_emoji"].toggleable
 assert reg.toggle("list_emoji", False) is None
-# 任务三件套同理：一份 task 配置，附属工具不单独启停
-assert reg.tools["task_add"].key == "task"
-assert reg.tools["task_list"].key == "task" and not reg.tools["task_list"].toggleable
-assert reg.toggle("task_list", False) is None
-# 日程是新主入口，和任务别名共用同一份配置与数据
-assert reg.tools["schedule_add"].key == "task"
-assert reg.tools["schedule_list"].key == "task" and not reg.tools["schedule_list"].toggleable
+# 日程三件套同理：一份 schedule 配置，附属工具不单独启停
+assert reg.tools["schedule_add"].key == "schedule"
+assert reg.tools["schedule_list"].key == "schedule" and not reg.tools["schedule_list"].toggleable
+assert reg.toggle("schedule_list", False) is None
 # 简单存储四件套同理
 assert reg.tools["kv_set"].key == "kvdb"
 assert reg.tools["kv_get"].key == "kvdb" and not reg.tools["kv_get"].toggleable

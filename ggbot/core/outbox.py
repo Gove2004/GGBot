@@ -6,7 +6,7 @@
 - 主动消息的本地频控闸门：平台群聊硬限制 20 条/分钟、1000 条/天，这里再留余量；
 - 富媒体来源判定：temp/ 与 tool/ 下的本地文件走 base64 file_data 直传，超过 10MB 才退回签名公网 URL。
 
-run_task（定时任务到点）和回合内回复走同一条 open_turn → 发送 → commit_turn，回执也记在同一处（sends 表），
+run_schedule（日程到点）和回合内回复走同一条 open_turn → 发送 → commit_turn，回执也记在同一处（sends 表），
 排查「被动回复是不是被平台拒了」不用去翻日志。
 """
 

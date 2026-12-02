@@ -1,6 +1,6 @@
-"""任务时间规则的回归：when 写法、repeat 归一、下一场怎么算（全离线，不碰库也不碰 QQ）。
+"""日程时间规则的回归：when 写法、repeat 归一、下一场怎么算（全离线，不碰库也不碰 QQ）。
 
-时间解析全项目只有 tool/task/_rule.py 这一份——面板改时间是日期选择器算出的绝对秒，
+时间解析全项目只有 tool/schedule/_rule.py 这一份——面板改时间是日期选择器算出的绝对秒，
 不吃这套语法，所以这里只需要盯住这一份实现。
 
 覆盖：
@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tool.task._rule import (REPEAT_HELP, WHEN_HELP, advance, fmt_due, parse_rule,
-                             parse_when, rule_label, rule_seconds, span_text)
+from tool.schedule._rule import (REPEAT_HELP, WHEN_HELP, advance, fmt_due, parse_rule,
+                                 parse_when, rule_label, rule_seconds, span_text)
 
 
 def ts(y, m, d, h=8, mi=0) -> int:

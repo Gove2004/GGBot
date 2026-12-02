@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from ggbot.core.storage_meta import _now, _schedule_filter
 
@@ -92,6 +93,79 @@ class ScheduleDAO:
         with self._lock, self._conn() as c:
             return int(c.execute(
                 f"SELECT COUNT(*) FROM schedules{where}", params).fetchone()[0])
+
+    def schedule_stats(self, now_ts: int, day_start_ts: int) -> dict:
+        """日程页顶部聚合：只数 task 行；plan 块由今天的时间线单独展示。"""
+        with self._lock, self._conn() as c:
+            raw = {r["status"]: int(r["n"]) for r in c.execute(
+                "SELECT status, COUNT(*) AS n FROM schedules WHERE kind='task' "
+                "GROUP BY status")}
+            p = c.execute(
+                "SELECT COUNT(*) AS n, "
+                "SUM(CASE WHEN due_ts < ? THEN 1 ELSE 0 END) AS overdue, "
+                "SUM(CASE WHEN due_ts >= ? AND due_ts < ? THEN 1 ELSE 0 END) AS today, "
+                "SUM(CASE WHEN repeat <> '' THEN 1 ELSE 0 END) AS periodic "
+                "FROM schedules WHERE status='pending' AND kind='task'",
+                (int(now_ts), max(int(now_ts), int(day_start_ts)), int(day_start_ts) + 86400),
+            ).fetchone()
+        return {
+            "total": sum(raw.values()),
+            "pending": int(p["n"] or 0),
+            "overdue": int(p["overdue"] or 0),
+            "today": int(p["today"] or 0),
+            "periodic": int(p["periodic"] or 0),
+            "done": raw.get("done", 0),
+            "cancelled": raw.get("cancelled", 0),
+            "expired": raw.get("expired", 0),
+            "failed": raw.get("failed", 0),
+        }
+
+    def update_schedule(self, rid: int, due_ts: int | None = None,
+                        content: str | None = None) -> int:
+        """面板改时间/正文：只动还在排的和失败退场的行，改一次就是重新排上。"""
+        sets = ["status='pending'", "fail_count=0", "last_error=NULL", "last_fired_at=NULL"]
+        params: list = []
+        if due_ts is not None:
+            sets += ["due_ts=?", "start_ts=?"]
+            params += [int(due_ts), int(due_ts)]
+        if content is not None:
+            sets += ["content=?", "action=?"]
+            params += [str(content)[:80], str(content)]
+        if len(sets) == 4:
+            return 0
+        sets.append("updated_at=?")
+        params += [_now(), int(rid)]
+        with self._lock, self._conn() as c:
+            cur = c.execute(
+                f"UPDATE schedules SET {', '.join(sets)} "
+                "WHERE id=? AND status IN ('pending','failed')", params)
+            return cur.rowcount
+
+    def delete_schedule(self, rid: int) -> int:
+        with self._lock, self._conn() as c:
+            return int(c.execute("DELETE FROM schedules WHERE id=?", (int(rid),)).rowcount)
+
+    def purge_schedules(self, session_id: str | None = None, status: str | None = None,
+                        before_ts: int | None = None) -> int:
+        """只碰终态行；条件全空或指定 pending 时不动。"""
+        if not any((session_id, status, before_ts)) or status == "pending":
+            return 0
+        where = ["status NOT IN ('pending','running')"]
+        params: list = []
+        if session_id:
+            where.append("session_id=?")
+            params.append(session_id)
+        if status:
+            where.append("status=?")
+            params.append(status)
+        if before_ts:
+            where.append("COALESCE(last_fired_at, created_at) <= ?")
+            params.append(datetime.fromtimestamp(int(before_ts)).strftime("%Y-%m-%d %H:%M:%S"))
+        sql = " AND ".join(where)
+        with self._lock, self._conn() as c:
+            n = int(c.execute(f"SELECT COUNT(*) FROM schedules WHERE {sql}", params).fetchone()[0])
+            c.execute(f"DELETE FROM schedules WHERE {sql}", params)
+        return n
 
     def list_day_plans(self, day_start_ts: int, day_end_ts: int) -> list[dict]:
         """某一天的计划块（plan），按开始时间从早到晚；面板时间线与日记共用一份口径。"""

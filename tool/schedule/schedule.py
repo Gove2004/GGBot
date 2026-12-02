@@ -1,7 +1,7 @@
 """日程工具与巡检：plan / task 统一落到 schedules 表，到点先记录、再按 wake 决定是否开回合。
 
-- `schedule_add` 是新的主工具，默认 kind=task、wake=true；
-- `task_add` / `task_list` / `task_del` 保留为别名，内部转调同一套方法；
+- `schedule_add` 记一条到点要做的事或安排，默认 kind=task、wake=true；
+- `schedule_list` / `schedule_del` 看和删；
 - 巡检用事务领取（claim_due + lease），多进程也只跑一场；
 - 到点先往系统会话写一条 `时间|系统0000|日程状态|…` / `日程任务`，msg_id 幂等，
   重启或重复 tick 不会重复记录；
@@ -21,12 +21,12 @@ from ggbot.core.storage_meta import READ_READ, REPLY_NONE
 from ggbot.util.logging_setup import clip
 from ggbot.util.session import SYSTEM_SESSION_ID, session_label
 from tool.base import Tool
-from tool.task._rule import (REPEAT_HELP, WHEN_HELP, advance, fmt_due, parse_rule, parse_when,
-                             rule_label, rule_seconds, span_text)
+from tool.schedule._rule import (REPEAT_HELP, WHEN_HELP, advance, fmt_due, parse_rule,
+                                 parse_when, rule_label, rule_seconds, span_text)
 
 logger = logging.getLogger("ggbot.tools.schedule")
 
-DATA_KEY = "task"
+DATA_KEY = "schedule"
 
 DEFAULT_CONFIG = {
     "enabled": True,
@@ -35,7 +35,7 @@ DEFAULT_CONFIG = {
     "lease_sec": 120,
     "max_pending": 20,
     "max_days": 30,
-    "max_instruction_chars": 500,
+    "max_content_chars": 500,
     "min_interval_sec": 300,
     "max_failures": 5,
     "max_concurrent": 2,
@@ -63,24 +63,14 @@ def _now_text() -> str:
 class Schedules:
     """schedules 表的操作面：工具增删查，后台巡检触发与清理。"""
 
-    def __init__(self, rt, run_schedule=None, run_task=None):
+    def __init__(self, rt, run_schedule=None):
         self.rt = rt
-        self.run_schedule = run_schedule or run_task
+        self.run_schedule = run_schedule
         self._sweep_at = 0.0
 
     @property
     def config(self) -> dict:
-        """共用 task 配置；若已单独建了 schedule 配置，则以后者覆盖。"""
-        base = self.rt.load_config(DATA_KEY, DEFAULT_CONFIG)
-        path_getter = getattr(self.rt, "config_path", None)
-        if path_getter is not None:
-            try:
-                path = path_getter("schedule")
-            except Exception:  # noqa: BLE001
-                path = None
-            if path is not None and path.exists():
-                base = {**base, **self.rt.load_config("schedule", DEFAULT_CONFIG)}
-        return base
+        return self.rt.load_config(DATA_KEY, DEFAULT_CONFIG)
 
     # ---------- 增删查（工具侧） ----------
 
@@ -89,14 +79,13 @@ class Schedules:
         sid = str(ctx.get("session_id") or "").strip()
         if not sid:
             return {"ok": False, "error": "缺少会话标识，无法排日程"}
-        instruction = str(args.get("instruction") or args.get("action")
-                          or args.get("what") or "").strip()
-        if not instruction:
-            return {"ok": False, "error": "instruction 不能为空：到点要去做的那件事"}
-        char_cap = max(10, int(cfg.get("max_instruction_chars", 500) or 500))
-        if len(instruction) > char_cap:
+        what = str(args.get("what") or args.get("action") or "").strip()
+        if not what:
+            return {"ok": False, "error": "what 不能为空：到点要去做的那件事"}
+        char_cap = max(10, int(cfg.get("max_content_chars", 500) or 500))
+        if len(what) > char_cap:
             return {"ok": False,
-                    "error": f"指令太长（最多 {char_cap} 字），说清查什么、跟什么比、什么时候汇报就够"}
+                    "error": f"内容太长（最多 {char_cap} 字），说清查什么、跟什么比、什么时候汇报就够"}
         ts, err = parse_when(args.get("when"))
         if err:
             return {"ok": False, "error": err}
@@ -134,21 +123,21 @@ class Schedules:
             self.rt.storage.count_schedules, sid, "pending", "task")
         max_pending = max(1, int(cfg.get("max_pending", 20) or 20))
         if pending >= max_pending:
-            return {"ok": False, "error": f"这个会话已挂着 {pending} 条任务，先用 task_del 取消一些"}
+            return {"ok": False, "error": f"这个会话已挂着 {pending} 条日程，先用 schedule_del 取消一些"}
 
         wake = args.get("wake")
         wake = True if wake is None else bool(wake)
         rid = await asyncio.to_thread(
             self.rt.storage.add_schedule,
-            "task", "user", instruction[:80], ts, ts, None, "session", sid,
-            owner, actor.get("name") or "", instruction, rule, times, wake, "public", "user",
+            "task", "user", what[:80], ts, ts, None, "session", sid,
+            owner, actor.get("name") or "", what, rule, times, wake, "public", "user",
         )
         out = {
             "ok": True,
             "id": rid,
             "due": fmt_due(ts),
             "in": span_text(ts - now) + "后",
-            "instruction": instruction,
+            "what": what,
             "repeat": rule_label(rule),
             "times": times,
         }
@@ -178,7 +167,7 @@ class Schedules:
                 "id": r["id"],
                 "due": fmt_due(r["due_ts"]),
                 "when": f"{span_text(abs(gap))}{'后' if gap >= 0 else '前'}",
-                "instruction": r.get("content") or r.get("action") or "",
+                "what": r.get("content") or r.get("action") or "",
                 "action": r.get("action") or "",
                 "by": r.get("owner_name") or "",
                 "status": r["status"],
@@ -194,13 +183,13 @@ class Schedules:
                 item["last_error"] = r.get("last_error") or ""
             items.append(item)
         return {"ok": True, "total": len(items), "items": items,
-                "note": "编号用来 task_del（周期项一取消就是整条停下）；只列本会话"}
+                "note": "编号用来 schedule_del（周期项一取消就是整条停下）；只列本会话"}
 
     async def cancel(self, args: dict, ctx: dict) -> dict:
         ref = str(args.get("id") or "").strip()
         sid = str(ctx.get("session_id") or "").strip()
         if not ref:
-            return {"ok": False, "error": "id 不能为空（task_list 里的编号，或一句只对上唯一一条的关键词）"}
+            return {"ok": False, "error": "id 不能为空（schedule_list 里的编号，或一句只对上唯一一条的关键词）"}
         rows = await asyncio.to_thread(
             self.rt.storage.list_schedules, sid or None, "pending", "task", None, None, None, 50)
         target = None
@@ -209,12 +198,12 @@ class Schedules:
             if target is None:
                 one = await asyncio.to_thread(self.rt.storage.get_schedule, int(ref))
                 gone = f"（当前状态 {one['status']}）" if one else ""
-                return {"ok": False, "error": f"#{ref} 不是本会话待触发的任务{gone}"}
+                return {"ok": False, "error": f"#{ref} 不是本会话待触发的日程{gone}"}
         else:
             hits = [r for r in rows
                     if ref in str(r.get("content") or "") or ref in str(r.get("action") or "")]
             if not hits:
-                return {"ok": False, "error": f"指令里没有「{ref}」的待触发任务，先 task_list 看编号"}
+                return {"ok": False, "error": f"正文里没有「{ref}」的待触发日程，先 schedule_list 看编号"}
             if len(hits) > 1:
                 ids = "、".join(f"#{r['id']}（{clip(r.get('content') or '', 20)}）" for r in hits[:5])
                 return {"ok": False, "error": f"「{ref}」对上 {len(hits)} 条，说清编号：{ids}"}
@@ -224,9 +213,9 @@ class Schedules:
         if oid != target.get("owner") and int(actor.get("level") or 0) < 5:
             return {"ok": False, "error": "只能取消自己设的那条"}
         await asyncio.to_thread(self.rt.storage.cancel_schedule, target["id"], _now_text())
-        instruction = target.get("content") or target.get("action") or ""
+        what = target.get("content") or target.get("action") or ""
         out = {"ok": True, "cancelled": target["id"], "due": fmt_due(target["due_ts"]),
-               "instruction": instruction, "note": "已取消，到点不会再跑"}
+               "what": what, "note": "已取消，到点不会再跑"}
         if target.get("repeat"):
             out["repeat"] = rule_label(target["repeat"])
             out["note"] = (f"已取消整条{rule_label(target['repeat'])}任务（#{target['id']}），"
@@ -292,8 +281,6 @@ class Schedules:
     async def _process(self, row: dict, slots: asyncio.Semaphore, grace: int,
                        timeout: int) -> bool:
         async with slots:
-            # 旧 run_task 的载荷叫 instruction；统一行补一份，兼容还没改口的调用方
-            row = {**row, "instruction": row.get("action") or row.get("content") or ""}
             now = int(time.time())
             late = now - int(row["due_ts"])
             extra = {"session": session_label(row.get("session_id"))}

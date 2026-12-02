@@ -9,12 +9,14 @@ messages 表存每条消息：role=user/assistant，sender=openid，sender_name=
 content=正文，attachments=附件JSON（图片URL等），msg_id/msg_seq/event_id=官方平台消息ID/序号/事件ID。
 两条独立时间线：read_state（有没有读进上下文）/ reply_state（这条要不要回、回合结果）。
 memories 表存长期记忆：type=profile/event（profile 取代判定、event 到期淡出），embedding=向量字节。
-tasks 表存定时任务：到点开一个真回合执行 instruction，不是到点原样发台词。
 schedules 表统一存日程：plan/task 都先落记录，再由 wake 决定要不要开回合。
+旧版 `tasks` / `life_days` 两张表在首次启动时一次性迁进 schedules，随后删表；
+代码里不再有任何旧表、旧字段的读写路径。
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -27,12 +29,20 @@ from ggbot.core.storage_meta import (  # noqa: F401
     MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION, MEMORY_SCOPES,
     SCHEMA, READ_READ, READ_UNREAD, REPLY_ANSWERED, REPLY_BACKLOG, REPLY_FAILED,
     REPLY_NONE, REPLY_SKIPPED, REPLY_STATES, _memory_filter, _now, _row_to_dict,
-    _task_filter, split_subject_label, subject_key,
+    split_subject_label, subject_key,
 )
 from ggbot.core.storage_dao import (
-    ActorDAO, LifeDAO, MemoryDAO, MessageDAO, ScheduleDAO, SendDAO, SessionDAO, TaskDAO,
+    ActorDAO, MemoryDAO, MessageDAO, ScheduleDAO, SendDAO, SessionDAO,
     schedule_msg_id,
 )
+
+
+def _minutes(text) -> int:
+    """`HH:MM` → 当天分钟数；迁移 life_days 时用，24:00 记作 1440。"""
+    if str(text) == "24:00":
+        return 1440
+    h, m = str(text).split(":")
+    return int(h) * 60 + int(m)
 
 
 class _StorageBase:
@@ -52,10 +62,10 @@ class _StorageBase:
                         "`python deploy/migrate_memory_identity.py --db <db路径>`"
                     ) from e
                 raise
-        # 旧 tasks 行按水位灌进 schedules；已迁过的库这里是空操作。
+        # 旧 tasks / life_days 行一次性迁进 schedules，随后删表。
         # :memory: 每次 _conn 都是新库（测试只拿它装工具注册表），没有可迁移的数据。
         if self.db_path != ":memory:":
-            self.migrate_tasks_to_schedules()
+            self._migrate_legacy_tables()
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -86,6 +96,85 @@ class _StorageBase:
         with self._lock, self._conn() as c:
             c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
+    # ---------- 元数据与旧库迁移 ----------
+
+    def get_meta(self, key: str) -> str | None:
+        with self._lock, self._conn() as c:
+            row = c.execute("SELECT v FROM meta WHERE k=?", (key,)).fetchone()
+        return str(row["v"]) if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock, self._conn() as c:
+            c.execute(
+                "INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                (key, str(value)),
+            )
+
+    def _migrate_legacy_tables(self) -> None:
+        """把旧 tasks / life_days 一次性迁进 schedules，然后删表。
+
+        迁移在同一事务里完成：要么旧表和 schedules 都还在（下次启动重试），
+        要么旧行已全部变成日程、旧表已消失。迁完不再读任何旧字段。
+        """
+        with self._lock, self._conn() as c:
+            names = {r["name"] for r in c.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            legacy = names & {"tasks", "life_days"}
+            if not legacy:
+                return
+            c.execute("BEGIN IMMEDIATE")
+            if "tasks" in legacy:
+                for r in c.execute("SELECT * FROM tasks ORDER BY id ASC").fetchall():
+                    d = dict(r)
+                    instruction = str(d.get("instruction") or "")
+                    status = "done" if d.get("status") == "fired" else (d.get("status") or "pending")
+                    c.execute(
+                        "INSERT INTO schedules(kind, source, origin, scope, session_id, owner, "
+                        "owner_name, content, action, start_ts, end_ts, due_ts, repeat, times, "
+                        "fired_count, wake, visibility, status, last_fired_at, fail_count, "
+                        "last_error, created_at, updated_at) "
+                        "VALUES('task','user','user','session',?,?,?,?,?,?,NULL,?,?,?,?,1,'public',"
+                        "?,?,?,?,?,?)",
+                        (d.get("session_id"), d.get("owner"), d.get("owner_name"),
+                         instruction[:80], instruction, int(d.get("due_ts") or 0),
+                         int(d.get("due_ts") or 0), d.get("rule") or "",
+                         max(1, int(d.get("times") or 1)), int(d.get("fired_count") or 0),
+                         status, d.get("fired_at"), int(d.get("fail_count") or 0),
+                         d.get("last_error"), d.get("created_at") or _now(), _now()),
+                    )
+            if "life_days" in legacy:
+                for r in c.execute("SELECT * FROM life_days").fetchall():
+                    d = dict(r)
+                    day = str(d.get("day") or "")
+                    try:
+                        base = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
+                        blocks = json.loads(d.get("blocks_json") or "[]")
+                    except (ValueError, TypeError, json.JSONDecodeError):
+                        continue
+                    for b in blocks or []:
+                        try:
+                            start = base + _minutes(b.get("start"))
+                            end = base + _minutes(b.get("end"))
+                        except (KeyError, ValueError, TypeError):
+                            continue
+                        c.execute(
+                            "INSERT INTO schedules(kind, source, origin, scope, content, start_ts, "
+                            "end_ts, due_ts, repeat, times, fired_count, wake, visibility, status, "
+                            "created_at, updated_at) "
+                            "VALUES('plan','ai','ai_nightly','global',?,?,?,?,'',1,0,0,'public',"
+                            "'done',?,?)",
+                            (str(b.get("event") or ""), start, end, start,
+                             d.get("created_at") or _now(), d.get("updated_at") or _now()),
+                        )
+                    if int(d.get("writes") or 0):
+                        c.execute(
+                            "INSERT INTO meta(k, v) VALUES(?, ?) "
+                            "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                            (f"life_writes:{day}", str(int(d.get("writes") or 0))),
+                        )
+            c.execute("DROP TABLE IF EXISTS tasks")
+            c.execute("DROP TABLE IF EXISTS life_days")
+
     # ---------- 跨域清理与统计 ----------
 
     def reset_chat_data(self) -> dict:
@@ -110,7 +199,7 @@ class _StorageBase:
                 "memories": c.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
             }
             for table in ("messages", "sessions", "memories", "reply_anchors", "sends",
-                          "life_days", "schedules"):
+                          "schedules"):
                 c.execute(f"DELETE FROM {table}")
             return counts
 
@@ -132,11 +221,11 @@ class _StorageBase:
                                       (today, tomorrow)),
                 "waiting": one("SELECT COUNT(*) FROM messages WHERE reply_state=?", (REPLY_BACKLOG,)),
                 "memories": one("SELECT COUNT(*) FROM memories"),
-                "tasks_pending": one("SELECT COUNT(*) FROM schedules "
-                                     "WHERE kind='task' AND status='pending'"),
+                "schedules_pending": one("SELECT COUNT(*) FROM schedules "
+                                         "WHERE kind='task' AND status='pending'"),
             }
 
 
-class Storage(SessionDAO, MessageDAO, SendDAO, ActorDAO, TaskDAO, ScheduleDAO,
-              MemoryDAO, LifeDAO, _StorageBase):
+class Storage(SessionDAO, MessageDAO, SendDAO, ActorDAO, ScheduleDAO,
+              MemoryDAO, _StorageBase):
     """组合各域 DAO 的持久化入口；对外方法与拆分前逐一对应。"""

@@ -321,10 +321,6 @@ class InboundOrchestrator:
             st.hurry_online(TASK_ONLINE_WITHIN_SEC)
         return state
 
-    async def run_task(self, sid: str, task: dict) -> str:
-        """旧名保留一个版本，阶段 5 删。"""
-        return await self.run_schedule(sid, task)
-
     # ---------- 面板 ----------
 
     def panel_rows(self) -> list[dict]:

@@ -169,7 +169,7 @@ async def main():
     assert st.sends[-1] == ("proactive", 2, True), st.sends
 
     # 3.7) 工具名写成正文也要硬拦：名字来自注册表真值（这里手动注入一份），不手写第二份名单
-    ob.tool_names = ("memory_add", "send_emoji", "task_add", "kv_set")
+    ob.tool_names = ("memory_add", "send_emoji", "schedule_add", "kv_set")
     bot.sent.clear()
     r = await ob.send(ctx, "[memory_add]")
     assert not r.get("ok") and bot.sent == [], (r, bot.sent)

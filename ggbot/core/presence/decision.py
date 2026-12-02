@@ -3,7 +3,7 @@
 三条路径共用同一条出站（outbox）：
 - process_batch：在线窗口聚合好的一批；
 - reply_now：被@唤醒，单条直接回；
-- run_task：定时任务到点，没有本轮消息也要能跑（模型自己查、自己比、自己决定说什么）。
+- run_schedule：日程到点，没有本轮消息也要能跑（模型自己查、自己比、自己决定说什么）。
 
 三条都是 outbox.open_turn（有锚点走被动回复，没锚点才问过主动频控闸门）→
 上下文组装 + agent 循环（模型自己决定说还是调 silence）→ 把结果记回 messages 的
@@ -87,7 +87,7 @@ class TurnDecider:
             logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
             return "blocked"
         try:
-            await self._agent_loop(sid, [], ctx, task=schedule)
+            await self._agent_loop(sid, [], ctx, schedule=schedule)
         except Exception as e:  # noqa: BLE001
             logger.warning("日程 #%d 执行失败: %s", rid, e, extra={"session": label})
             return "error"
@@ -100,12 +100,7 @@ class TurnDecider:
             return "error"
         return "silence"
 
-    async def run_task(self, sid: str, task: dict, st: SessionState | None = None) -> str:
-        """旧名保留一个版本，阶段 5 删。"""
-        return await self.run_schedule(sid, task, st)
-
     # ---------- 出站与回合 ----------
-
     def _open_turn(self, sid: str, msgs: list[dict],
                    st: SessionState | None = None) -> tuple[dict | None, str | None]:
         target, scene = self._target_scene(sid, msgs)
@@ -158,12 +153,12 @@ class TurnDecider:
         return False
 
     async def _agent_loop(self, sid: str, msgs: list[dict], ctx: dict,
-                          task: dict | None = None) -> str:
+                          schedule: dict | None = None) -> str:
         """组装上下文并交给 agent 循环：模型写正文、调工具，实际发送由运行时完成。"""
-        if task is not None:
-            # 任务到点没有触发者，权限主体是当初排下它的人（run_task 已先校验过等级）
+        if schedule is not None:
+            # 日程到点没有触发者，权限主体是当初排下它的人（run_schedule 已先校验过等级）
             actor = await asyncio.to_thread(
-                self.perms.resolve, task.get("owner"), task.get("owner_name"))
+                self.perms.resolve, schedule.get("owner"), schedule.get("owner_name"))
         else:
             # 权限主体 = 本轮触发者（批次最后一条），由服务端解析，不接受模型参数
             ctx_msg = msgs[-1] if msgs else {}
@@ -174,7 +169,7 @@ class TurnDecider:
         if actor["level"] <= 0:
             return ""
         assembled = await self.context.assemble(sid, msgs, overflow=self.archiver.overflow,
-                                                task=task)
+                                                schedule=schedule)
         if assembled.overflow_before_id is not None:
             # 全局窗口已满：把最旧一段交给后台分批写入记忆，不阻塞本轮回复
             self.archiver.schedule_global(assembled.overflow_before_id)

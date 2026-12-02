@@ -12,10 +12,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 ROOT = Path(__file__).resolve().parents[2]
-CATEGORIES = {"core", "memory", "media", "emoji", "task", "schedule", "kvdb", "web", "email",
+CATEGORIES = {"core", "memory", "media", "emoji", "schedule", "kvdb", "web", "email",
               "admin", "base", "__init__"}
 RETIRED = ("tool.remind", "tool.remind.remind", "tool.mail", "tool.fs", "tool.media.emoji", "tool.media.sticker",
-           "tool.memory.context", "tool.chat", "tool.knowledge", "tool.send_text")
+           "tool.memory.context", "tool.chat", "tool.knowledge", "tool.send_text",
+           "tool.task", "tool.task.task", "tool.task._rule")
 IMPORT_RE = re.compile(r"^\s*(?:from\s+(tool(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s+import|"
                        r"import\s+(tool(?:\.[A-Za-z_][A-Za-z0-9_]*)*))", re.MULTILINE)
 
@@ -65,7 +66,7 @@ def main():
                           tool_dir=ROOT / "tool", reply={})
     reg = ToolRegistry(ToolRuntime(cfg, st, memory=None, bot=None))
     tools = list(reg.tools.values())
-    assert len(tools) == 25, [t.name for t in tools]
+    assert len(tools) == 22, [t.name for t in tools]
     for t in tools:
         assert t.category in CATEGORIES - {"base", "__init__"}, (t.name, t.category)
         if t.data_name:

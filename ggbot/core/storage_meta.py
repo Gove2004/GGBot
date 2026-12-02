@@ -80,30 +80,6 @@ CREATE TABLE IF NOT EXISTS actors(
     note TEXT,
     updated_at TEXT
 );
-CREATE TABLE IF NOT EXISTS life_days(
-    day TEXT PRIMARY KEY,
-    blocks_json TEXT NOT NULL,
-    writes INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS tasks(
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id TEXT NOT NULL,
-    owner TEXT,
-    owner_name TEXT,
-    due_ts INTEGER NOT NULL,
-    instruction TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    created_at TEXT,
-    fired_at TEXT,
-    rule TEXT NOT NULL DEFAULT '',
-    times INTEGER NOT NULL DEFAULT 1,
-    fired_count INTEGER NOT NULL DEFAULT 0,
-    last_fired_at TEXT,
-    fail_count INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT
-);
 CREATE TABLE IF NOT EXISTS schedules(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,
@@ -143,8 +119,6 @@ CREATE INDEX IF NOT EXISTS idx_messages_reply ON messages(reply_state, session_i
 CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
 CREATE INDEX IF NOT EXISTS idx_memories_subject_id ON memories(subject_id);
 CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(name);
-CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(status, due_ts);
-CREATE INDEX IF NOT EXISTS idx_tasks_session ON tasks(session_id, status);
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, due_ts);
 CREATE INDEX IF NOT EXISTS idx_schedules_session ON schedules(session_id, status);
 CREATE INDEX IF NOT EXISTS idx_schedules_kind ON schedules(kind, status, start_ts);
@@ -204,26 +178,6 @@ def split_subject_label(name: str | None) -> tuple[str | None, str | None]:
 MEMORY_SCOPE_GLOBAL = "global"
 MEMORY_SCOPE_SESSION = "session"
 MEMORY_SCOPES = (MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION)
-
-
-def _task_filter(session_id: str | None, status: str | None,
-                 q: str | None) -> tuple[str, tuple]:
-    """任务列表/计数的共用条件（面板、CLI、批量清理同一份口径）。"""
-    clauses: list[str] = []
-    params: list = []
-    if session_id:
-        clauses.append("session_id=?")
-        params.append(session_id)
-    if status:
-        clauses.append("status=?")
-        params.append(status)
-    needle = (q or "").strip()
-    if needle:
-        # 关键词是"像什么"，不是"匹配模式"：% _ 得当字面量，否则搜 % 等于全命中
-        like = "%" + needle.replace("%", "\\%").replace("_", "\\_") + "%"
-        clauses.append("(instruction LIKE ? ESCAPE '\\' OR COALESCE(owner_name,'') LIKE ? ESCAPE '\\')")
-        params += [like, like]
-    return (" WHERE " + " AND ".join(clauses) if clauses else ""), tuple(params)
 
 
 def _schedule_filter(session_id: str | None, status: str | None, kind: str | None,

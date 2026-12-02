@@ -184,8 +184,8 @@ def test_fallback_respects_gate():
     print("OK: 被动失败降级前先过主动闸门")
 
 
-def test_task_turn_uses_the_same_channel():
-    """回合外发言只剩一条路：任务到点跑一轮，有锚点走被动回复，锚点回满且主动关闭就整场不做。"""
+def test_schedule_turn_uses_the_same_channel():
+    """回合外发言只剩一条路：日程到点跑一轮，有锚点走被动回复，锚点回满且主动关闭就整场不做。"""
 
     async def fake_agent_loop(llm, executor, messages, ctx, max_rounds=6, base_len=None):
         await executor.outbound.send(ctx, "记得喝水")
@@ -194,11 +194,11 @@ def test_task_turn_uses_the_same_channel():
         bot = FakeBot()
         storage, pm = make_pm({}, db=_DB, bot=bot)
         user_msg(storage, "g7")
-        task = {"id": 1, "owner": "u1", "owner_name": "小明", "instruction": "提醒他喝水"}
+        schedule = {"id": 1, "owner": "u1", "owner_name": "小明", "content": "提醒他喝水"}
         orig = decision_mod.agent_loop
         decision_mod.agent_loop = fake_agent_loop
         try:
-            state_passive = await pm.run_task(SID, task)
+            state_passive = await pm.run_schedule(SID, schedule)
             first = dict(bot.sent[-1])
             anchor = storage.get_reply_anchor(SID, "g7")
             receipts = [(s["via"], s["ok"], s["msg_id"], s["msg_seq"])
@@ -208,7 +208,7 @@ def test_task_turn_uses_the_same_channel():
             storage.save_reply_anchor(SID, "g7", event_id=None, scene="group",
                                       next_seq=9, expires_at=ts(300))
             pm.cfg.presence["proactive_enabled"] = False
-            state_blocked = await pm.run_task(SID, task)
+            state_blocked = await pm.run_schedule(SID, schedule)
             return first, anchor, receipts, state_passive, state_blocked, len(bot.sent)
         finally:
             decision_mod.agent_loop = orig
@@ -221,7 +221,7 @@ def test_task_turn_uses_the_same_channel():
     assert anchor["next_seq"] == 2, anchor  # 发出去一条，号推到下一个空位
     assert receipts == [("passive", 1, "g7", 1)], receipts
     assert state_blocked == "blocked" and sent_n == 1, (state_blocked, sent_n)
-    print("OK: 回合外只剩任务这一条出站路径，被闸门拦下时不硬发")
+    print("OK: 回合外只剩日程这一条出站路径，被闸门拦下时不硬发")
 
 
 def test_turn_sends_multiple_segments():
@@ -264,7 +264,7 @@ def main():
     test_seq_survives_restart()
     test_proactive_gate()
     test_fallback_respects_gate()
-    test_task_turn_uses_the_same_channel()
+    test_schedule_turn_uses_the_same_channel()
     test_turn_sends_multiple_segments()
     print("[PASS] proactive  锚点选择 / 回满与过期 / 跨重启续号 / 频控闸门 / 回合内外同一条出站")
     print("ALL PASS")

@@ -138,17 +138,12 @@ def fmt_schedule(row: dict) -> str:
     没有「通知对象」这一栏：到点就是在这个会话里说话，要点名谁写在 action 里。
     """
     due = datetime.fromtimestamp(int(row["due_ts"])) if row.get("due_ts") else datetime.now()
-    content = str(row.get("content") or row.get("instruction") or "").strip()
+    content = str(row.get("content") or "").strip()
     action = str(row.get("action") or "").strip()
     lines = [f"日程 #{row.get('id')} · {due:%Y-%m-%d %H:%M}", f"日程：{content}"]
     if action and action != content:
         lines.append(f"要做的事：{action}")
     return "\n".join(lines)
-
-
-# 旧名保留一个版本，阶段 5 删
-def fmt_task(task: dict) -> str:
-    return fmt_schedule(task)
 
 
 def fmt_archive(msgs: list[dict]) -> str:
@@ -217,7 +212,7 @@ class ContextBuilder:
 
     def life_snapshot(self) -> tuple[dict | None, str]:
         """当前时间块与它的四段式注入消息；日记未生成/未启用时为空。"""
-        if not self.life_enabled or not hasattr(self.storage, "get_life_day"):
+        if not self.life_enabled or not hasattr(self.storage, "current_plan"):
             return None, ""
         try:
             block = day_script.current(self.storage)
@@ -266,12 +261,12 @@ class ContextBuilder:
     # ---------- 组装 ----------
 
     async def assemble(self, sid: str, msgs: list[dict], *, overflow: int,
-                       task: dict | None = None) -> Assembled:
+                       schedule: dict | None = None) -> Assembled:
         """请求顺序就是缓存顺序：人设在前、历史次之，本轮消息放最后。
 
         每轮只换尾巴，前缀才命中得了；窗口装满时把要消化的最旧一段一并报给调用方
         （这里不碰归档，只负责"该消化了"这个判断）。
-        task 给了就是定时任务到点：本轮没有群友消息，尾巴换成那条任务的指令。
+        schedule 给了就是日程到点：本轮没有群友消息，尾巴换成那条日程的指令。
         长期记忆不注入：需要回忆时由模型自己调 `memory_search`。
         """
         # SQLite 读放线程里：历史窗口每次都要查消息表和全局游标，别卡住事件循环的收发。
@@ -326,8 +321,8 @@ class ContextBuilder:
                     "只是放在这里便于衔接；不要当成新消息。")})
                 for h in recent:
                     add_line(h)
-        if task:
-            tail = SCHEDULE_BLOCK + fmt_schedule(task)
+        if schedule:
+            tail = SCHEDULE_BLOCK + fmt_schedule(schedule)
         else:
             body = fmt_user_messages(msgs, pipe=self.pipe_format, prev_date=prev_date)
             tail = "你收到了一条新消息（只回应这里的内容）\n" + body

@@ -1,6 +1,6 @@
 """阶段 2：预写日记生成 plan 日程，上下文读当前块，手动改写同步回日程。
 
-盯的是合并后的第一段：day_script 不再只写 life_days，plan 日程成为主读，
+day_script 只认 plan 日程这一份存储：不再回退、也不再双写 life_days，
 聊天上下文注入的格式与生活日志的记录幂等键都不变。
 """
 
@@ -40,8 +40,6 @@ def test_generate_writes_plans() -> None:
         assert p["wake"] == 0 and p["status"] == "pending", p
         assert p["due_ts"] == p["start_ts"], p
         assert p["end_ts"] and p["end_ts"] > p["start_ts"], p
-    # 双写过渡：life_days 仍在，回滚时旧页面还能读
-    assert st.get_life_day(day)["blocks"] == row["blocks"]
 
     # 重复 ensure 不会重复插行
     day_script.ensure_day(st, day)
@@ -101,8 +99,8 @@ def test_manual_write_syncs_plans() -> None:
     assert any("奶茶" in p["content"] for p in plans), plans
     got = day_script.at(st, day, "15:20")
     assert got["block"]["event"] == "喝了杯奶茶", got
-    # life_days 与 plan 日程两份都在，内容一致
-    assert st.get_life_day(day)["blocks"] == day_script._rows_to_blocks(plans)
+    # day_script 只认 plan 日程这一份，不再有第二份存储
+    assert day_script._read_day_blocks(st, day) == day_script._rows_to_blocks(plans)
 
     # 重新生成只改行内容，不换行 id：到点记录的幂等键不会因为文案变了就重写
     day2 = "2026-12-03"

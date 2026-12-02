@@ -4,12 +4,14 @@
 - task 到点写一条「日程任务」记录并唤醒；plan 只记录不唤醒；
 - 同一行同一 due_ts 的记录幂等，重启/重复 tick 不重复写；
 - blocked 放回 pending 不记失败，error 才累计；
-- 旧 tasks 行按水位迁进 schedules，可重复执行。
+- 旧 tasks / life_days 一次性迁进 schedules，随后删表，代码不再读旧字段。
 """
 
 import asyncio
 import atexit
+import json
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
@@ -108,38 +110,68 @@ def test_blocked_retry() -> None:
     st.close()
 
 
-def test_migrate_tasks_idempotent() -> None:
-    st = Storage(ROOT / "migrate.db")
+def test_legacy_tables_migrated_and_dropped() -> None:
+    """先造一个旧库（tasks + life_days），再交给 Storage：迁完就该只剩 schedules。"""
+    path = ROOT / "migrate.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE tasks(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL, owner TEXT, owner_name TEXT,
+            due_ts INTEGER NOT NULL, instruction TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending', created_at TEXT, fired_at TEXT,
+            rule TEXT NOT NULL DEFAULT '', times INTEGER NOT NULL DEFAULT 1,
+            fired_count INTEGER NOT NULL DEFAULT 0, last_fired_at TEXT,
+            fail_count INTEGER NOT NULL DEFAULT 0, last_error TEXT
+        );
+        CREATE TABLE life_days(
+            day TEXT PRIMARY KEY, blocks_json TEXT NOT NULL,
+            writes INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+    """)
     now = int(time.time())
-    with st._conn() as c:
-        c.execute(
-            "INSERT INTO tasks(session_id, owner, owner_name, due_ts, instruction, status, "
-            "created_at, rule, times, fired_count) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (GROUP, "u1", "小明", now + 600, "旧任务也要能跑", "pending",
-             "2026-01-01 00:00:00", "daily", 3, 0))
-        c.execute(
-            "INSERT INTO tasks(session_id, owner, owner_name, due_ts, instruction, status, "
-            "created_at, rule, times, fired_count, fired_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            (GROUP, "u1", "小明", now - 600, "旧任务已跑过", "fired",
-             "2026-01-01 00:00:00", "", 1, 1, "2026-01-01 01:00:00"))
-    assert st.migrate_tasks_to_schedules() == 2
+    conn.execute(
+        "INSERT INTO tasks(session_id, owner, owner_name, due_ts, instruction, status, "
+        "created_at, rule, times, fired_count) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        (GROUP, "u1", "小明", now + 600, "旧任务也要能跑", "pending",
+         "2026-01-01 00:00:00", "daily", 3, 0))
+    conn.execute(
+        "INSERT INTO tasks(session_id, owner, owner_name, due_ts, instruction, status, "
+        "created_at, rule, times, fired_count, fired_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        (GROUP, "u1", "小明", now - 600, "旧任务已跑过", "fired",
+         "2026-01-01 00:00:00", "", 1, 1, "2026-01-01 01:00:00"))
+    day = "2026-12-02"
+    conn.execute(
+        "INSERT INTO life_days(day, blocks_json, writes, created_at, updated_at) "
+        "VALUES(?,?,?,?,?)",
+        (day, json.dumps([{"start": "08:00", "end": "09:00", "event": "旧的一天"}], ensure_ascii=False),
+         3, "2026-12-02 00:00:00", "2026-12-02 08:30:00"))
+    conn.commit()
+    conn.close()
+
+    st = Storage(path)
     rows = st.list_schedules(status=None, kind="task", limit=50)
     assert len(rows) == 2 and any(r["status"] == "done" for r in rows), rows
     assert any(r["repeat"] == "daily" and r["times"] == 3 for r in rows), rows
-    # 可重复执行：水位已到最新，不会重复灌
-    assert st.migrate_tasks_to_schedules() == 0
-    assert st.count_schedules(status=None, kind="task") == 2
-    # 旧方法名仍看得到迁过来的行
-    old = st.list_tasks(GROUP, "pending", limit=50)
-    assert len(old) == 1 and old[0]["instruction"] == "旧任务也要能跑", old
+    plans = st.list_schedules(status=None, kind="plan", limit=50)
+    assert len(plans) == 1 and plans[0]["content"] == "旧的一天", plans
+    assert st.get_meta(f"life_writes:{day}") == "3"
+    with st._conn() as c:
+        names = {r["name"] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "tasks" not in names and "life_days" not in names, names
+    # 再开一次也不会重复迁（旧表已经没了）
     st.close()
+    st2 = Storage(path)
+    assert st2.count_schedules(status=None, kind="task") == 2
+    assert st2.count_schedules(status=None, kind="plan") == 1
+    st2.close()
 
 
 def main() -> None:
     test_task_records_and_wakes()
     test_plan_only_records()
     test_blocked_retry()
-    test_migrate_tasks_idempotent()
+    test_legacy_tables_migrated_and_dropped()
     print("ALL PASS test_schedule_trigger")
 
 

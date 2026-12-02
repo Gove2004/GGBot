@@ -89,7 +89,7 @@ def test_diary_write_and_query() -> None:
     assert out["ok"], out
     got = day_script.at(st, day, "15:20")
     assert got["block"]["event"] == "喝了杯奶茶", got
-    assert day_script.validate(st.get_life_day(day)["blocks"]) is None
+    assert day_script.validate(day_script._read_day_blocks(st, day)) is None
     assert day_script.write(st, day, "16:00", "16:10", "又写了一块")["ok"]
     # 生成新一天时读最近记忆：梦里、走神、夜里各落一处，仍是合法时间线
     seeds = day_script.memory_seeds(_SeedStore())
@@ -108,27 +108,20 @@ def test_diary_write_and_query() -> None:
     regen = day_script.regenerate(_SeedStore(long_seed), "2026-12-04")
     assert any("Gove" in b["event"] and "…" not in b["event"] for b in regen["blocks"]), regen
     day_script.regenerate(st, day, seeds=[long_seed])
-    stored = st.get_life_day(day)
-    assert stored["writes"] == 0, stored
-    assert any("Gove" in b["event"] and "…" not in b["event"] for b in stored["blocks"]), stored
+    stored = day_script._read_day_blocks(st, day)
+    assert day_script._writes_of(st, day) == 0, "重新生成把当天已写次数归零"
+    assert any("Gove" in b["event"] and "…" not in b["event"] for b in stored), stored
     st.close()
 
 
 class _SeedStore:
-    """ensure_day 要用到的三个存储口：没有当天记录、保存一次、供记忆种子。"""
+    """ensure_day 只需要记忆种子；没有日程存储时生成本身也能跑，只是不落盘。"""
 
     def __init__(self, content: str = "她喜欢猫"):
         self.content = content
-        self.saved = None
 
     def list_memories(self, session_id=None, limit=200, **_kw):
         return [{"content": self.content}]
-
-    def get_life_day(self, day):
-        return None
-
-    def save_life_day(self, day, blocks, writes=0):
-        self.saved = blocks
 
 
 async def _window() -> None:
@@ -173,10 +166,10 @@ async def _window() -> None:
     assert pm.inbound._gate("group:G", [{"content": "嗯", "ts": "2026-12-01 10:00:00"}])
     assert not pm.inbound._gate("group:G", [{"content": "嗯", "is_at": True,
                                              "ts": "2026-12-01 10:00:00"}])
-    # 任务到点也开窗并续期
+    # 日程到点也开窗并续期
     pm.inbound._state = "offline"
-    pm.decision.run_task = lambda sid, task, st=None: asyncio.sleep(0, result="sent")
-    await pm.run_task("group:G", {"id": 1})
+    pm.decision.run_schedule = lambda sid, schedule, st=None: asyncio.sleep(0, result="sent")
+    await pm.run_schedule("group:G", {"id": 1, "content": "到点看看"})
     assert pm.inbound.window_online
     storage.close()
 
