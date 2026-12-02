@@ -84,6 +84,7 @@ class TurnDecider:
         if ctx is None:
             logger.debug("任务 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
             return "blocked"
+        ctx["task_mode"] = True
         try:
             await self._agent_loop(sid, [], ctx, task=task)
         except Exception as e:  # noqa: BLE001

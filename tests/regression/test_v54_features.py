@@ -16,7 +16,7 @@ from ggbot.core.presence import day_script  # noqa: E402
 from ggbot.core.presence.context import ContextBuilder  # noqa: E402
 from ggbot.core.presence.defaults import SYSTEM_TEMPLATE  # noqa: E402
 from ggbot.core.storage import REPLY_ANSWERED, Storage  # noqa: E402
-from ggbot.util.text import strip_context_tags  # noqa: E402
+from ggbot.util.text import strip_context_tags, strip_task_done_lines  # noqa: E402
 from test_startup_online import StubLLM, inbound, make_pm  # noqa: E402
 from tool.base import AI_HIDDEN, ToolRegistry, ToolRuntime  # noqa: E402
 
@@ -47,7 +47,7 @@ async def _pipe_context() -> None:
     st.add_message(sid, "user", "u2", "新消息", msg_id="b", ts="2026-12-01 00:01:00",
                    sender_name="小红")
     st.finish_backlog(["a", "b"], REPLY_ANSWERED)
-    day_script.ensure_day(st, "2026-12-01")
+    day_script.ensure_day(st, day_script.today())
     cfg = SimpleNamespace(
         context={"max_history_messages": 10, "token_budget": 10000,
                  "archive_batch_messages": 0, "archive_enabled": False,
@@ -66,7 +66,13 @@ async def _pipe_context() -> None:
     assert assistant and assistant[-1]["content"] == "旧回答", assistant
     assert strip_context_tags("20:05|群聊#22857B46|我|行，你忙") == "行，你忙"
     assert strip_context_tags("11-30 23:59|群聊#G|我|跨天") == "跨天"
-    assert "[今天 " in text, text
+    # 任务回合的「我已完成…的内容」会被剔除，但真实结果不能误伤
+    assert strip_task_done_lines("该喝水了\n我已完成提醒喝水的内容") == "该喝水了"
+    assert strip_task_done_lines("我已完成XXX的内容") == ""
+    assert strip_task_done_lines("我完成了作业") == "我完成了作业"
+    assert "|系统0000|日程状态|" in text, text
+    # 日记是 start 时注入的独立消息，排在历史前，但不是历史记录
+    assert text.index("|系统0000|日程状态|") < text.index("旧消息"), text
     st.close()
 
 

@@ -206,7 +206,7 @@ class ContextBuilder:
         if not self.life_enabled or not hasattr(self.storage, "get_life_day"):
             return ""
         try:
-            return day_script.current_line(self.storage)
+            return day_script.current_entry(self.storage)
         except Exception:  # noqa: BLE001 - 日记坏了不能拖垮聊天
             logger.warning("读取当前日记块失败", exc_info=True)
             return ""
@@ -271,6 +271,11 @@ class ContextBuilder:
                 messages.append({"role": "assistant",
                                  "content": f"[{stamp}] [{where}] [我] {h['content']}"})
 
+        # v5.5：每次组装上下文时，在 start 注入一条独立消息（不写入历史表、不占历史窗口），
+        # 格式 `时间|系统0000|日程状态|事件`；它排在历史消息之前，但本身不是历史记录。
+        life = self.life_block
+        if life:
+            messages.append({"role": "system", "content": life})
         for h in display:
             add_line(h)
         if display and display[-1].get("session_id") != sid:
@@ -281,10 +286,6 @@ class ContextBuilder:
                     "只是放在这里便于衔接；不要当成新消息。")})
                 for h in recent:
                     add_line(h)
-        # v5.4：当前日记块在历史之后、新消息之前；只一行，不注入整天。
-        life = self.life_block
-        if life:
-            messages.append({"role": "system", "content": life})
         if task:
             tail = TASK_BLOCK + fmt_task(task)
         else:

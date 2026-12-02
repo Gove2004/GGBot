@@ -173,6 +173,25 @@ def current_line(storage, now: datetime | None = None) -> str:
     return f"[今天 {b['start']}-{b['end']}] {b['event']}"
 
 
+def _clock_text(text: str, cn: bool = False) -> str:
+    """`08:00` → `8:00`；cn=True 时 → `8点` / `8点30分`。"""
+    h, m = (int(x) for x in str(text).split(":"))
+    if cn:
+        return f"{h}点" if m == 0 else f"{h}点{m}分"
+    return f"{h}:{m:02d}"
+
+
+def current_entry(storage, now: datetime | None = None) -> str:
+    """start 注入用的四段式消息：`8:00|系统0000|日程状态|8点-10点, 晨起跑步`。"""
+    b = current(storage, now)
+    if not b:
+        return ""
+    event = " ".join(str(b.get("event") or "").split())
+    start = _clock_text(b["start"])
+    span = f"{_clock_text(b['start'], True)}-{_clock_text(b['end'], True)}"
+    return f"{start}|系统0000|日程状态|{span}, {event}"
+
+
 def at(storage, day: str, time_text: str) -> dict:
     row = storage.get_life_day(day)
     if not row:
