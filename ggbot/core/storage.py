@@ -52,6 +52,10 @@ class _StorageBase:
                         "`python deploy/migrate_memory_identity.py --db <db路径>`"
                     ) from e
                 raise
+        # 旧 tasks 行按水位灌进 schedules；已迁过的库这里是空操作。
+        # :memory: 每次 _conn 都是新库（测试只拿它装工具注册表），没有可迁移的数据。
+        if self.db_path != ":memory:":
+            self.migrate_tasks_to_schedules()
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -106,7 +110,7 @@ class _StorageBase:
                 "memories": c.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
             }
             for table in ("messages", "sessions", "memories", "reply_anchors", "sends",
-                          "life_days"):
+                          "life_days", "schedules"):
                 c.execute(f"DELETE FROM {table}")
             return counts
 
@@ -128,7 +132,8 @@ class _StorageBase:
                                       (today, tomorrow)),
                 "waiting": one("SELECT COUNT(*) FROM messages WHERE reply_state=?", (REPLY_BACKLOG,)),
                 "memories": one("SELECT COUNT(*) FROM memories"),
-                "tasks_pending": one("SELECT COUNT(*) FROM tasks WHERE status='pending'"),
+                "tasks_pending": one("SELECT COUNT(*) FROM schedules "
+                                     "WHERE kind='task' AND status='pending'"),
             }
 
 

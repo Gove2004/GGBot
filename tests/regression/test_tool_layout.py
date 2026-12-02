@@ -34,6 +34,7 @@ assert by_cat == {
     "media": ["generate_image", "send_voice"],
     "emoji": ["list_emoji", "save_emoji", "send_emoji"],
     "task": ["task_add", "task_del", "task_list"],
+    "schedule": ["schedule_add", "schedule_del", "schedule_list"],
     "kvdb": ["kv_del", "kv_get", "kv_list", "kv_set"],
     "web": ["fetch", "search", "time"],
     "email": ["send_email"],
@@ -44,7 +45,7 @@ assert "send_text" not in reg.tools, sorted(reg.tools)
 for gone in ("send_image", "send_video", "clear_context"):
     assert gone not in reg.tools, gone
 PROJECT = Path(__file__).resolve().parents[2] / "tool"
-for gone in ("chat", "knowledge", "mail", "schedule", "remind"):
+for gone in ("chat", "knowledge", "mail", "remind"):
     assert not (PROJECT / gone).exists(), gone
 
 # 数据目录：分类目录自己就是数据目录（配置、素材、参考音频同目录）
@@ -75,6 +76,9 @@ assert reg.toggle("list_emoji", False) is None
 assert reg.tools["task_add"].key == "task"
 assert reg.tools["task_list"].key == "task" and not reg.tools["task_list"].toggleable
 assert reg.toggle("task_list", False) is None
+# 日程是新主入口，和任务别名共用同一份配置与数据
+assert reg.tools["schedule_add"].key == "task"
+assert reg.tools["schedule_list"].key == "task" and not reg.tools["schedule_list"].toggleable
 # 简单存储四件套同理
 assert reg.tools["kv_set"].key == "kvdb"
 assert reg.tools["kv_get"].key == "kvdb" and not reg.tools["kv_get"].toggleable

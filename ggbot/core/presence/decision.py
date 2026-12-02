@@ -63,40 +63,46 @@ class TurnDecider:
             return False
         return await self._run_turn([inbound], ctx)
 
-    async def run_task(self, sid: str, task: dict, st: SessionState | None = None) -> str:
-        """定时任务到点：跑一个完整回合，返回这一场的结果状态（巡检按它落账）。
+    async def run_schedule(self, sid: str, schedule: dict,
+                           st: SessionState | None = None) -> str:
+        """日程到点：跑一个完整回合，返回这一场的结果状态（巡检按它落账）。
 
         - sent：真发出去了（正文或媒体都算）；
         - silence：模型跑完了但判断没什么可说（数据没变就不吵人），同样算跑过一场；
         - blocked：锚点用尽且主动被闸门拦下，这一场什么都没做，下一轮再试；
         - error：生成失败或工具报错，由调用方记失败次数；
-        - denied：创建者权限已降为禁止，这条任务再也跑不了。
+        - denied：创建者权限已降为禁止，这条日程再也跑不了。
 
-        权限主体是**当初排下这条任务的人**，不是模型：任务里要调什么工具，按他的等级校验。
+        权限主体是**当初排下这条日程的人**，不是模型：日程里要调什么工具，按他的等级校验。
         """
         label = session_label(sid)
-        rid = int(task.get("id") or 0)
-        actor = await asyncio.to_thread(self.perms.resolve, task.get("owner"), task.get("owner_name"))
+        rid = int(schedule.get("id") or 0)
+        actor = await asyncio.to_thread(self.perms.resolve, schedule.get("owner"),
+                                        schedule.get("owner_name"))
         if actor["level"] <= 0:
-            logger.warning("任务 #%d 跑不了：创建者权限为禁止", rid, extra={"session": label})
+            logger.warning("日程 #%d 跑不了：创建者权限为禁止", rid, extra={"session": label})
             return "denied"
         ctx, blocked = self._open_turn(sid, [], st)
         if ctx is None:
-            logger.debug("任务 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
+            logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
             return "blocked"
         try:
-            await self._agent_loop(sid, [], ctx, task=task)
+            await self._agent_loop(sid, [], ctx, task=schedule)
         except Exception as e:  # noqa: BLE001
-            logger.warning("任务 #%d 执行失败: %s", rid, e, extra={"session": label})
+            logger.warning("日程 #%d 执行失败: %s", rid, e, extra={"session": label})
             return "error"
         if ctx.get("sent_any"):
             await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
             return "sent"
         if ctx.get("tool_error"):
-            logger.warning("任务 #%d 工具执行失败: %s", rid, ctx["tool_error"],
+            logger.warning("日程 #%d 工具执行失败: %s", rid, ctx["tool_error"],
                            extra={"session": label})
             return "error"
         return "silence"
+
+    async def run_task(self, sid: str, task: dict, st: SessionState | None = None) -> str:
+        """旧名保留一个版本，阶段 5 删。"""
+        return await self.run_schedule(sid, task, st)
 
     # ---------- 出站与回合 ----------
 

@@ -151,8 +151,8 @@ async def main(cfg: Config | None = None) -> None:
 
     from tool.task.task import Tasks
 
-    # 任务的真相在 tasks 表里，这里只是把巡检循环跑起来：重启后错过的按宽限处置
-    tasks = Tasks(executor.rt, presence.run_task)
+    # 日程的真相在 schedules 表里，这里只是把巡检循环跑起来：重启后错过的按宽限处置
+    tasks = Tasks(executor.rt, presence.run_schedule)
     task_scan = asyncio.create_task(tasks.run())
     # 开机清一次任务历史（终态行过了保留天数就退场），之后由巡检循环按间隔继续清
     task_sweep = asyncio.create_task(asyncio.to_thread(tasks.sweep))  # noqa: F841

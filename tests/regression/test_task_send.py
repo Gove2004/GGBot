@@ -129,8 +129,8 @@ async def test_tools_really_run():
         assert await env.tasks.tick() == 1
     # 尾注是任务，不是群友消息：带编号与指令，没有「通知对象」那一栏
     tail = script.tails[0]
-    assert "【定时任务触发】" in tail and "查 https://example.com 的价格" in tail, tail
-    assert f"任务 #{rid}" in tail and "通知对象" not in tail, tail
+    assert "【日程到点】" in tail and "查 https://example.com 的价格" in tail, tail
+    assert f"日程 #{rid}" in tail and "通知对象" not in tail, tail
     assert script.results[0]["ok"] is True, script.results[0]
     assert script.results[1]["found"] is True and script.results[1]["value"] == "12", \
         script.results[1]

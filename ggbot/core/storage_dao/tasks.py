@@ -1,71 +1,111 @@
-"""定时任务：排程、触发收尾、失败退场与批量清理。"""
+"""定时任务兼容层：对外仍是 tasks 的方法名，底层读写统一后的 schedules 表。
+
+阶段 3 起 tasks 表只作迁移来源：旧行由 `migrate_tasks_to_schedules` 灌进 schedules，
+之后工具、巡检、面板、CLI 都只看 schedules。这里保留旧方法名与旧字段（instruction / rule /
+fired），让还没切过来的调用方与回归测试不用一次性重写；阶段 5 再删掉这层别名。
+"""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from ggbot.core.storage_meta import _now, _task_filter
+from ggbot.core.storage_meta import _now
+
+# schedules 状态 → 旧 tasks 状态（done 在旧口径里叫 fired）
+_STATUS_OUT = {"done": "fired", "running": "pending"}
+# 旧 tasks 状态 → schedules 状态
+_STATUS_IN = {"fired": "done"}
+
+
+def _out(row: dict | None) -> dict | None:
+    """schedules 行 → 旧 tasks 形状。"""
+    if not row:
+        return None
+    d = dict(row)
+    d["instruction"] = d.get("action") or d.get("content") or ""
+    d["rule"] = d.get("repeat") or ""
+    d["fired_at"] = d.get("last_fired_at")
+    d["status"] = _STATUS_OUT.get(d.get("status"), d.get("status"))
+    return d
+
+
+def _in_status(status: str | None) -> str | None:
+    if not status or status == "all":
+        return None
+    return _STATUS_IN.get(status, status)
+
+
+def _task_where(session_id: str | None, status: str | None,
+                q: str | None) -> tuple[str, list]:
+    """旧 tasks 的筛选条件，改成打在 schedules 上（kind=task）。"""
+    clauses = ["kind='task'"]
+    params: list = []
+    if session_id:
+        clauses.append("session_id=?")
+        params.append(session_id)
+    st = _in_status(status)
+    if st:
+        clauses.append("status=?")
+        params.append(st)
+    needle = (q or "").strip()
+    if needle:
+        like = "%" + needle.replace("%", "\\%").replace("_", "\\_") + "%"
+        clauses.append("(content LIKE ? ESCAPE '\\' OR COALESCE(action,'') LIKE ? ESCAPE '\\' "
+                       "OR COALESCE(owner_name,'') LIKE ? ESCAPE '\\')")
+        params += [like, like, like]
+    return " WHERE " + " AND ".join(clauses), params
 
 
 class TaskDAO:
-    """tasks 表：到点触发、周期排程、失败计数与终态清理。"""
+    """tasks 兼容方法：全部转调 schedules，返回旧字段名。"""
 
     def add_task(self, session_id: str, owner: str | None, owner_name: str | None,
                  due_ts: int, instruction: str, rule: str = "", times: int = 1) -> int:
-        """落一条待触发的任务；due_ts 是下一次到期的 unix 秒（跨时区/重启都比较得动）。
-
-        instruction 是到点交给模型执行的指令，不是到点原样发出去的台词。
-        汇报给谁不是一列：到点那一轮就在排下它的那个会话里说话，要点名谁写进 instruction。
-        """
-        with self._lock, self._conn() as c:
-            cur = c.execute(
-                "INSERT INTO tasks(session_id, owner, owner_name, due_ts, instruction, "
-                "status, created_at, rule, times) VALUES(?,?,?,?,?,?,?,?,?)",
-                (session_id, owner, owner_name,
-                 int(due_ts), instruction, "pending", _now(), rule or "", max(0, int(times))),
-            )
-            return int(cur.lastrowid)
+        """落一条待触发的任务（kind=task，wake=1）。"""
+        text = str(instruction or "")
+        return self.add_schedule(
+            kind="task", source="user", origin="user", scope="session",
+            session_id=session_id, owner=owner, owner_name=owner_name,
+            content=text[:80], action=text, start_ts=int(due_ts), due_ts=int(due_ts),
+            repeat=rule or "", times=max(0, int(times)), wake=True,
+        )
 
     def get_task(self, rid: int) -> dict | None:
-        with self._lock, self._conn() as c:
-            row = c.execute("SELECT * FROM tasks WHERE id=?", (int(rid),)).fetchone()
-        return dict(row) if row else None
+        row = self.get_schedule(rid)
+        return _out(row) if row and row.get("kind") == "task" else None
 
     def list_tasks(self, session_id: str | None = None, status: str | None = "pending",
                    limit: int = 50, offset: int = 0, q: str | None = None) -> list[dict]:
-        """按会话/状态/关键词筛；待触发的按到期时间从近到远，其余按最后一次落定的时间从新到旧。"""
-        where, params = _task_filter(session_id, status, q)
-        order = ("due_ts ASC" if status == "pending" else
-                 "COALESCE(last_fired_at, fired_at, created_at) DESC, due_ts DESC")
-        sql = f"SELECT * FROM tasks{where} ORDER BY {order} LIMIT ? OFFSET ?"
+        where, params = _task_where(session_id, status, q)
+        order = ("due_ts ASC" if _in_status(status) == "pending" else
+                 "COALESCE(last_fired_at, created_at) DESC, due_ts DESC")
+        sql = f"SELECT * FROM schedules{where} ORDER BY {order} LIMIT ? OFFSET ?"
         with self._lock, self._conn() as c:
             rows = c.execute(sql, (*params, int(limit), int(offset))).fetchall()
-        return [dict(r) for r in rows]
+        return [_out(dict(r)) for r in rows]
 
     def count_tasks(self, session_id: str | None = None, status: str | None = "pending",
                     q: str | None = None) -> int:
-        """和 list_tasks 同一份条件——面板要靠它算「还有几页」，不能用另一套口径。"""
-        where, params = _task_filter(session_id, status, q)
+        where, params = _task_where(session_id, status, q)
         with self._lock, self._conn() as c:
-            return c.execute(f"SELECT COUNT(*) FROM tasks{where}", params).fetchone()[0]
+            return int(c.execute(f"SELECT COUNT(*) FROM schedules{where}", params).fetchone()[0])
 
     def task_stats(self, now_ts: int, day_start_ts: int) -> dict:
-        """一次聚合出面板顶部要的数：各状态条数 + 待触发里逾期/今天要跑/周期的条数。"""
+        """面板顶部聚合：状态条数按旧叫法（done→fired）返回。"""
         with self._lock, self._conn() as c:
-            by_status = {r["status"]: int(r["n"]) for r in c.execute(
-                "SELECT status, COUNT(*) AS n FROM tasks GROUP BY status")}
+            raw = {r["status"]: int(r["n"]) for r in c.execute(
+                "SELECT status, COUNT(*) AS n FROM schedules WHERE kind='task' GROUP BY status")}
             p = c.execute(
                 "SELECT COUNT(*) AS n, "
                 "SUM(CASE WHEN due_ts < ? THEN 1 ELSE 0 END) AS overdue, "
                 "SUM(CASE WHEN due_ts >= ? AND due_ts < ? THEN 1 ELSE 0 END) AS today, "
-                "SUM(CASE WHEN rule <> '' THEN 1 ELSE 0 END) AS periodic "
-                "FROM tasks WHERE status='pending'",
-                # 今天从「现在」起算：已经过点的那几条记在 overdue 里，不重复计一次
+                "SUM(CASE WHEN repeat <> '' THEN 1 ELSE 0 END) AS periodic "
+                "FROM schedules WHERE kind='task' AND status='pending'",
                 (int(now_ts), max(int(now_ts), int(day_start_ts)), int(day_start_ts) + 86400),
             ).fetchone()
-        total = sum(by_status.values())
+        by_status = {_STATUS_OUT.get(k, k): v for k, v in raw.items()}
         return {
-            "total": total,
+            "total": sum(by_status.values()),
             "pending": int(p["n"] or 0),
             "overdue": int(p["overdue"] or 0),
             "today": int(p["today"] or 0),
@@ -77,155 +117,129 @@ class TaskDAO:
         }
 
     def due_tasks(self, now_ts: int, limit: int = 20) -> list[dict]:
-        """到期待触发的任务（含停机期间错过的，由调用方按宽限决定跑不跑）。"""
+        """到期待触发的任务（不含已被巡检领走的 running 行）。"""
         with self._lock, self._conn() as c:
             rows = c.execute(
-                "SELECT * FROM tasks WHERE status='pending' AND due_ts<=? "
-                "ORDER BY due_ts ASC LIMIT ?",
-                (int(now_ts), int(limit)),
+                "SELECT * FROM schedules WHERE kind='task' AND status='pending' AND due_ts<=? "
+                "ORDER BY due_ts ASC LIMIT ?", (int(now_ts), int(limit)),
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [_out(dict(r)) for r in rows]
 
     def finish_task(self, rid: int, status: str, fired_at: str | None = None) -> int:
-        """把任务置为 fired / cancelled / expired / failed；只动 pending 的行，返回真正改到的行数。"""
-        with self._lock, self._conn() as c:
-            cur = c.execute(
-                "UPDATE tasks SET status=?, fired_at=? WHERE id=? AND status='pending'",
-                (status, fired_at, int(rid)),
-            )
-            return cur.rowcount
+        return self.finish_schedule(rid, _in_status(status) or status, fired_at)
 
     def complete_task(self, rid: int, fired_at: str) -> int:
-        """周期项排满/算不出下一场时的收尾：这一场也算跑过，然后置 fired 退场。
-
-        和 finish_task 分开，是因为「已跑场数」只有在真跑完的那条路上才该加一格——
-        取消与过期走的还是原来那条。跑成了就把失败计数清零。
-        """
-        with self._lock, self._conn() as c:
-            cur = c.execute(
-                "UPDATE tasks SET status='fired', fired_at=?, fired_count=fired_count+1, "
-                "last_fired_at=?, fail_count=0, last_error=NULL WHERE id=? AND status='pending'",
-                (fired_at, fired_at, int(rid)),
-            )
-            return cur.rowcount
+        """周期项排满/算不出下一场：这一场也算跑过，置 done。"""
+        return self.complete_schedule(rid, fired_at)
 
     def reschedule_task(self, rid: int, next_due_ts: int, fired_at: str) -> int:
-        """周期项跑完一场：记一次并清零失败计数，把到期推到下一场，状态仍是 pending（改不到就说明已被取消）。"""
-        with self._lock, self._conn() as c:
-            cur = c.execute(
-                "UPDATE tasks SET due_ts=?, fired_count=fired_count+1, last_fired_at=?, "
-                "fail_count=0, last_error=NULL WHERE id=? AND status='pending'",
-                (int(next_due_ts), fired_at, int(rid)),
-            )
-            return cur.rowcount
+        return self.reschedule_schedule(rid, int(next_due_ts), fired_at)
 
     def skip_task(self, rid: int, next_due_ts: int) -> int:
-        """周期项错过宽限：只把到期推到下一场——错过的那几场不算跑过。"""
-        with self._lock, self._conn() as c:
-            cur = c.execute(
-                "UPDATE tasks SET due_ts=? WHERE id=? AND status='pending'",
-                (int(next_due_ts), int(rid)),
-            )
-            return cur.rowcount
+        return self.skip_schedule(rid, int(next_due_ts))
 
     def fail_task(self, rid: int, error: str, max_failures: int) -> dict:
-        """一次没跑成：记一笔失败次数与原因，连着失败到上限就置 failed 退场。
-
-        不到上限时行仍是 pending，由巡检下一轮重试（超宽限自然过期）；
-        到了上限就不再占着 pending 反复烧请求，要恢复得在面板上改时间重新排。
-        """
-        with self._lock, self._conn() as c:
-            row = c.execute(
-                "SELECT fail_count FROM tasks WHERE id=? AND status='pending'", (int(rid),)
-            ).fetchone()
-            if row is None:
-                return {"count": 0, "terminal": False}
-            count = int(row["fail_count"] or 0) + 1
-            terminal = count >= max(1, int(max_failures))
-            reason = (error or "")[:200]
-            if terminal:
-                c.execute(
-                    "UPDATE tasks SET fail_count=?, last_error=?, status='failed', fired_at=? "
-                    "WHERE id=?", (count, reason, _now(), int(rid)))
-            else:
-                c.execute("UPDATE tasks SET fail_count=?, last_error=? WHERE id=?",
-                          (count, reason, int(rid)))
-        return {"count": count, "terminal": terminal}
+        res = self.fail_schedule(rid, error, max_failures)
+        return {"count": res["count"], "terminal": res["terminal"]}
 
     def update_task(self, rid: int, due_ts: int | None = None,
                     instruction: str | None = None) -> int:
-        """面板改时间/指令：只动还在排的和失败退场的行，其余终态改不了（改历史等于伪造发生过的事）。
-
-        改一次就是重新排上：failed 的行回到 pending，失败计数跟着清零。
-        """
-        sets, params = [], []
+        """面板改时间/指令：只动还在排的和失败退场的行，改一次就是重新排上。"""
+        sets = ["status='pending'", "fail_count=0", "last_error=NULL", "last_fired_at=NULL"]
+        params: list = []
         if due_ts is not None:
-            sets.append("due_ts=?")
-            params.append(int(due_ts))
+            sets += ["due_ts=?", "start_ts=?"]
+            params += [int(due_ts), int(due_ts)]
         if instruction is not None:
-            sets.append("instruction=?")
-            params.append(instruction)
-        if not sets:
+            sets += ["content=?", "action=?"]
+            params += [str(instruction)[:80], str(instruction)]
+        if len(sets) == 4:
             return 0
-        sets += ["status='pending'", "fail_count=0", "last_error=NULL", "fired_at=NULL"]
-        params.append(int(rid))
+        sets.append("updated_at=?")
+        params += [_now(), int(rid)]
         with self._lock, self._conn() as c:
             cur = c.execute(
-                f"UPDATE tasks SET {', '.join(sets)} WHERE id=? AND status IN ('pending','failed')",
-                params)
+                f"UPDATE schedules SET {', '.join(sets)} "
+                "WHERE id=? AND kind='task' AND status IN ('pending','failed')", params)
             return cur.rowcount
 
     def delete_task(self, rid: int) -> int:
-        """物理删掉一行（面板「删除」和 CLI 用）；取消才是让它不再触发的动作，删除只清记录。"""
         with self._lock, self._conn() as c:
-            cur = c.execute("DELETE FROM tasks WHERE id=?", (int(rid),))
+            cur = c.execute("DELETE FROM schedules WHERE id=? AND kind='task'", (int(rid),))
             return cur.rowcount
 
     def delete_terminal_before(self, cutoff: str) -> int:
-        """删掉落定时间早于 cutoff 的终态行（保留天数到了就退场，pending 永不参与）。"""
         with self._lock, self._conn() as c:
             cur = c.execute(
-                "DELETE FROM tasks WHERE status<>'pending' "
-                "AND COALESCE(last_fired_at, fired_at, created_at) <= ?", (cutoff,))
+                "DELETE FROM schedules WHERE kind='task' AND status NOT IN ('pending','running') "
+                "AND COALESCE(last_fired_at, created_at) <= ?", (cutoff,))
             return cur.rowcount
 
     def delete_oldest_terminal(self, n: int) -> int:
-        """从最旧的终态行开始删 n 条，用于总量上限腾地方。"""
         if n <= 0:
             return 0
         with self._lock, self._conn() as c:
             ids = [r["id"] for r in c.execute(
-                "SELECT id FROM tasks WHERE status<>'pending' "
-                "ORDER BY COALESCE(last_fired_at, fired_at, created_at) ASC LIMIT ?", (int(n),))]
+                "SELECT id FROM schedules WHERE kind='task' "
+                "AND status NOT IN ('pending','running') "
+                "ORDER BY COALESCE(last_fired_at, created_at) ASC LIMIT ?", (int(n),))]
             if not ids:
                 return 0
-            c.executemany("DELETE FROM tasks WHERE id=?", [(i,) for i in ids])
+            c.executemany("DELETE FROM schedules WHERE id=?", [(i,) for i in ids])
             return len(ids)
 
     def purge_tasks(self, session_id: str | None = None, status: str | None = None,
-                        before_ts: int | None = None) -> int:
-        """面板/CLI 的批量清理：只碰终态行；条件全空时删 0 条（整库清空不靠这条路）。
-
-        before_ts 卡的是「落定时间」（last_fired_at / fired_at / created_at）而不是到期时间：
-        一条任务过期后可能还挂着旧 due_ts，按到期时间清会把刚取消的行也带走。
-        """
-        if not any((session_id, status, before_ts)):
+                    before_ts: int | None = None) -> int:
+        """只碰终态行；条件全空或指定 pending 时不动。"""
+        if not any((session_id, status, before_ts)) or status == "pending":
             return 0
-        if status == "pending":
-            return 0  # 待触发的行要退场得走「取消」，清理不替人删掉还没跑的东西
-        where = ["status<>'pending'"]
+        where = ["kind='task'", "status NOT IN ('pending','running')"]
         params: list = []
         if session_id:
             where.append("session_id=?")
             params.append(session_id)
-        if status:
+        st = _in_status(status)
+        if st:
             where.append("status=?")
-            params.append(status)
+            params.append(st)
         if before_ts:
-            where.append("COALESCE(last_fired_at, fired_at, created_at) <= ?")
+            where.append("COALESCE(last_fired_at, created_at) <= ?")
             params.append(datetime.fromtimestamp(int(before_ts)).strftime("%Y-%m-%d %H:%M:%S"))
         sql = " AND ".join(where)
         with self._lock, self._conn() as c:
-            n = c.execute(f"SELECT COUNT(*) FROM tasks WHERE {sql}", params).fetchone()[0]
-            c.execute(f"DELETE FROM tasks WHERE {sql}", params)
+            n = int(c.execute(f"SELECT COUNT(*) FROM schedules WHERE {sql}", params).fetchone()[0])
+            c.execute(f"DELETE FROM schedules WHERE {sql}", params)
         return n
+
+    def migrate_tasks_to_schedules(self) -> int:
+        """把旧 tasks 行灌进 schedules，按 id 水位可重复执行；旧表只读不删。"""
+        with self._lock, self._conn() as c:
+            row = c.execute("SELECT v FROM meta WHERE k='tasks_migrated_id'").fetchone()
+            watermark = int(row["v"] or 0) if row else 0
+            rows = c.execute("SELECT * FROM tasks WHERE id>? ORDER BY id ASC",
+                             (watermark,)).fetchall()
+            for r in rows:
+                d = dict(r)
+                status = _STATUS_IN.get(d.get("status"), d.get("status") or "pending")
+                instruction = str(d.get("instruction") or "")
+                c.execute(
+                    "INSERT INTO schedules(kind, source, origin, scope, session_id, owner, "
+                    "owner_name, content, action, start_ts, end_ts, due_ts, repeat, times, "
+                    "fired_count, wake, visibility, status, last_fired_at, fail_count, "
+                    "last_error, created_at, updated_at) "
+                    "VALUES('task','user','user','session',?,?,?,?,?,?,NULL,?,?,?,?,1,'public',"
+                    "?,?,?,?,?,?)",
+                    (d.get("session_id"), d.get("owner"), d.get("owner_name"),
+                     instruction[:80], instruction, int(d.get("due_ts") or 0),
+                     int(d.get("due_ts") or 0), d.get("rule") or "",
+                     max(1, int(d.get("times") or 1)), int(d.get("fired_count") or 0),
+                     status, d.get("fired_at"), int(d.get("fail_count") or 0),
+                     d.get("last_error"), d.get("created_at") or _now(), _now()),
+                )
+            if rows:
+                c.execute(
+                    "INSERT INTO meta(k, v) VALUES('tasks_migrated_id', ?) "
+                    "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                    (str(int(rows[-1]["id"])),),
+                )
+        return len(rows)

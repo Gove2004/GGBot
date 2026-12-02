@@ -212,7 +212,7 @@ async def test_tick_once_and_states():
     assert await tasks.tick() == 1
     assert ran.calls == [(GROUP, rid, "查一下开奖号码，@小刚 告诉他")], ran.calls
     row = storage.get_task(rid)
-    assert row["status"] == "fired" and row["fired_count"] == 0, row
+    assert row["status"] == "fired" and row["fired_count"] == 1, row
     assert row["fired_at"], row
 
     # 模型判断没什么可说：这一场照样算跑过，只是没发东西

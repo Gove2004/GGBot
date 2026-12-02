@@ -309,17 +309,21 @@ class InboundOrchestrator:
 
     # ---------- 回合外：定时任务 ----------
 
-    async def run_task(self, sid: str, task: dict) -> str:
-        """任务到点就跑一个完整回合（决策层组装上下文、模型调工具），返回这一场的结果状态。
+    async def run_schedule(self, sid: str, schedule: dict) -> str:
+        """日程到点就跑一个完整回合（决策层组装上下文、模型调工具），返回这一场的结果状态。
 
         真发出去了才把上线倒计时压到半分钟内：有人回这句话时不用等整个离线周期。
         积压交给正常的上线流程读，这里不抢读，免得把还没回的消息标成已读。
         """
         st = self.state_of(sid)
-        state = await self.decision.run_task(sid, task, st)
+        state = await self.decision.run_schedule(sid, schedule, st)
         if state == "sent" and not st.is_online:
             st.hurry_online(TASK_ONLINE_WITHIN_SEC)
         return state
+
+    async def run_task(self, sid: str, task: dict) -> str:
+        """旧名保留一个版本，阶段 5 删。"""
+        return await self.run_schedule(sid, task)
 
     # ---------- 面板 ----------
 

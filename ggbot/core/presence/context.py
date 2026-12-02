@@ -19,7 +19,7 @@ from ggbot.util.media import media_kind_label
 from ggbot.util.session import SYSTEM_SESSION_ID, oid8, session_label
 
 from ggbot.core.presence import day_script
-from ggbot.core.presence.defaults import SYSTEM_TEMPLATE, TASK_BLOCK
+from ggbot.core.presence.defaults import SCHEDULE_BLOCK, SYSTEM_TEMPLATE
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -131,14 +131,24 @@ def fmt_user_messages(msgs: list[dict], *, pipe: bool = False,
     return "\n".join(lines)
 
 
-def fmt_task(task: dict) -> str:
-    """任务到点的本轮输入：编号、触发时刻与当初写下的指令。
+def fmt_schedule(row: dict) -> str:
+    """日程到点的本轮输入：编号、触发时刻与要记录/执行的正文。
 
     触发时刻直接给出来，模型存带日期的键（kv_set）时不必再为「今天几号」多跑一次 time。
-    没有「通知对象」这一栏：到点就是在这个会话里说话，要点名谁写在指令里。
+    没有「通知对象」这一栏：到点就是在这个会话里说话，要点名谁写在 action 里。
     """
-    return (f"任务 #{task.get('id')} · {datetime.now():%Y-%m-%d %H:%M}\n"
-            f"指令: {task.get('instruction') or ''}")
+    due = datetime.fromtimestamp(int(row["due_ts"])) if row.get("due_ts") else datetime.now()
+    content = str(row.get("content") or row.get("instruction") or "").strip()
+    action = str(row.get("action") or "").strip()
+    lines = [f"日程 #{row.get('id')} · {due:%Y-%m-%d %H:%M}", f"日程：{content}"]
+    if action and action != content:
+        lines.append(f"要做的事：{action}")
+    return "\n".join(lines)
+
+
+# 旧名保留一个版本，阶段 5 删
+def fmt_task(task: dict) -> str:
+    return fmt_schedule(task)
 
 
 def fmt_archive(msgs: list[dict]) -> str:
@@ -317,7 +327,7 @@ class ContextBuilder:
                 for h in recent:
                     add_line(h)
         if task:
-            tail = TASK_BLOCK + fmt_task(task)
+            tail = SCHEDULE_BLOCK + fmt_schedule(task)
         else:
             body = fmt_user_messages(msgs, pipe=self.pipe_format, prev_date=prev_date)
             tail = "你收到了一条新消息（只回应这里的内容）\n" + body

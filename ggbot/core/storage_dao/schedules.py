@@ -64,6 +64,27 @@ class ScheduleDAO:
             rows = c.execute(sql, (*params, int(limit), int(offset))).fetchall()
         return [dict(r) for r in rows]
 
+    def delete_schedule_history_before(self, cutoff: str) -> int:
+        """删掉落定时间早于 cutoff 的终态日程（plan/task 都算）；pending/running 永不参与。"""
+        with self._lock, self._conn() as c:
+            cur = c.execute(
+                "DELETE FROM schedules WHERE status NOT IN ('pending','running') "
+                "AND COALESCE(last_fired_at, created_at) <= ?", (cutoff,))
+            return int(cur.rowcount)
+
+    def delete_oldest_schedule_history(self, n: int) -> int:
+        """从最旧的终态日程开始删 n 条，用于总量上限腾地方。"""
+        if n <= 0:
+            return 0
+        with self._lock, self._conn() as c:
+            ids = [r["id"] for r in c.execute(
+                "SELECT id FROM schedules WHERE status NOT IN ('pending','running') "
+                "ORDER BY COALESCE(last_fired_at, created_at) ASC LIMIT ?", (int(n),))]
+            if not ids:
+                return 0
+            c.executemany("DELETE FROM schedules WHERE id=?", [(i,) for i in ids])
+            return len(ids)
+
     def count_schedules(self, session_id: str | None = None, status: str | None = "pending",
                         kind: str | None = None, q: str | None = None,
                         from_ts: int | None = None, to_ts: int | None = None) -> int:
@@ -184,13 +205,36 @@ class ScheduleDAO:
             )
             return int(cur.rowcount)
 
+    def release_schedule(self, rid: int, lease_token: str | None = None) -> int:
+        """把本次领取放回 pending，不算失败：频控拦住的那一场下一轮还能再试。"""
+        sql = ("UPDATE schedules SET status='pending', lease_token=NULL, lease_until=NULL, "
+               "updated_at=? WHERE id=? AND status='running'")
+        params: list = [_now(), int(rid)]
+        if lease_token:
+            sql += " AND lease_token=?"
+            params.append(lease_token)
+        with self._lock, self._conn() as c:
+            return int(c.execute(sql, params).rowcount)
+
+    def skip_schedule(self, rid: int, next_due_ts: int,
+                      lease_token: str | None = None) -> int:
+        """周期项错过宽限：只推进到下一场，不算跑过，也不记失败。"""
+        sql = ("UPDATE schedules SET due_ts=?, status='pending', lease_token=NULL, "
+               "lease_until=NULL, updated_at=? WHERE id=? AND status IN ('pending','running')")
+        params: list = [int(next_due_ts), _now(), int(rid)]
+        if lease_token:
+            sql += " AND lease_token=?"
+            params.append(lease_token)
+        with self._lock, self._conn() as c:
+            return int(c.execute(sql, params).rowcount)
+
     def reschedule_schedule(self, rid: int, next_due_ts: int,
                             fired_at: str | None = None,
                             lease_token: str | None = None) -> int:
         """周期场次成功收尾：推进 due_ts，回到 pending。"""
         sql = ("UPDATE schedules SET due_ts=?, fired_count=fired_count+1, last_fired_at=?, "
                "fail_count=0, last_error=NULL, status='pending', lease_token=NULL, "
-               "lease_until=NULL, updated_at=? WHERE id=? AND status='running'")
+               "lease_until=NULL, updated_at=? WHERE id=? AND status IN ('pending','running')")
         params: list = [int(next_due_ts), fired_at or _now(), _now(), int(rid)]
         if lease_token:
             sql += " AND lease_token=?"
@@ -203,7 +247,7 @@ class ScheduleDAO:
         """一次性/排满的场次成功收尾：置 done。"""
         sql = ("UPDATE schedules SET status='done', fired_count=fired_count+1, "
                "last_fired_at=?, fail_count=0, last_error=NULL, lease_token=NULL, "
-               "lease_until=NULL, updated_at=? WHERE id=? AND status='running'")
+               "lease_until=NULL, updated_at=? WHERE id=? AND status IN ('pending','running')")
         params: list = [fired_at or _now(), _now(), int(rid)]
         if lease_token:
             sql += " AND lease_token=?"

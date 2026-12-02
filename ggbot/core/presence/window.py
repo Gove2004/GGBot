@@ -302,12 +302,16 @@ class WindowOrchestrator:
         ids = self.storage.list_backlog_ids(sid, exclude_msg_id)
         return self.storage.mark_backlog_read(ids)
 
-    async def run_task(self, sid: str, task: dict) -> str:
+    async def run_schedule(self, sid: str, schedule: dict) -> str:
         await self.open("task", sid)
-        state = await self.decision.run_task(sid, task, None)
+        state = await self.decision.run_schedule(sid, schedule, None)
         if state == "sent":
             self._extend()
         return state
+
+    async def run_task(self, sid: str, task: dict) -> str:
+        """旧名保留一个版本，阶段 5 删。"""
+        return await self.run_schedule(sid, task)
 
     # ---------- 面板 ----------
 

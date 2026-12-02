@@ -148,10 +148,12 @@ class SessionDAO:
         """
         with self._lock, self._conn() as c:
             n = c.execute("SELECT COUNT(*) FROM messages WHERE session_id=?", (session_id,)).fetchone()[0]
-            t = c.execute("SELECT COUNT(*) FROM tasks WHERE session_id=?", (session_id,)).fetchone()[0]
+            t = c.execute("SELECT COUNT(*) FROM schedules WHERE session_id=?",
+                          (session_id,)).fetchone()[0]
             c.execute("DELETE FROM messages WHERE session_id=?", (session_id,))
             c.execute("DELETE FROM reply_anchors WHERE session_id=?", (session_id,))
             c.execute("DELETE FROM sends WHERE session_id=?", (session_id,))
             c.execute("DELETE FROM tasks WHERE session_id=?", (session_id,))
+            c.execute("DELETE FROM schedules WHERE session_id=?", (session_id,))
             c.execute("DELETE FROM sessions WHERE id=?", (session_id,))
         return {"messages": n, "tasks": t}
