@@ -3,7 +3,7 @@
 - `schedule_add` 记一条到点要做的事或安排，默认 kind=task、wake=true；
 - `schedule_list` / `schedule_del` 看和删；
 - 巡检用事务领取（claim_due + lease），多进程也只跑一场；
-- 到点先往系统会话写一条 `时间|系统0000|日程状态|…` / `日程任务`，msg_id 幂等，
+- 到点先往系统会话写一条 `时间|系统#0000|日程状态|…` / `日程任务`，msg_id 幂等，
   重启或重复 tick 不会重复记录；
 - `wake=false` 且没有 action 的 plan 只记录，不开模型回合。
 """

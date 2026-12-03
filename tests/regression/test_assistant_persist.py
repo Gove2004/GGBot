@@ -91,13 +91,13 @@ async def test_context_split():
 
     msgs = captured["messages"]
     assert msgs[1] == {"role": "user",
-                       "content": "[00:10] [私聊CTXUSER0] [CTXUSER0] 旧问题A"}, msgs[1]
+                       "content": "[00:10] [私聊#CTXU] [CTXU] 旧问题A"}, msgs[1]
     assert msgs[2] == {"role": "assistant",
-                       "content": "[00:11] [私聊CTXUSER0] [我] 旧回答A"}, msgs[2]
+                       "content": "[00:11] [私聊#CTXU] [我] 旧回答A"}, msgs[2]
     assert msgs[3] == {"role": "user",
-                       "content": "[00:12] [私聊CTXUSER0] [CTXUSER0] 旧问题B"}, msgs[3]
+                       "content": "[00:12] [私聊#CTXU] [CTXU] 旧问题B"}, msgs[3]
     assert msgs[-1]["content"].startswith("你收到了一条新消息"), msgs[-1]
-    assert "[00:14] [私聊CTXUSER0] [CTXUSER0] (艾特了你) 新问题C" in msgs[-1]["content"], msgs[-1]
+    assert "[00:14] [私聊#CTXU] [CTXU] (艾特了你) 新问题C" in msgs[-1]["content"], msgs[-1]
     assert "新问题C" in msgs[-1]["content"] and "旧问题A" not in msgs[-1]["content"], msgs[-1]
     print("[PASS] context_split  历史与本轮分开，待处理的那条只出现在本轮")
     storage.close()

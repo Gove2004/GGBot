@@ -156,14 +156,14 @@ def subject_key(name: str | None) -> str | None:
     return s[:40] or None
 
 
-_SUBJECT_TAG_RE = re.compile(r"^(?P<name>.*?)[#＃](?P<tag>[0-9A-Fa-f]{6,12})$")
+_SUBJECT_TAG_RE = re.compile(r"^(?P<name>.*?)[#＃](?P<tag>[0-9A-Fa-f]{4,12})$")
 
 
 def split_subject_label(name: str | None) -> tuple[str | None, str | None]:
     """拆「昵称#短id」：返回 (展示名, id 前缀)。没有标签时 id 为 None。
 
-    上下文里的人是 `小明#54019C24`；记忆的 subject 只存展示名，稳定 id 另存 subject_id。
-    只在尾巴确实是 6~12 位十六进制时才认作标签，避免把「C#入门」这类正常昵称拆坏。
+    上下文里的人是 `小明#5401`；记忆的 subject 只存展示名，稳定 id 另存 subject_id。
+    只在尾巴确实是 4~12 位十六进制时才认作标签，避免把「C#入门」这类正常昵称拆坏。
     """
     s = " ".join(str(name or "").split()).strip()
     if not s:

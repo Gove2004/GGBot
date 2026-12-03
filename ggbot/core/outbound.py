@@ -176,7 +176,7 @@ class Outbound:
         def repl(m: re.Match) -> str:
             openid = self.storage.find_sender_openid(m.group("name"), sid, m.group("tag"))
             # 查不到（退群、短 id 对不上、同名歧义）时只回退昵称，不能把
-            # #8位id 原样漏进正文——那是内部身份，不是用户可见的文本。
+            # #4位id 原样漏进正文——那是内部身份，不是用户可见的文本。
             return f'<qqbot-at-user id="{openid}" />' if openid else f"@{m.group('name')}"
 
         return AT_NAME_RE.sub(repl, content)

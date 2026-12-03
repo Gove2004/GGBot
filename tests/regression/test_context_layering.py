@@ -41,8 +41,8 @@ async def main():
 
     # ---------- 场景一：最后一条历史就在当前会话 → 不重复 ----------
     st = make_storage("ctx1.db")
-    sid_a = st.get_or_create_session("group:LAYERA", "group")
-    sid_b = st.get_or_create_session("group:LAYERB", "group")
+    sid_a = st.get_or_create_session("group:LAYA", "group")
+    sid_b = st.get_or_create_session("group:LAYB", "group")
     st.add_message(sid_a, "user", "u1", "A-1", read_state="read", reply_state="answered",
                    sender_name="小明", ts="2026-11-30 00:01:00")
     st.add_message(sid_b, "user", "u2", "B-1", read_state="read", reply_state="answered",
@@ -65,11 +65,11 @@ async def main():
     check("first_system", asm.messages[0]["role"], "system")
     check("last_is_tail", asm.messages[-1]["content"].startswith("你收到了一条新消息"), True)
     check("other_session_user_kept",
-          any(c.startswith("[00:02] [群聊LAYERB] [小红#u2] B-1") for c in contents), True)
+          any(c.startswith("[00:02] [群聊#LAYB] [小红#u2] B-1") for c in contents), True)
     check("other_session_assistant_dropped",
           any("B-答" in c for c in contents), False)
     check("current_session_assistant_kept",
-          any("[00:04] [群聊LAYERA] [我] A-答" in c for c in contents), True)
+          any("[00:04] [群聊#LAYA] [我] A-答" in c for c in contents), True)
     # 时间顺序不重排：A-1 → B-1 → A-答 → B-2 → A-2
     order = [i for i, c in enumerate(contents)
              if "A-1" in c or "A-答" in c or "A-2" in c or "B-1" in c or "B-2" in c]
@@ -81,8 +81,8 @@ async def main():
 
     # ---------- 场景二：别群消息排在当前会话之后 → 尾部重复当前会话最近一段 ----------
     st2 = make_storage("ctx2.db")
-    sid_x = st2.get_or_create_session("group:TAILA", "group")
-    sid_y = st2.get_or_create_session("group:TAILB", "group")
+    sid_x = st2.get_or_create_session("group:TAIL", "group")
+    sid_y = st2.get_or_create_session("group:TAI2", "group")
     st2.add_message(sid_x, "user", "tx", "X-1", read_state="read", reply_state="answered",
                     sender_name="小甲", ts="2026-11-30 00:01:00")
     st2.add_message(sid_x, "assistant", "bot", "X-答", read_state="read", reply_state="none",
@@ -103,7 +103,7 @@ async def main():
     check("tail_scene_last_history_is_other", "Y-2" in contents2[hint_at - 1], True)
     check("tail_repeat_has_hint", True, True)
     check("tail_repeat_current_repeated",
-          any(c.startswith("[00:02] [群聊TAILA] [我] X-答") for c in contents2), True)
+          any(c.startswith("[00:02] [群聊#TAIL] [我] X-答") for c in contents2), True)
     check("tail_repeat_count", sum("X-答" in c for c in contents2), 2)
     check("tail_repeat_other_assistant_dropped", any("Y-答" in c for c in contents2), False)
     st2.close()

@@ -16,7 +16,7 @@ from datetime import datetime
 
 from ggbot.core.storage_meta import READ_READ, REPLY_NONE
 from ggbot.util.media import media_kind_label
-from ggbot.util.session import SYSTEM_SESSION_ID, oid8, session_label
+from ggbot.util.session import SYSTEM_SESSION_ID, oid4, session_label
 
 from ggbot.core.presence import day_script
 from ggbot.core.presence.defaults import SCHEDULE_BLOCK, SYSTEM_TEMPLATE
@@ -28,13 +28,13 @@ TAIL_REPEAT_LIMIT = 12
 
 
 def sender_label(m: dict) -> str:
-    """发送者展示名 + 稳定的 8 位 id 尾巴：`小明#54019C24`。
+    """发送者展示名 + 稳定的 4 位 id 尾巴：`小明#5401`。
 
     昵称是别人随时能改、也能撞车的字符串，只靠它会把两个人认成一个人、把同一个人认成两个人；
-    openid 的前 8 位不变，所以同一个人前后几轮始终是同一个标签。没有昵称时只留 id，不写成 `id#id`。
+    openid 的前 4 位不变，所以同一个人前后几轮始终是同一个标签。没有昵称时只留 id，不写成 `id#id`。
     """
     name = (m.get("sender_name") or "").strip()
-    tag = oid8(m.get("sender"))
+    tag = oid4(m.get("sender"))
     if not name:
         return tag or "unknown"
     return f"{name}#{tag}" if tag else name
@@ -54,12 +54,7 @@ def fmt_time(ts) -> str:
 
 def session_tag(sid: str | None) -> str:
     """四段式历史的会话字段：群聊#abcd / 私聊#abcd。"""
-    label = session_label(sid)
-    if label.startswith("群聊"):
-        return "群聊#" + label[2:]
-    if label.startswith("私聊"):
-        return "私聊#" + label[2:]
-    return label
+    return session_label(sid)
 
 
 def _date_of(ts) -> str:
@@ -303,7 +298,7 @@ class ContextBuilder:
                                  "content": f"[{stamp}] [{where}] [我] {h['content']}"})
 
         # v5.5：每次组装上下文时，在 start 注入一条独立消息（不写入历史表、不占历史窗口），
-        # 格式 `时间|系统0000|日程状态|事件`；同时把它记进系统会话，面板里可以回看。
+        # 格式 `时间|系统#0000|日程状态|事件`；同时把它记进系统会话，面板里可以回看。
         block, life = self.life_snapshot()
         if life:
             try:

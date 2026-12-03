@@ -99,8 +99,8 @@ async def main():
                                           "content": "在吗", "session_id": "group:C",
                                           "ts": "2026-11-30 00:14:00"}], overflow=0)
     assert asm.messages[-1]["content"].startswith("你收到了一条新消息")
-    assert "[00:14] [群聊C] [小星#u9] 在吗" in asm.messages[-1]["content"], asm.messages[-1]
-    assert asm.messages[1]["content"] == "[00:10] [群聊C] [小星#u9] 旧消息", asm.messages[1]
+    assert "[00:14] [群聊#C] [小星#u9] 在吗" in asm.messages[-1]["content"], asm.messages[-1]
+    assert asm.messages[1]["content"] == "[00:10] [群聊#C] [小星#u9] 旧消息", asm.messages[1]
     assert all(m["role"] != "system" for m in asm.messages[1:]), "上下文里不再有记忆段"
     print("OK 记忆不再固定注入：上下文只有历史与本轮消息，新消息带 [时:分]")
 

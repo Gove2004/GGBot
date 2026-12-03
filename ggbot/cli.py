@@ -22,8 +22,8 @@
     .venv\\Scripts\\python -m ggbot.cli schedule purge --status done --yes
     .venv\\Scripts\\python -m ggbot.cli schedule sweep --yes
 
-会话引用支持：完整 id（group:... / c2c:...）、8 位标签（群1A2B3C4D / 私聊1A2B3C4D）、
-openid 前缀（1A2B3C4D）。配置了 embedding 时记忆检索为语义检索，否则按关键词匹配。
+会话引用支持：完整 id（group:... / c2c:...）、4 位标签（群聊#1A2B / 私聊#3C4D）、
+openid 前缀（1A2B）。配置了 embedding 时记忆检索为语义检索，否则按关键词匹配。
 记忆分两类：profile（某个人的当前状态，同一件事的新说法改写旧的）、
 event（发生过的一件事，到期或被推翻就消失）。
 日程分两种：一次性，和带周期的（每天/工作日/每周/每月/每隔多久）——排日程本身只在对话里做，
@@ -70,10 +70,20 @@ def _confirm(prompt: str) -> bool:
         return False
 
 
-def _resolve_session(storage: Storage, ref: str) -> str:
+def _session_ref(ref: str) -> str:
+    """把旧写法（群聊1A2B3C4D）补成新标签（群聊#1A2B3C4D），其余原样。"""
     ref = (ref or "").strip()
+    for p in ("群聊", "私聊", "系统"):
+        if ref.startswith(p) and "#" not in ref:
+            return p + "#" + ref[len(p):]
+    return ref
+
+
+def _resolve_session(storage: Storage, ref: str) -> str:
+    ref = _session_ref(ref)
     if not ref:
         raise SystemExit("会话引用不能为空")
+    ref_low = ref.lower()
     sessions = storage.list_sessions(1000)
     for s in sessions:
         if s["id"] == ref:
@@ -81,7 +91,8 @@ def _resolve_session(storage: Storage, ref: str) -> str:
     matches = [
         s["id"]
         for s in sessions
-        if session_label(s["id"]) == ref or s["id"].split(":", 1)[-1].startswith(ref)
+        if session_label(s["id"]).lower() == ref_low
+        or s["id"].split(":", 1)[-1].lower().startswith(ref_low.lstrip("#"))
     ]
     if len(matches) == 1:
         return matches[0]

@@ -3,7 +3,7 @@
 - 事件：群@（on_group_at_message_create）、单聊（on_c2c_message_create）、群全量（on_group_message_create）
 - 富媒体附件（图片/语音/视频/文件）下载到 temp/ 并记录公网 URL（可转发）
 - 发送：文本被动回复（msg_id + 递增 msg_seq）、富媒体上传（base64 file_data → file_info → msg_type=7）
-- 日志：发送者显示 QQ 昵称 + openid 前 8 位（事件未带昵称时只显示 8 位 id），引用消息显示为
+- 日志：发送者显示 QQ 昵称 + openid 前 4 位（事件未带昵称时只显示 4 位 id），引用消息显示为
   [引用 被引内容] 正文；不调用名称解析接口，无白名单/网络依赖
 """
 
@@ -29,7 +29,7 @@ from ggbot.core.runtime_stats import runtime
 from ggbot.llm.vision import VisionClient
 from ggbot.util.logging_setup import clip
 from ggbot.util.media import attach_marker, human_size, media_id, media_kind_label
-from ggbot.util.session import oid8, session_label
+from ggbot.util.session import oid4, session_label
 
 logger = logging.getLogger("ggbot.bot")
 
@@ -55,7 +55,7 @@ def _face_text(match: re.Match) -> str:
 def clean_content(content: str, mentions=None, bot_openid: str = "") -> str:
     """剥离 QQ 富文本标记：表情还原为文字，@ 还原为 @昵称（自己则去掉）。
 
-    mentions 携带 id/username；没有昵称时用 8 位 id 兜底。
+    mentions 携带 id/username；没有昵称时用 4 位 id 兜底。
     """
     text = FACE_RE.sub(_face_text, content or "")
     names: dict[str, str] = {}
@@ -74,7 +74,7 @@ def clean_content(content: str, mentions=None, bot_openid: str = "") -> str:
         if own and mid == own:
             return ""
         name = names.get(mid)
-        return f"@{name}" if name else f"@{raw[:8]}"
+        return f"@{name}" if name else f"@{raw[:4]}"
 
     text = AT_RE.sub(_at, text)
     return re.sub(r"\s+", " ", text).strip()
@@ -341,8 +341,8 @@ class QQBot(botpy.Client):
 
     @staticmethod
     def _who(message) -> str:
-        """日志里的发送者：昵称/8 位 openid（没有昵称时只显示 openid）。"""
-        uid = oid8(getattr(message.author, "member_openid", None)
+        """日志里的发送者：昵称/4 位 openid（没有昵称时只显示 openid）。"""
+        uid = oid4(getattr(message.author, "member_openid", None)
                    or getattr(message.author, "user_openid", None))
         name = (getattr(message, "username", "") or "").strip()
         return f"{name}/{uid}" if name and uid else (name or uid or "unknown")
@@ -445,11 +445,11 @@ class QQBot(botpy.Client):
             self.cfg.set_by_path("bot_openid", mid)
             self.cfg.save()
             if not self._mentioned_self(message):
-                logger.warning("学习到的 bot_openid 未通过回验，已撤销: %s", oid8(mid))
+                logger.warning("学习到的 bot_openid 未通过回验，已撤销: %s", oid4(mid))
                 self.cfg.set_by_path("bot_openid", "")
                 self.cfg.save()
                 return
-            logger.info("已学习本机器人 openid=%s（写入 config bot_openid）", oid8(mid))
+            logger.info("已学习本机器人 openid=%s（写入 config bot_openid）", oid4(mid))
         except Exception as e:  # noqa: BLE001
             logger.warning("学习 bot_openid 失败: %s", e)
 

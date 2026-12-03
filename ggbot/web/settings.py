@@ -89,7 +89,7 @@ async def set_actor(body: ActorIn, request: Request):
         raise HTTPException(status_code=400, detail=f"等级需在 0-{LEVEL_MAX} 之间")
     perms = p.perms()
     row = perms.set_level(openid, body.level, note=body.note, name=body.name)
-    logger.info("Web 权限设置 %s = L%d %s", openid[:8], row.get("level"),
+    logger.info("Web 权限设置 %s = L%d %s", openid[:4], row.get("level"),
                 LEVEL_NAMES.get(clamp_level(row.get("level")), ""))
     return {"ok": True, "actor": row}
 

@@ -25,7 +25,7 @@ class LLMError(RuntimeError):
 
 
 def session_extra(session: str | None) -> dict:
-    """日志「会话」列：调用方传入 8 位标签时归到该会话，否则沿用默认（系统）。"""
+    """日志「会话」列：调用方传入会话标签时归到该会话，否则沿用默认（系统）。"""
     return {"session": session} if session else {}
 
 
@@ -127,7 +127,7 @@ class LLMClient:
 
         base_len：messages 中属于「历史」的前缀长度，其余视为「新增」
         （本轮消息与工具往返），用于请求行的三段拆解；
-        session 是 8 位会话标签，让 tokens/费用行归到同一会话。
+        session 是会话标签（`群聊#1A2B`），让 tokens/费用行归到同一会话。
         """
         kwargs = self._kwargs(messages, tools, tool_choice)
         parts = self._request_parts(messages, tools, base_len)

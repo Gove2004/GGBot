@@ -131,7 +131,7 @@ def test_new_and_in_process():
         route(probe_bot(st), "m2")
 
     rows = collect(first)
-    assert [t for _, t in rows if t.startswith("收到 [")] == ["收到 [小明/54019C24] @=1: 再说一遍"], rows
+    assert [t for _, t in rows if t.startswith("收到 [")] == ["收到 [小明/5401] @=1: 再说一遍"], rows
     assert not [t for _, t in rows if "重复" in t], rows
 
     def again():

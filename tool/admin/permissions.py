@@ -1,7 +1,7 @@
 """权限管理：归属者调整成员等级（grant / revoke / list / help）。
 
 - 只有 L5 能调用：执行器按门槛拦截，工具内部再校验一次，避免门槛被下调后越权；
-- 身份只来自本轮消息发送者（ctx.actor），目标成员按昵称 / 8 位 id / 完整 openid 匹配；
+- 身份只来自本轮消息发送者（ctx.actor），目标成员按昵称 / 4 位 id / 完整 openid 匹配；
 - 不能授予高于自己的等级，也不能改动同级或更高等级的成员（自己除外，可用 Web 恢复）。
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 from ggbot.core.auth import (DEFAULT_LEVEL, LEVEL_LOCKED, LEVEL_LOCKED_NAME, LEVEL_MAX,
                              LEVEL_NAMES, clamp_level)
@@ -67,8 +68,8 @@ def parse_level(value) -> int:
     return level
 
 
-def _oid8(openid: str) -> str:
-    return (openid or "")[:8].upper()
+def _short(openid: str) -> str:
+    return (openid or "")[:4].upper()
 
 
 class AdminManage(Tool):
@@ -86,7 +87,7 @@ class AdminManage(Tool):
             },
             "target": {
                 "type": "string",
-                "description": "成员昵称、8 位 id 或完整 openid（grant/revoke 必填）",
+                "description": "成员昵称、4 位 id 或完整 openid（grant/revoke 必填）",
             },
             "level": {
                 "type": "string",
@@ -112,12 +113,12 @@ class AdminManage(Tool):
 
         raw = str(args.get("target") or "").strip().lstrip("@")
         if not raw:
-            return {"ok": False, "error": "缺少 target：请给昵称、8 位 id 或完整 openid"}
+            return {"ok": False, "error": "缺少 target：请给昵称、4 位 id 或完整 openid"}
         matches = self._match(raw)
         if len(matches) > 1:
             return {
                 "ok": False,
-                "error": f"找到 {len(matches)} 个匹配成员，请用 8 位 id 或完整 openid 指定",
+                "error": f"找到 {len(matches)} 个匹配成员，请用 4 位 id 或完整 openid 指定",
                 "candidates": [self._brief(m) for m in matches[:8]],
             }
         if matches:
@@ -161,13 +162,13 @@ class AdminManage(Tool):
         logger.info(
             "权限调整: %s -> L%d (%s), 操作者 %s(L%d)",
             self._label(target, old), level, LEVEL_NAMES[level],
-            actor.get("name") or _oid8(actor.get("openid")), caller,
+            actor.get("name") or _short(actor.get("openid")), caller,
             extra={"session": session_label(ctx.get("session_id"))},
         )
         result = {
             "ok": True,
             "openid": openid,
-            "id8": _oid8(openid),
+            "short_id": _short(openid),
             "name": data.get("name") or target.get("name") or "",
             "previous_level": old,
             "level": level,
@@ -192,7 +193,7 @@ class AdminManage(Tool):
                 "“把小明设成 3” → grant target=小明 level=3",
                 "“取消小林的权限 / 拉黑他” → revoke target=小林",
             ],
-            "note": (f"能力对应哪一级看 levels，别自己猜；成员重名时先用 list 看 8 位 id，再用 id 指定；"
+            "note": (f"能力对应哪一级看 levels，别自己猜；成员重名时先用 list 看 4 位 id，再用 id 指定；"
                      f"{LEVEL_LOCKED} 为{LEVEL_LOCKED_NAME}，只能在 Web 工具页设置。"),
         }
 
@@ -261,7 +262,9 @@ class AdminManage(Tool):
         for r in rows:
             if r["openid"].lower() == low:
                 return [r]
-        prefix = [r for r in rows if r["openid"][:8].lower() == low]
+        prefix = [r for r in rows
+                  if re.fullmatch(r"[0-9a-f]{4,15}", low)
+                  and r["openid"].lower().startswith(low)]
         if prefix:
             return prefix
         exact = [r for r in rows if (r["name"] or "").lower() == low]
@@ -277,14 +280,14 @@ class AdminManage(Tool):
     def _brief(row: dict) -> dict:
         return {
             "openid": row["openid"],
-            "id8": _oid8(row["openid"]),
+            "short_id": _short(row["openid"]),
             "name": row.get("name") or "",
         }
 
     @classmethod
     def _label(cls, row: dict, level: int | None) -> str:
         name = row.get("name") or ""
-        tag = f"{name}/{_oid8(row['openid'])}" if name else _oid8(row["openid"])
+        tag = f"{name}/{_short(row['openid'])}" if name else _short(row["openid"])
         return f"{tag}(L{level})" if level is not None else tag
 
 

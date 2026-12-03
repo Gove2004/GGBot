@@ -15,7 +15,7 @@ from datetime import datetime
 
 from ggbot.core.runtime_stats import runtime
 from ggbot.core.storage import REPLY_SKIPPED
-from ggbot.util.session import oid8, session_label
+from ggbot.util.session import session_label
 
 from ggbot.core.presence import day_script
 

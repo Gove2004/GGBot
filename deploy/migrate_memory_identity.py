@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MEMORY_SCOPE_GLOBAL = "global"
 MEMORY_SCOPE_SESSION = "session"
 
-_SUBJECT_TAG_RE = re.compile(r"^(?P<name>.*?)[#＃](?P<tag>[0-9A-Fa-f]{6,12})$")
+_SUBJECT_TAG_RE = re.compile(r"^(?P<name>.*?)[#＃](?P<tag>[0-9A-Fa-f]{4,12})$")
 
 
 def subject_key(name: str | None) -> str | None:

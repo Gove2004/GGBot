@@ -143,7 +143,7 @@ def test_offline_wake():
             storage.close()
 
     lines, state = asyncio.run(inner())
-    assert [t for t in lines if t.startswith("收到 [")] == [f"收到 [小明/54019C24] @=0: @机器人 在吗"], lines
+    assert [t for t in lines if t.startswith("收到 [")] == [f"收到 [小明/5401] @=0: @机器人 在吗"], lines
     assert any("补 @ 标记 id=w1" in t for t in lines), lines
     assert any("强制上线" in t for t in lines), lines
     assert state == "online", state
@@ -186,7 +186,7 @@ def test_online_no_double_reply():
     assert n_rows == 1 and is_at == 1, (n_rows, is_at)
     assert len(turns) == 1, turns  # o1 只在那一批里回一次，没被单独再回一轮
     assert turns[0]["msg_id"] == "o1" and turns[0]["event_id"] == "evt-o1", turns
-    assert [t for t in lines if t.startswith("收到 [")] == [f"收到 [小明/54019C24] @=0: @机器人 在吗"], lines
+    assert [t for t in lines if t.startswith("收到 [")] == [f"收到 [小明/5401] @=0: @机器人 在吗"], lines
     print("[PASS] online_no_double_reply")
 
 

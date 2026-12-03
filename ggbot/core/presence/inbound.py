@@ -17,7 +17,7 @@ import threading
 import time
 
 from ggbot.core.runtime_stats import runtime
-from ggbot.util.session import oid8, session_label
+from ggbot.util.session import oid4, session_label
 
 from ggbot.core.presence.state import SessionState
 
@@ -223,7 +223,7 @@ class InboundOrchestrator:
             self.perms.resolve, inbound.get("sender"), inbound.get("sender_name"))
         if actor["level"] <= 0:
             # 0 级禁止：不入库、不进上下文、不触发回合
-            logger.debug("忽略禁止用户的消息: %s", actor.get("name") or oid8(actor.get("openid")),
+            logger.debug("忽略禁止用户的消息: %s", actor.get("name") or oid4(actor.get("openid")),
                          extra={"session": session_label(sid)})
             return True
         if not late_at:

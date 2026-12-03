@@ -98,7 +98,7 @@ async def main():
     storage = Storage(db)
     cfg = SimpleNamespace(db_path=db, temp_dir=ROOT / "temp", tool_dir=ROOT / "tool",
                           reply={}, data={"permissions": {"default_level": 1}})
-    G = storage.get_or_create_session("group:G1", "group")
+    G = storage.get_or_create_session("group:61AA", "group")
     storage.add_message(G, "user", "oid-yi", "在吗", msg_id="m1",
                         read_state=READ_READ, reply_state=REPLY_NONE, sender_name="乙")
     bot = FakeBot()
@@ -148,7 +148,7 @@ async def main():
                                        "is_at": True, "passive_ok": True}],
                                   {"session_id": C})
     aware = [x for x in captured["messages"]
-             if x["role"] != "system" and "[群聊G1]" in x["content"]]
+             if x["role"] != "system" and "[群聊#61AA]" in x["content"]]
     check("global_history_cross_session", len(aware) >= 1, True)
     check("no_digest_block", any(x["content"].startswith("其它会话最近动态")
                                  for x in captured["messages"]), False)
@@ -158,38 +158,38 @@ async def main():
     bot.calls.clear()
     r = await ob.send({"session_id": G, "target": "G1", "scene": "group",
                        "actor": ctx["actor"]},
-                      "[群聊G1] [我] 你好呀\n[群聊G1] [我] 第二句")
+                      "[群聊#61AA] [我] 你好呀\n[群聊#61AA] [我] 第二句")
     check("tag_strip_ok", r.get("ok"), True)
     check("tag_strip_wire", [c["content"] for c in bot.calls], ["你好呀", "第二句"])
     # 全角括号 + 标签后跟冒号：同样剥干净，不把冒号留给正文
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
                    "actor": ctx["actor"]},
-                  "【群聊G1】【我】：你好呀")
+                  "【群聊#61AA】【我】：你好呀")
     check("tag_strip_fullwidth", bot.calls[0]["content"], "你好呀")
     # 引用标记不被误剥
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
                    "actor": ctx["actor"], "msg_id": "m1"},
-                  "[群聊G1] [我] [引用 在吗] 在的")
+                  "[群聊#61AA] [我] [引用 在吗] 在的")
     check("tag_strip_keeps_quote", bot.calls[0]["content"], "在的")
     # 句中照抄也剔除（两侧文字用空格隔开）
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
                    "actor": ctx["actor"]},
-                  "嗯 [群聊G1] [我] 我来了")
+                  "嗯 [群聊#61AA] [我] 我来了")
     check("tag_strip_inline", bot.calls[0]["content"], "嗯 我来了")
     # 发送者标签照抄也剥
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
                    "actor": ctx["actor"]},
-                  "[群聊G1] [小明#54019C24] 你好")
+                  "[群聊#61AA] [小明#5401] 你好")
     check("tag_strip_sender", bot.calls[0]["content"], "你好")
     # 时间标签照抄也剥
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
                    "actor": ctx["actor"]},
-                  "[00:14] [群聊G1] [小明#54019C24] 你好")
+                  "[00:14] [群聊#61AA] [小明#5401] 你好")
     check("tag_strip_time", bot.calls[0]["content"], "你好")
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
@@ -218,7 +218,7 @@ async def main():
     with mock.patch.object(voice, "_synth", fake_synth), \
             mock.patch("tool.media.voice_clone._to_silk", lambda p: p), \
             mock.patch.object(voice.rt, "send_media", fake_send_media):
-        r = await voice.run({"text": "[群聊G1] [我] 晚安啦"}, ctx)
+        r = await voice.run({"text": "[群聊#61AA] [我] 晚安啦"}, ctx)
     check("voice_strip_tags", seen.get("text"), "晚安啦")
     check("voice_send_ok", r.get("ok"), True)
     storage.close()

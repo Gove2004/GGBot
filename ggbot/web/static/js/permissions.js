@@ -63,7 +63,7 @@ async function addActor() {
   }
   try {
     await api("/api/actors", { method: "POST", body: { openid, name, level } });
-    toast(`已保存 ${name || openid.slice(0, 8)}：${levelLabel(level)}`, "success");
+    toast(`已保存 ${name || openid.slice(0, 4)}：${levelLabel(level)}`, "success");
     qs("#actor-openid").value = "";
     qs("#actor-name").value = "";
   } catch (err) { toast(err.message, "error"); }
@@ -72,7 +72,7 @@ async function addActor() {
 async function saveActorLevel(openid, level) {
   try {
     await api("/api/actors", { method: "POST", body: { openid, level: Number(level) } });
-    toast(`已把 ${openid.slice(0, 8)} 设为 ${levelLabel(level)}`, "success");
+    toast(`已把 ${openid.slice(0, 4)} 设为 ${levelLabel(level)}`, "success");
   } catch (err) { toast(err.message, "error"); }
   reloadPage("permissions");
 }

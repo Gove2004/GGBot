@@ -17,7 +17,7 @@ from ggbot.core.outbound import Outbound
 def test_clean_content():
     ext = base64.b64encode('{"text":"偷笑"}'.encode()).decode()
     raw = f'<faceType=1,faceId="427",ext="{ext}"> 来了 <@EF825904E76A4D5809BB643036F4024A>'
-    assert clean_content(raw) == "[表情:偷笑] 来了 @EF825904", clean_content(raw)
+    assert clean_content(raw) == "[表情:偷笑] 来了 @EF82", clean_content(raw)
     assert clean_content(raw, bot_openid="EF825904E76A4D5809BB643036F4024A") == "[表情:偷笑] 来了"
     assert clean_content('<faceType=6,faceId="0",ext="">') == "[表情]"
     assert clean_content('<faceType=6,faceId="0">') == "[表情]"

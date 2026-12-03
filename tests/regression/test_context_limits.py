@@ -118,15 +118,15 @@ async def main():
     messages = captured["messages"]
     assert messages[0] == {"role": "system", "content": SYSTEM_TEMPLATE}, "首段必须是原样静态人设"
     assert messages[-1]["content"].startswith("你收到了一条新消息"), messages[-1]
-    assert "[00:14] [群聊TESTGROU] [小明#u1] (艾特了你) 现在几点了" in messages[-1]["content"], messages[-1]
+    assert "[00:14] [群聊#TEST] [小明#u1] (艾特了你) 现在几点了" in messages[-1]["content"], messages[-1]
     assert all("{memory_digest}" not in m["content"] and "{tool_hints}" not in m["content"]
                for m in messages), "人设不再带占位符"
     body = messages[1:-1]
     assert len(body) == 128, len(body)
     assert body[-1] == {"role": "assistant",
-                        "content": "[00:19] [群聊TESTGROU] [我] 第79轮回答：" + "好" * 40}, body[-1]
+                        "content": "[00:19] [群聊#TEST] [我] 第79轮回答：" + "好" * 40}, body[-1]
     assert body[0]["role"] == "user" and body[0]["content"].startswith(
-        "[00:16] [群聊TESTGROU] [小明#u1] 第16轮问题"), body[0]
+        "[00:16] [群聊#TEST] [小明#u1] 第16轮问题"), body[0]
     assert "更早的对话摘要" not in json_dumps(messages), "请求里不再有摘要段"
     assert all(m["role"] != "system" for m in messages[1:]), "记忆段已彻底退出上下文"
     assert mem.queries == [], "固定注入已删除：组装上下文不再自己检索记忆"
@@ -156,7 +156,7 @@ async def main():
     assert other[0]["content"] == SYSTEM_TEMPLATE, "人设段不含任何每轮变量"
     assert other[-1]["content"].startswith("你收到了一条新消息")
     joined = json_dumps(other[1:-1])
-    assert "[群聊TESTGROU]" in joined and "[私聊U2]" in joined, "全局时间线应带两个会话的标签"
+    assert "[群聊#TEST]" in joined and "[私聊#U2]" in joined, "全局时间线应带两个会话的标签"
     assert "其它会话最近动态" not in joined, "摘要注入已去掉（改靠合并时间线）"
     print("[PASS] cache_prefix_stable", "人设段跨会话逐字节一致 + 全局合并历史")
 

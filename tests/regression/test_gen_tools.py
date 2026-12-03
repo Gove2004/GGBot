@@ -232,7 +232,7 @@ def test_log_lines():
     specs = [r for r in rows if r[1].startswith("生图 ")]
     assert len(specs) == 1, specs
     assert re.fullmatch(r"生图 2K/4:3 \d+ B（\d+\.\d+s）", specs[0][1]), specs[0]
-    assert specs[0][0] == "INFO" and specs[0][2] == "群聊54019C24", specs[0]
+    assert specs[0][0] == "INFO" and specs[0][2] == "群聊#5401", specs[0]
     assert specs[0][3] == "ggbot.tools.gen", specs[0]
     assert not any("sk-test" in r[1] or "agnes" in r[1].lower() for r in rows), rows
     print("[PASS] gen_log_lines")

@@ -74,14 +74,14 @@ def test_context_injects_plan_once() -> None:
         return "\n".join(m["content"] for m in asm.messages)
 
     text = asyncio.run(once())
-    assert "|系统0000|日程状态|" in text, text
+    assert "|系统#0000|日程状态|" in text, text
     sys_msgs = st.get_recent_messages(SYSTEM_SESSION_ID, 10)
     assert len(sys_msgs) == 1, sys_msgs
     assert str(sys_msgs[0]["msg_id"]).startswith("sched:"), sys_msgs[0]
     asyncio.run(once())
     assert len(st.get_recent_messages(SYSTEM_SESSION_ID, 10)) == 1, "同一块只记一次"
     # 系统记录不进模型历史：只在 start 注入一次，不和历史重复
-    assert text.count("|系统0000|日程状态|") == 1, text
+    assert text.count("|系统#0000|日程状态|") == 1, text
     st.close()
 
 

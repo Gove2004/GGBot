@@ -19,7 +19,7 @@ from ggbot.core.outbound import Outbound
 from ggbot.core.outbox import note_request
 from ggbot.core.runtime_stats import runtime
 from ggbot.util.logging_setup import clip
-from ggbot.util.session import oid8, session_label
+from ggbot.util.session import oid4, session_label
 from ggbot.util.text import PLACEHOLDER_RE, SILENCE_RE, to_str
 from tool.base import ToolRegistry, ToolRuntime
 
@@ -36,7 +36,7 @@ PLACEHOLDER_HINT = (
 
 def _actor_label(actor: dict) -> str:
     name = (actor.get("name") or "").strip()
-    oid = oid8(actor.get("openid"))
+    oid = oid4(actor.get("openid"))
     return f"{name}/{oid}" if name and oid else (name or oid or "unknown")
 
 

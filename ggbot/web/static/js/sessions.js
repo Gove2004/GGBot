@@ -58,7 +58,7 @@ function renderSessions() {
 
 function populateSessionSelects() {
   const opts = state.sessions.filter((s) => !s.virtual && s.id !== SYSTEM_SID).map((s) =>
-    `<option value="${esc(s.id)}">${esc(s.label || labelFromKey(s.id))} · ${esc(String(s.id).split(":")[1] || "").slice(0, 8)}</option>`
+    `<option value="${esc(s.id)}">${esc(s.label || labelFromKey(s.id))} · ${esc(String(s.id).split(":")[1] || "").slice(0, 4)}</option>`
   ).join("");
   const el = qs("#schedule-session");
   if (!el) return;

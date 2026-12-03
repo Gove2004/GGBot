@@ -47,7 +47,7 @@ def check(name, cond, detail=""):
 
 
 # 1. clean_content / extract_quote
-check("clean_at", clean_content("<@%s> 你好" % AT_ID) == "@BBBBBBBB 你好")
+check("clean_at", clean_content("<@%s> 你好" % AT_ID) == "@BBBB 你好")
 check("clean_at_self", clean_content("<@%s> 你好" % AT_ID, bot_openid=AT_ID) == "你好")
 
 
@@ -199,18 +199,18 @@ msgs = [
      "ts": "2026-11-30 21:30:00"},
 ]
 text = fmt_user_messages(msgs)
-check("fmt_time", "[00:14] [系统00000000] [小明#AAAAAAAA] 你好" in text, text)
-check("fmt_tagged", "[小明#AAAAAAAA] 你好" in text, text)
-check("fmt_fallback", "[CCCCCCCC] 无昵称" in text, text)
-check("fmt_same_name_diff_id", "[小明#DDDDDDDD] 撞昵称的另一个人" in text, text)
-check("sender_label_fallback", sender_label(msgs[1]) == "CCCCCCCC")
-check("sender_label_tagged", sender_label(msgs[0]) == "小明#AAAAAAAA")
+check("fmt_time", "[00:14] [系统#0000] [小明#AAAA] 你好" in text, text)
+check("fmt_tagged", "[小明#AAAA] 你好" in text, text)
+check("fmt_fallback", "[CCCC] 无昵称" in text, text)
+check("fmt_same_name_diff_id", "[小明#DDDD] 撞昵称的另一个人" in text, text)
+check("sender_label_fallback", sender_label(msgs[1]) == "CCCC")
+check("sender_label_tagged", sender_label(msgs[0]) == "小明#AAAA")
 # 归档提炼那一路不带标签：subject 要的是「谁」，不是「谁#id」
-check("archive_with_tag", fmt_archive([msgs[0]]) == "[00:14] [系统00000000] [小明#AAAAAAAA] 你好",
+check("archive_with_tag", fmt_archive([msgs[0]]) == "[00:14] [系统#0000] [小明#AAAA] 你好",
       fmt_archive([msgs[0]]))
 # 出站剥上下文标签：没有可用时间时上下文写 [--:--]，照抄回来也要剥掉
-check("strip_dash_time", strip_context_tags("[--:--] [群聊TEST] [我] 早安") == "早安",
-      strip_context_tags("[--:--] [群聊TEST] [我] 早安"))
+check("strip_dash_time", strip_context_tags("[--:--] [群聊#ABCD] [我] 早安") == "早安",
+      strip_context_tags("[--:--] [群聊#ABCD] [我] 早安"))
 
 # 7. 入库的展示名以 actors 表为准（面板/权限页改过的叫法优先于这次带来的 QQ 昵称）
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -247,7 +247,7 @@ class MissingStore:
 
 out = SimpleNamespace(storage=MissingStore())
 check("mention_fallback_strips_tag",
-      Outbound._apply_mentions(out, "@小明#AAAAAAAA 你看", {"session_id": "group:x"}),
+      Outbound._apply_mentions(out, "@小明#AAAA 你看", {"session_id": "group:x"}),
       "@小明 你看")
 
 print("ALL PASS")

@@ -31,7 +31,7 @@ from ggbot.util.session import session_label
 from tool import ToolExecutor, agent_loop
 
 SID = "group:8825F8A7"
-LABEL = "群聊8825F8A7"
+LABEL = "群聊#8825"
 ACTOR = {"name": "小明", "openid": "54019C24" + "x" * 24, "level": 2}
 
 # 用户要求的唯一形态：工具 名（admin=昵称/8位id(L级), 参数=值, …）
@@ -210,7 +210,7 @@ def check_tool_lines(cap, ex, bot):
     cap.clear()
     r = asyncio.run(ex.execute("admin_manage", {"action": "grant"}, make_ctx()))
     assert not r.get("ok"), r
-    assert cap.find("工具 admin_manage") == ["工具 admin_manage 拒绝: 需要 L5，当前 小明/54019C24(L2)"], cap.texts()
+    assert cap.find("工具 admin_manage") == ["工具 admin_manage 拒绝: 需要 L5，当前 小明/5401(L2)"], cap.texts()
     assert cap.levels("工具 admin_manage")[0][0] == "WARNING"
     assert all(s == LABEL for s in cap.sessions()), cap.rows
 
@@ -222,7 +222,7 @@ def check_tool_lines(cap, ex, bot):
     assert len(rows) == 2, cap.texts()
     lvl, line = rows[0]
     assert lvl == "INFO" and line.endswith("）") and TOOL_CALL_RE.match(line), line
-    assert "admin=Gove/54019C24(L5)" in line and "action=grant" in line, line
+    assert "admin=Gove/5401(L5)" in line and "action=grant" in line, line
     assert rows[1][0] == "WARNING" and rows[1][1].startswith("工具 admin_manage 未成功: "), rows
 
     # 4) 模型编造工具名 / 占位符正文
@@ -276,7 +276,7 @@ def check_agent_loop(cap, ex, bot):
     llm = ScriptLLM([tool_call("time", "{}", content="好"), plain("")])
     asyncio.run(agent_loop(llm, ex, [{"role": "user", "content": "hi"}], ctx))
     assert llm.sessions == [LABEL, LABEL], llm.sessions
-    assert cap.find("工具 ") == ["工具 time（admin=小明/54019C24(L2)）"], cap.texts()
+    assert cap.find("工具 ") == ["工具 time（admin=小明/5401(L2)）"], cap.texts()
     assert sends(cap) == ["发送: 好"], cap.texts()
     assert not cap.find("发送文本"), cap.texts()
     assert not cap.find("agent 工具调用"), cap.texts()
@@ -355,7 +355,7 @@ def check_inbound_line(cap):
     asyncio.run(QQBot._route(probe, _RichGroupMessage(None, "e1", raw), LABEL,
                              is_at=True, passive_ok=False))
     got = cap.find("收到 [")
-    assert got == ["收到 [小明/54019C24] @=1: 你妈的"], got
+    assert got == ["收到 [小明/5401] @=1: 你妈的"], got
     assert not any("被动=" in t for t in cap.texts()), cap.texts()
     assert all(s == LABEL for s in cap.sessions()), cap.rows
     inb = probe.presence.inbound[0]
@@ -366,7 +366,7 @@ def check_inbound_line(cap):
     cap.clear()
     asyncio.run(QQBot._route(probe2, _RichGroupMessage(None, "e2", dict(raw, id="m2")),
                              LABEL, is_at=False, passive_ok=True))
-    assert cap.find("收到 [") == ["收到 [小明/54019C24] @=0: 你妈的"], cap.texts()
+    assert cap.find("收到 [") == ["收到 [小明/5401] @=0: 你妈的"], cap.texts()
     assert probe2.presence.inbound[0]["is_at"] is False
     print("[PASS] inbound_line")
 

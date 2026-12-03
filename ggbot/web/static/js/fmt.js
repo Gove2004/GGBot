@@ -12,7 +12,7 @@ function fmtLogTs(ts) {
 }
 function shortId(id) {
   const s = String(id || "");
-  return s ? s.slice(0, 8) : "—";
+  return s ? s.slice(0, 4) : "—";
 }
 function senderCell(m) {
   if (m.role === "assistant") return '<span class="role-assistant">机器人</span>';
@@ -51,10 +51,10 @@ function labelFromKey(key) {
   const i = s.indexOf(":");
   const prefix = i < 0 ? "" : s.slice(0, i);
   const rest = i < 0 ? s : s.slice(i + 1);
-  if (prefix === "group") return `群聊${rest.slice(0, 8)}`;
-  if (prefix === "c2c") return `私聊${rest.slice(0, 8)}`;
-  const raw = rest.slice(0, 8);
-  return raw && raw.toLowerCase() !== "system" ? `系统${raw}` : "系统00000000";
+  if (prefix === "group") return `群聊#${rest.slice(0, 4) || "0000"}`;
+  if (prefix === "c2c") return `私聊#${rest.slice(0, 4) || "0000"}`;
+  const raw = rest.slice(0, 4);
+  return raw && !raw.toLowerCase().startsWith("syst") ? `系统#${raw}` : "系统#0000";
 }
 function reasonLabel(reason) {
   const m = /^(\S+)\s+x(\d+)$/.exec(reason || "");
