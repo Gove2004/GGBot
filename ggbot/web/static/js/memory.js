@@ -20,27 +20,7 @@ function clampImportance(value) {
   return Math.max(state.memImpMin, Math.min(state.memImpMax, n));
 }
 
-/* 多选合并：选中集合按字符串存 id，刷新列表时把已经不在当前结果里的 id 剔掉 */
-function memSelection() {
-  if (!(state.memSelected instanceof Set)) state.memSelected = new Set();
-  return state.memSelected;
-}
-
-function syncMemSelection() {
-  const sel = memSelection();
-  const ids = new Set((state.memItems || []).map((m) => String(m.id)));
-  for (const id of [...sel]) if (!ids.has(id)) sel.delete(id);
-  const all = qs("#mem-check-all");
-  if (all) {
-    all.checked = ids.size > 0 && sel.size === ids.size;
-    all.indeterminate = sel.size > 0 && sel.size < ids.size;
-  }
-  const btn = qs("#mem-merge");
-  if (btn) {
-    btn.disabled = sel.size < 2;
-    btn.textContent = sel.size ? `合并所选 (${sel.size})` : "合并所选";
-  }
-}
+/* 合并相似：相似关系由后端自动识别（向量/关键词 + 同人同会话范围），面板只负责预览与确认。 */
 
 /* 记忆页一次拿到 {items,total,limits,importance_min/max,usage,searched}。
    searched 是后端说的「这批按相关度检索」，只影响表头文案，列表始终平铺。 */
@@ -97,9 +77,7 @@ function memRow(m) {
   const expire = m.expires_at
     ? `到期 ${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
     : "不过期";
-  const checked = memSelection().has(String(m.id)) ? " checked" : "";
   return `<tr>
-    <td class="col-select"><input class="chk" type="checkbox" data-action="memory-select" data-id="${esc(m.id)}"${checked} title="选中以合并"></td>
     <td><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</td>
     <td>
       <div class="mem-content">${esc(m.content)}</div>
@@ -119,10 +97,9 @@ function paintMemories(items, total, isSearch) {
   state.memIsSearch = !!isSearch;
   memHead(total, isSearch);
   memCap();
-  syncMemSelection();
   const body = qs("#mem-body");
   if (!state.memItems.length) {
-    body.innerHTML = '<tr><td colspan="4" class="empty">暂无记忆</td></tr>';
+    body.innerHTML = '<tr><td colspan="3" class="empty">暂无记忆</td></tr>';
     return;
   }
   body.innerHTML = state.memItems.map(memRow).join("");
@@ -214,61 +191,44 @@ async function sweepMemory() {
   } catch (err) { toast(err.message, "error"); }
 }
 
-/* ---------- 多选合并 ---------- */
+/* ---------- 合并相似 ---------- */
 
-function toggleMemorySelect(id, checked) {
-  const sel = memSelection();
-  if (checked) sel.add(String(id)); else sel.delete(String(id));
-  syncMemSelection();
-}
-
-function toggleAllMemories(checked) {
-  const sel = memSelection();
-  (state.memItems || []).forEach((m) => {
-    if (checked) sel.add(String(m.id)); else sel.delete(String(m.id));
-  });
-  paintMemories(state.memItems, state.memTotal, state.memIsSearch);
-}
-
-function openMemoryMerge() {
-  const sel = memSelection();
-  const items = (state.memItems || []).filter((m) => sel.has(String(m.id)));
-  if (items.length < 2) { toast("至少选两条记忆", "error"); return; }
-  if (items.length > 20) { toast("一次最多合并 20 条", "error"); return; }
-  state.mergeIds = items.map((m) => String(m.id));
-  const content = items.map((m) => String(m.content || "").trim()).filter(Boolean).join("；");
-  const imp = Math.max(...items.map((m) => clampImportance(m.importance)));
-  openModal(
-    "合并记忆",
-    `<label class="field"><span>合并后的内容</span>
-       <textarea id="mem-merge-content" rows="4">${esc(content)}</textarea>
-       <span class="muted small">默认按顺序拼接，可以先改成一句通顺的总结。</span></label>
-     <label class="field"><span>重要度</span><select id="mem-merge-importance" class="sel">${importanceOptions(imp)}</select></label>
-     <p class="card-sub">保存后会写入一条新记忆，并删除选中的 ${items.length} 条原记忆；若新内容与其它记忆重复，会改写那一条。</p>`,
-    `<button class="btn ghost" data-action="modal-close">取消</button>
-     <button class="btn primary" data-action="memory-merge-save">合并</button>`
-  );
-}
-
-async function saveMemoryMerge() {
-  const ids = state.mergeIds || [];
-  const content = qs("#mem-merge-content").value.trim();
-  if (ids.length < 2) { toast("选中的记忆已变化，请重新选择", "error"); return; }
-  if (!content) { toast("合并后的内容不能为空", "error"); return; }
+async function openMemoryMergeSimilar() {
+  const btn = qs('[data-action="memory-merge-similar"]');
+  if (btn) btn.disabled = true;
   try {
-    const r = await api("/api/memories/merge", {
-      method: "POST",
-      body: {
-        ids,
-        content,
-        importance: Number(qs("#mem-merge-importance").value),
-      },
-    });
-    memSelection().clear();
-    state.mergeIds = [];
+    const r = await api("/api/memories/similar", { method: "POST" });
+    const groups = r.groups || [];
+    if (!groups.length) {
+      toast(`没有发现相似记忆（阈值 ${r.threshold ?? "自动"}）`, "success");
+      return;
+    }
+    const rows = groups.map((g, i) => `<div class="modal-section">
+      <h3>第 ${i + 1} 组 · ${g.ids.length} 条 · 相似 ${Number(g.score).toFixed(2)}${g.subject ? " · " + esc(g.subject) : ""}</h3>
+      <ul class="mem-similar-list">${g.contents.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+    </div>`).join("");
+    openModal(
+      "合并相似记忆",
+      `<p class="card-sub">自动识别到 ${groups.length} 组相似记忆（阈值 ${r.threshold ?? "自动"}）。确认后每组保留保留分最高的一条，其余正文去重拼接进去，其它条目删除。</p>
+       <div class="mem-similar-groups">${rows}</div>`,
+      `<button class="btn ghost" data-action="modal-close">取消</button>
+       <button class="btn primary" data-action="memory-merge-similar-save">合并 ${groups.length} 组</button>`
+    );
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function saveMemoryMergeSimilar() {
+  try {
+    const r = await api("/api/memories/merge-similar", { method: "POST" });
     closeModal();
-    toast(`已合并 ${ids.length} 条记忆`, "success");
+    toast(`已合并 ${r.groups || 0} 组 · 减少 ${r.merged || 0} 条（剩 ${r.total || 0} 条）`, "success");
     reloadPage();
     refreshShell();
-  } catch (err) { toast(err.message, "error"); }
+  } catch (err) {
+    toast(err.message, "error");
+  }
 }

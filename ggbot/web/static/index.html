@@ -255,7 +255,7 @@
           <div class="card-head">
             <div><h2 class="head-read" id="mem-total">长期记忆 · 加载中…</h2></div>
             <div class="head-ops">
-              <button class="btn ghost small" id="mem-merge" data-action="memory-merge" disabled>合并所选</button>
+              <button class="btn ghost small" id="mem-merge" data-action="memory-merge-similar">合并相似</button>
               <button class="btn ghost small" data-action="memory-sweep">立即遗忘扫描</button>
             </div>
           </div>
@@ -286,11 +286,10 @@
           <div class="table-wrap tall">
             <table class="table">
               <thead><tr>
-                <th class="col-select"><input id="mem-check-all" class="chk" type="checkbox" data-action="memory-select-all" title="全选当前列表"></th>
                 <th class="col-narrow">保留</th><th>内容</th>
                 <th class="col-actions"></th>
               </tr></thead>
-              <tbody id="mem-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
+              <tbody id="mem-body"><tr><td colspan="3" class="empty">加载中…</td></tr></tbody>
             </table>
           </div>
         </div>

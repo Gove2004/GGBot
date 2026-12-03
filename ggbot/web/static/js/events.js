@@ -109,17 +109,11 @@ document.addEventListener("click", async (event) => {
     case "memory-delete":
       deleteMemory(id);
       break;
-    case "memory-select":
-      toggleMemorySelect(id, el.checked);
+    case "memory-merge-similar":
+      openMemoryMergeSimilar();
       break;
-    case "memory-select-all":
-      toggleAllMemories(el.checked);
-      break;
-    case "memory-merge":
-      openMemoryMerge();
-      break;
-    case "memory-merge-save":
-      saveMemoryMerge();
+    case "memory-merge-similar-save":
+      saveMemoryMergeSimilar();
       break;
     case "memory-sweep":
       sweepMemory();

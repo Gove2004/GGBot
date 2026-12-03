@@ -7,6 +7,7 @@
 - POST /api/memories 走 commit（取代判定），空内容 400
 - PUT 校验 kind、未知 id 400/404、到期日传空串 = 取消到期
 - POST /api/memories/sweep 返回四类计数
+- POST /api/memories/similar 自动识别相似分组（预览不写库）、merge-similar 合并正文
 - DELETE /api/memories 整组清理：没条件时 400，绝不整库删
 - 未登录 401
 """
@@ -195,22 +196,28 @@ assert client.delete("/api/memories", params={"session_id": G}).json()["removed"
 assert storage.count_memories() == 0, "删完只剩空库，整库清空仍然走 reset"
 print("[PASS] purge")
 
-# ---- 8) 合并记忆：至少两条、未知 id 404、合并后原条目删除 ----
-a = storage.add_memory(None, "合并测试甲", "profile", 2, subject="合并测试")
-b = storage.add_memory(None, "合并测试乙", "profile", 4, subject="合并测试")
-assert client.post("/api/memories/merge", json={"ids": [a]}).status_code == 400
-assert client.post("/api/memories/merge", json={"ids": [a, "nope"]}).status_code == 404
-r = client.post("/api/memories/merge", json={"ids": [a, b]})
+# ---- 8) 合并相似：后端自动识别分组，预览不写库，确认后合并正文 ----
+a = storage.add_memory(None, "阿泽喜欢打篮球", "profile", 3, subject="阿泽", subject_id="A" * 32)
+b = storage.add_memory(None, "阿泽喜欢打篮球，每周三次", "profile", 4, subject="阿泽", subject_id="A" * 32)
+c = storage.add_memory(None, "阿泽喜欢打篮球和跑步", "profile", 2, subject="阿泽", subject_id="A" * 32)
+other = storage.add_memory(None, "小美喜欢画画", "profile", 3, subject="小美", subject_id="B" * 32)
+r = client.post("/api/memories/similar")
+assert r.status_code == 200, r.text
+groups = r.json()["groups"]
+assert len(groups) == 1 and set(groups[0]["ids"]) == {a, b, c}, groups
+assert storage.count_memories() == 4, "预览不该改库"
+r = client.post("/api/memories/merge-similar")
 assert r.status_code == 200, r.text
 body = r.json()
-assert body["removed"] == 2, body
-row = storage.get_memory(body["id"])
-assert row["content"] == "合并测试甲；合并测试乙", row
-assert row["importance"] == 4 and row["subject"] == "合并测试", row
-assert storage.get_memory(a) is None and storage.get_memory(b) is None
-storage.delete_memory(body["id"])
-assert storage.count_memories() == 0
-print("[PASS] merge")
+assert body["groups"] == 1 and body["merged"] == 2, body
+remaining = storage.get_all_memories()
+assert len(remaining) == 2, remaining
+merged = next(x for x in remaining if x["subject"] == "阿泽")
+assert merged["importance"] == 4, merged
+for part in ("阿泽喜欢打篮球", "每周三次", "和跑步"):
+    assert part in merged["content"], merged
+assert storage.get_memory(other) is not None, "不同人的档案不能合并"
+print("[PASS] merge_similar")
 
 storage.close()
 print("ALL PASS")

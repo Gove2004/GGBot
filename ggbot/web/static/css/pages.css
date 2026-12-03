@@ -301,11 +301,10 @@ tr:hover .row-actions { opacity: 1; }
 .mem-band .tool-row { margin-bottom: 0; }
 .memory-tools #mem-importance { width: 92px; flex: 0 0 auto; }
 .memory-tools #mem-add-expires { width: 145px; flex: 0 0 auto; }
-/* 多选合并：勾选列只占一个控件宽，选中行给一层很浅的底色 */
-.col-select { width: 36px; text-align: center; }
-.col-select .chk { accent-color: var(--info); cursor: pointer; }
-.table tbody tr:has(.col-select .chk:checked) td { background: rgba(var(--info-ch), .055); }
-#mem-merge:disabled { opacity: .45; cursor: default; }
+/* 合并相似：预览里每组一段，内容逐条列出 */
+.mem-similar-groups { max-height: 46vh; overflow: auto; }
+.mem-similar-list { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+.mem-similar-list li { margin: 2px 0; line-height: 1.5; }
 .mem-content { line-height: 1.55; }
 .mem-meta { margin-top: 3px; }
 

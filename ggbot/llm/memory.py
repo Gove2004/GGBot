@@ -893,6 +893,132 @@ class MemoryStore:
                 dropped.add(group[i]["id"])
         return sorted(dropped)
 
+    def _similar_clusters(self, rows: list[dict], threshold: float | None,
+                          now: datetime) -> tuple[float, list[list[dict]]]:
+        """找出「相似到可以合并」的条目簇（面板「合并相似」与遗忘扫描同一口径）。
+
+        只在 `_merge_scope` 分出的组内比较：profile 必须有同一个稳定 id，
+        session 事件必须在同一来源会话，避免把不同人的相似句子抹成一条。
+        返回（实际阈值, 簇列表）；簇内按保留分从高到低排。
+        """
+        cfg = self.m
+        vec_rows = [r for r in rows if r.get("embedding")] if self.enabled else list(rows)
+        thr = threshold if threshold is not None else _tidy_threshold(len(rows))
+        groups: dict[tuple, list[dict]] = {}
+        for r in vec_rows:
+            groups.setdefault(self._merge_scope(r), []).append(r)
+        clusters: list[list[dict]] = []
+        for group in groups.values():
+            n = len(group)
+            if n < 2:
+                continue
+            cut = max(thr, DEDUP_SCORE) if (group[0].get("type") or "profile") == "profile" else thr
+            sims = [[0.0] * n for _ in range(n)]
+            if self.enabled:
+                mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in group])
+                norms = np.linalg.norm(mat, axis=1)
+                mat = mat / np.where(norms < 1e-9, 1.0, norms)[:, None]
+                raw = mat @ mat.T
+                for i in range(n):
+                    for j in range(i + 1, n):
+                        sims[i][j] = sims[j][i] = float(raw[i][j])
+            else:
+                grams = [bigrams(r.get("content") or "") for r in group]
+                for i in range(n):
+                    for j in range(i + 1, n):
+                        if not grams[i] or not grams[j]:
+                            continue
+                        sim = len(grams[i] & grams[j]) / min(len(grams[i]), len(grams[j]))
+                        sims[i][j] = sims[j][i] = sim
+            parent = list(range(n))
+
+            def find(x: int) -> int:
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+
+            for i in range(n):
+                for j in range(i + 1, n):
+                    if sims[i][j] >= cut:
+                        ri, rj = find(i), find(j)
+                        if ri != rj:
+                            parent[rj] = ri
+            members: dict[int, list[int]] = {}
+            for i in range(n):
+                members.setdefault(find(i), []).append(i)
+            for idxs in members.values():
+                if len(idxs) < 2:
+                    continue
+                cluster = [group[i] for i in idxs]
+                cluster.sort(key=lambda r: (retention(r, cfg["forget_after_days"], now),
+                                            r.get("ts") or ""), reverse=True)
+                clusters.append(cluster)
+        clusters.sort(key=lambda c: (-retention(c[0], cfg["forget_after_days"], now),
+                                     c[0].get("ts") or ""))
+        return thr, clusters
+
+    def similar_groups(self, threshold: float | None = None) -> dict:
+        """「合并相似」的预览：只识别，不改库。"""
+        cfg = self.m
+        now = datetime.now()
+        rows = [r for r in self.storage.get_all_memories() if not is_expired(r)]
+        thr, clusters = self._similar_clusters(rows, threshold, now)
+        out = []
+        for cluster in clusters:
+            pairs = []
+            for i in range(len(cluster)):
+                for j in range(i + 1, len(cluster)):
+                    a, b = cluster[i], cluster[j]
+                    if self.enabled and a.get("embedding") and b.get("embedding"):
+                        sim = self._score(np.frombuffer(a["embedding"], dtype=np.float32),
+                                          float(np.linalg.norm(np.frombuffer(a["embedding"], dtype=np.float32))),
+                                          np.frombuffer(b["embedding"], dtype=np.float32))
+                    else:
+                        ga, gb = bigrams(a.get("content") or ""), bigrams(b.get("content") or "")
+                        sim = len(ga & gb) / min(len(ga), len(gb)) if ga and gb else 0.0
+                    pairs.append(sim)
+            out.append({
+                "score": round(max(pairs), 3) if pairs else 0.0,
+                "kind": cluster[0].get("type") or "profile",
+                "subject": cluster[0].get("subject") or "",
+                "ids": [r["id"] for r in cluster],
+                "contents": [str(r.get("content") or "") for r in cluster],
+            })
+        return {"threshold": round(thr, 2), "scanned": len(rows), "groups": out}
+
+    def merge_similar(self, threshold: float | None = None) -> dict:
+        """把识别出的相似簇各合并成一条：保留保留分最高的一条，正文去重拼接。
+
+        与手动合并不同，这里不需要先选条目——相似关系由后端按向量/关键词自动判定。
+        """
+        cfg = self.m
+        now = datetime.now()
+        rows = [r for r in self.storage.get_all_memories() if not is_expired(r)]
+        _, clusters = self._similar_clusters(rows, threshold, now)
+        kept = merged = 0
+        for cluster in clusters:
+            if len(cluster) < 2:
+                continue
+            keep, rest = cluster[0], cluster[1:]
+            seen: list[str] = []
+            for r in cluster:
+                text = str(r.get("content") or "").strip()
+                if text and text not in seen:
+                    seen.append(text)
+            content = "；".join(seen)
+            if len(content) > 500:
+                content = content[:499] + "…"
+            importance = max(int(r.get("importance") or 1) for r in cluster)
+            vec = self.embed(content).astype(np.float32).tobytes() if self.enabled else b""
+            self.storage.update_memory(
+                keep["id"], content=content, importance=importance, embedding=vec)
+            self.storage.delete_memories([r["id"] for r in rest])
+            kept += 1
+            merged += len(rest)
+        return {"groups": kept, "merged": merged,
+                "total": len(self.storage.get_all_memories())}
+
     def sweep(self, threshold: float | None = None, auto: bool = False) -> dict:
         """遗忘扫描：到期 → 事件淡出 → 整库超上限 → 近似重复合并。
 
