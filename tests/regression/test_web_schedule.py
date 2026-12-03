@@ -1,7 +1,8 @@
 """日程页回归：/api/page/schedule 快照的筛选与统计口径、改/取消/删/清理的边界、前端拆分后资源引用完整。
 
 覆盖：
-- 默认只列在排（due_ts 从近到远）；status=all / 单个状态才含历史；失败停掉的（failed）默认也不列
+- 默认返回全部（含历史）；status=pending 只列在排（due_ts 从近到远）；
+  status=all / 单个状态才含历史；失败停掉的（failed）默认也不在在排队列里
 - items/total/offset 三者是同一份条件（「载入更多」靠 total 算还剩几页，口径不能分叉）
 - stats 是全会话口径，不受当前筛选影响；limits 把工具侧的上限透给面板
 - 取消只动 pending：非 pending 再点取消报 400，不存在的 id 报 404
@@ -122,19 +123,24 @@ print("[PASS] login")
 
 
 def listing(**kw):
-    # 日程页的快照里 schedules 这一份数据的口径，和旧的单独接口完全一致
+    # 日程页的快照里 schedules 这一份数据的口径，和旧的单独接口完全一致。
+    # 面板默认是「全部（含历史）」，但这里验「在排」的分页/排序口径，默认就按 pending 取。
+    kw.setdefault("status", "pending")
     r = client.get("/api/page/schedule", params=kw)
     assert r.status_code == 200, r.text
     return r.json()["schedules"]
 
 
-# ---- 1) 默认只列在排，且到期近的排前面 ----
+# ---- 1) 默认返回全部（历史也看得到）；在排的到期近的排前面 ----
+d = client.get("/api/page/schedule").json()["schedules"]
+assert {x["id"] for x in d["items"]} == {p1, p2, p3, f1, c1, e1, e2}, d["items"]
+assert d["total"] == 7, "默认视图应包含历史 Task"
 d = listing()
 assert [x["id"] for x in d["items"]] == [p3, p2, p1], d["items"]  # 过点的排最前，越近到期越前
 assert d["total"] == 3 and d["offset"] == 0, d
 assert all(x["status"] == "pending" for x in d["items"])
 assert d["limits"]["max_pending"] == 20 and d["limits"]["max_content_chars"] == 40, d["limits"]
-print("[PASS] default_pending")
+print("[PASS] default_all_and_pending_order")
 
 # ---- 2) stats 是全会话口径，不跟着筛选变 ----
 s = d["stats"]
@@ -181,10 +187,10 @@ assert by_id[p1]["rule_label"] == "一次性", by_id[p1]
 assert by_id[p2]["rule_label"] == "每天", by_id[p2]
 print("[PASS] rule_label")
 
-# ---- 6) 取消：pending 变 cancelled，默认视图里消失 ----
+# ---- 6) 取消：pending 变 cancelled，在排视图里消失 ----
 assert client.post(f"/api/schedules/{p1}/cancel").status_code == 200
 assert st.get_schedule(p1)["status"] == "cancelled"
-assert [x["id"] for x in listing()["items"]] == [p3, p2], "取消后默认视图只剩两条"
+assert [x["id"] for x in listing()["items"]] == [p3, p2], "取消后在排视图只剩两条"
 assert listing(status="all")["stats"]["cancelled"] == 2
 # 取消的边界：非 pending 不再取消、不存在的 id 404
 r = client.post(f"/api/schedules/{f1}/cancel")

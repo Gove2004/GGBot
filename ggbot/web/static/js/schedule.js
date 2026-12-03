@@ -103,7 +103,6 @@ const SCHEDULE_ORIGIN = {
 function scheduleTimelineHtml() {
   const rows = state.scheduleTimeline || [];
   if (!rows.length) return "";
-  const hasNow = rows.some((b) => b.now);
   // 「此刻」靠整行高亮表达，不再塞一个小标签；aria-current 保留给读屏。
   const items = rows.map((b) => `<div class="plan-row${b.now ? " now" : ""}"${
       b.now ? ' aria-current="time" title="此刻"' : ""}>
@@ -112,13 +111,9 @@ function scheduleTimelineHtml() {
         <span class="badge gray">${esc(SCHEDULE_ORIGIN[b.origin] || b.origin || "计划")}</span>
       </span>
     </div>`).join("");
-  return `<div class="plan-card${hasNow ? " has-now" : ""}">
-    <div class="plan-card-head">
-      <div class="plan-card-date"><span class="plan-kicker">TODAY</span><strong>${esc(state.scheduleDay || "")}</strong></div>
-      <div class="plan-card-meta">
-        <span class="badge ok">${rows.length} 块</span>
-      </div>
-    </div>
+  return `<div class="schedule-group">
+    <div class="schedule-group-head"><span class="badge gray">今天 · ${esc(state.scheduleDay || "")}</span>
+      <span class="muted">${rows.length} 块 · 只记录不唤醒</span></div>
     <div class="plan-timeline">${items}</div>
   </div>`;
 }

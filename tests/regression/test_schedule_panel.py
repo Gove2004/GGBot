@@ -5,6 +5,7 @@ import gc
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -70,11 +71,17 @@ def main() -> None:
     st = cfg.storage
     day = day_script.today()
     day_script.ensure_day(st, day)
+    # 旧 Task 迁过来后是 done；默认「全部」视图必须能看到它，不能只显示在排
+    st.add_schedule("task", "user", "已经跑完的旧任务", int(time.time()) - 120,
+                    session_id="group:old", owner="old-user", owner_name="旧用户",
+                    origin="user", times=0, status="done", fired_count=1)
     client = TestClient(server.create_app(cfg, st, object(), Presence(FakeRT(st))))
     assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 
     body = client.get("/api/page/schedule").json()["schedules"]
     assert body["day"] == day, body.get("day")
+    assert any(r["content"] == "已经跑完的旧任务" for r in body["items"]), \
+        "默认视图应包含历史 Task"
     tl = body["timeline"]
     assert tl, "日程页没有今天的时间线"
     assert len(tl) == len(st.list_day_plans(*day_script._day_bounds(day))), tl
@@ -92,6 +99,7 @@ def main() -> None:
     # 侧栏与页面标题已合并为「日程」
     html = (ROOT / "ggbot" / "web" / "static" / "index.html").read_text(encoding="utf-8")
     assert "<span>日程</span>" in html and "今天的时间线" in html
+    assert '<option value="all" selected>' in html, "日程页默认应看全部（含历史）"
     util = (ROOT / "ggbot" / "web" / "static" / "js" / "util.js").read_text(encoding="utf-8")
     assert 'schedule: ["日程"' in util, "PAGE_META 没改成日程"
     st.close()

@@ -196,7 +196,7 @@ async def _ds_schedules(p, q: _Q) -> dict:
     from ggbot.core.presence import day_script
     from tool.schedule._rule import rule_label as _rule_label
 
-    st = q.text("status") or "pending"
+    st = q.text("status") or "all"
     st = None if st == "all" else st
     sid, needle = q.text("session_id") or None, q.text("q") or None
     offset = q.num("offset", 0, 0)
