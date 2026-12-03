@@ -57,7 +57,7 @@ Copy-Item db\config.example.json db\config.json
 | `llm.base_url` / `llm.api_key` / `llm.model` | 是 | 任意 OpenAI 兼容服务；模型需支持 function calling |
 | `llm.system_prompt` | 否 | 人设整段（系统提示词）；留空 = 用 `ggbot/core/presence/defaults.py` 里的内置默认。日常改它不用碰配置文件：面板「人设」页读写就是这个键 |
 | `embedding.base_url` / `api_key` / `model` | 否 | 任意 OpenAI 兼容 `/embeddings`；缺任一项或 `enabled=false` 时记忆自动改用关键词检索，不影响启动 |
-| `memory.max_memories` | 否 | 遗忘扫描的整库上限（默认 800）：超出时按保留分从低往高腾地方。**只有这一条容量尺子**，不再按人另设档案上限 |
+| `memory.max_memories` | 否 | 遗忘扫描的整库上限（默认 1024）：超出时按保留分从低往高腾地方。**只有这一条容量尺子**，不再按人另设档案上限 |
 | `memory.forget_after_days` | 否 | 淡出天数与保留分的半衰期（默认 30）；`event` 很久没被提起就按这个删，最小 7 |
 | `memory.sweep_every_writes` | 否 | 累计写入多少条自动跑一次遗忘扫描（默认 50，最小 10；自动那次不做合并） |
 | `memory.reconcile` | 否 | 写入前的取代判定开关（默认 true）；关掉则退回余弦去重直写 |
@@ -233,7 +233,7 @@ unit 里有 `LimitNOFILE=65535`：systemd 拉起的服务 soft nofile 默认只�
   },
   "embedding": { "enabled": true, "provider": "", "base_url": "https://你的服务商/v1",
                  "model": "embedding 模型名", "api_key": "...", "batch_size": 32 },
-  "memory": { "max_memories": 800, "forget_after_days": 30,
+  "memory": { "max_memories": 1024, "forget_after_days": 30,
               "sweep_every_writes": 50, "reconcile": true },
   "vision": { "enabled": true, "base_url": "", "api_key": "", "model": "", "thinking": "",
               "prompt": "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。",
@@ -560,10 +560,11 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - **强化 = 谁把它捞起来算谁想起来过**：只有聊天侧的读取记命中——只有 `memory_search` 用 `touch=true`，命中一次 `hit_count+1` 并把 `last_hit_at` 推到当下；面板的浏览与检索**不记**（看一眼不该算想起来过），否则淡出永远追不上。
 - **检索**：`memory_search` 向量 + 关键词混合召回（未配 embedding 或向量接口失败时纯关键词），**没有 embedding 的旧条目也参与关键词召回**；profile 按 `subject_id` 收敛到最新一条；到期与淡出只看「离最后一次被提起过了多久」（`ts` 与 `last_hit_at` 取较晚的）
 - **保留分**：每条算一个 0~1 的 `retention = 0.4×重要度 + 0.4×新鲜度（半衰期 = `forget_after_days`）+ 0.2×命中次数（10 次封顶）`。面板「保留」列、CLI `memory list` 的「保留」都显示它——低分不代表"该删"，只是"超上限时要先腾的就是它"
+- **面板手动合并**：记忆页勾选 2–20 条后点「合并所选」，默认按顺序用「；」拼成一条，可在弹窗里先改成通顺的总结；保存后写入合并条目并删除原条目。若合并内容与某条原有记忆近似去重命中，就写回那一条、只删其余选中项——不会出现「新条目没写成，旧条目已删掉」
 - **遗忘扫描 `sweep`**（按顺序做四件事）：
   1. **到期作废**：`expires_at` 过了直接删（约定、备考这类自带截止日期的事，写进去时就带期限）。到期时间只写日期（`2026-11-20`）按当天最后一秒算——面板日期框、CLI `--expires`、`memory_add` 的 `expires_in_days` 都是这个口径，`_as_ts` 认不出的字符串等于"没有到期"，所以归一只做在写入处一处
   2. **事件淡出**：`event` 且 importance < ★4，离最后一次被提起超过 `forget_after_days`（默认 30）天就删；**命中过的事件门槛放宽 3 倍**（90 天）——被想起来过的东西不该按同一把尺子褪色；`profile` 不按年龄删
-  3. **超上限淘汰**：整库超出 `max_memories`（默认 800）时按保留分从低往高腾地方。**只有这一把尺子**——原来还有一条「每份档案上限」，两把尺子同时淘汰既说不清谁先被删，也会把某个人的档案整组削掉，已去掉（旧配置里的 `max_per_subject` 直接忽略）
+  3. **超上限淘汰**：整库超出 `max_memories`（默认 1024）时按保留分从低往高腾地方。**只有这一把尺子**——原来还有一条「每份档案上限」，两把尺子同时淘汰既说不清谁先被删，也会把某个人的档案整组削掉，已去掉（旧配置里的 `max_per_subject` 直接忽略）
   4. **近似重复合并**：过阈值的算同一条，留保留分高的（同分留新的）；有向量按余弦、**未配向量按 bigram 包含度**（关键词模式原来直接跳过合并，重复只增不减）。只在同一 `subject_id`（profile）或同一来源会话 + 同一人（event）内合并，同名不同 id 不碰。**阈值随记忆条数自动放宽**——0.95 起步，每多 50 条降 0.01，最低 0.86（同厂商向量分布很挤，条数越多、真重复的两条落点越散，固定 0.95 只会让合并越来越无效；降到 0.86 封底是防止再往下就开始合并不相干的记忆），CLI `--threshold` 可显式覆盖
   触发时机：启动时跑一次、面板「立即遗忘扫描」、CLI `memory sweep`；此外累计写入够 `sweep_every_writes`（默认 50）条时自动跑一次，但**自动那次跳过第 4 步**——前三步是纯本地筛选，合并要过一遍全库向量，不该拖慢对话回合。日志一行给出「记忆遗忘 到期 a · 淡出 b · 超限 c · 合并 d（共 N 条）」
 - **`reconcile=false`**：关掉取代判定，写入退回纯余弦去重（四种遗忘与保留分照旧）
