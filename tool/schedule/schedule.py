@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from datetime import datetime, timedelta
@@ -67,6 +68,32 @@ class Schedules:
         self.rt = rt
         self.run_schedule = run_schedule
         self._sweep_at = 0.0
+        self._migrate_legacy_config()
+
+    def _migrate_legacy_config(self) -> None:
+        """把旧 `tool/task/config.json` 一次性搬成 `tool/schedule/config.json`。
+
+        旧目录随代码一起删除，配置是 gitignored 的、不会跟着仓库走；
+        线上服务器升级后第一次构造 Schedules 时读走旧值，然后删掉旧文件。
+        """
+        path_of = getattr(self.rt, "config_path", None)
+        saver = getattr(self.rt, "save_config", None)
+        if path_of is None or saver is None:
+            return
+        try:
+            new = path_of(DATA_KEY)
+            old = path_of("task")
+            if new.exists() or not old.exists():
+                return
+            data = json.loads(old.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict):
+            saver(DATA_KEY, data)
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
     @property
     def config(self) -> dict:

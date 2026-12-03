@@ -170,10 +170,24 @@ class _StorageBase:
                         c.execute(
                             "INSERT INTO meta(k, v) VALUES(?, ?) "
                             "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-                            (f"life_writes:{day}", str(int(d.get("writes") or 0))),
+                            (f"schedule_writes:{day}", str(int(d.get("writes") or 0))),
                         )
             c.execute("DROP TABLE IF EXISTS tasks")
             c.execute("DROP TABLE IF EXISTS life_days")
+        self._migrate_legacy_meta_keys()
+
+    def _migrate_legacy_meta_keys(self) -> None:
+        """旧 meta 键改名：`life_writes:<day>` → `schedule_writes:<day>`。"""
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT k, v FROM meta WHERE k LIKE 'life_writes:%'").fetchall()
+            for r in rows:
+                old = str(r["k"])
+                new = "schedule_writes:" + old[len("life_writes:"):]
+                c.execute(
+                    "INSERT INTO meta(k, v) VALUES(?, ?) "
+                    "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (new, r["v"]))
+                c.execute("DELETE FROM meta WHERE k=?", (old,))
 
     # ---------- 跨域清理与统计 ----------
 

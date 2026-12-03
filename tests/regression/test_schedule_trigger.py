@@ -37,6 +37,28 @@ class FakeRT:
         return dict(defaults or {})
 
 
+class ConfigRT(FakeRT):
+    """带真实配置目录的最小 runtime，用来验证旧 tool/task/config.json 的搬迁。"""
+
+    def __init__(self, storage, root: Path):
+        super().__init__(storage)
+        self.root = root
+
+    def config_path(self, name: str) -> Path:
+        return self.root / name / "config.json"
+
+    def save_config(self, name: str, data: dict) -> Path:
+        path = self.config_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def load_config(self, name: str, defaults: dict | None = None) -> dict:
+        path = self.config_path(name)
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return {**(defaults or {}), **data}
+
+
 class Runner:
     def __init__(self, *states):
         self.calls = []
@@ -155,7 +177,7 @@ def test_legacy_tables_migrated_and_dropped() -> None:
     assert any(r["repeat"] == "daily" and r["times"] == 3 for r in rows), rows
     plans = st.list_schedules(status=None, kind="plan", limit=50)
     assert len(plans) == 1 and plans[0]["content"] == "旧的一天", plans
-    assert st.get_meta(f"life_writes:{day}") == "3"
+    assert st.get_meta(f"schedule_writes:{day}") == "3"
     with st._conn() as c:
         names = {r["name"] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "tasks" not in names and "life_days" not in names, names
@@ -167,11 +189,32 @@ def test_legacy_tables_migrated_and_dropped() -> None:
     st2.close()
 
 
+def test_legacy_config_migrated() -> None:
+    """旧 tool/task/config.json 搬成 tool/schedule/config.json，随后删旧文件。"""
+    root = ROOT / "cfg"
+    old = root / "task" / "config.json"
+    old.parent.mkdir(parents=True)
+    old.write_text(json.dumps({"scan_interval_sec": 99, "enabled": False}), encoding="utf-8")
+    rt = ConfigRT(Storage(ROOT / "cfg.db"), root)
+    Schedules(rt)
+    new = root / "schedule" / "config.json"
+    assert new.exists() and not old.exists(), (new.exists(), old.exists())
+    data = json.loads(new.read_text(encoding="utf-8"))
+    assert data["scan_interval_sec"] == 99 and data["enabled"] is False, data
+    # 新配置已经存在时不再覆盖，旧文件也不代删（留给人核对）
+    old.write_text(json.dumps({"scan_interval_sec": 7}), encoding="utf-8")
+    Schedules(rt)
+    assert json.loads(new.read_text(encoding="utf-8"))["scan_interval_sec"] == 99
+    assert old.exists()
+    rt.storage.close()
+
+
 def main() -> None:
     test_task_records_and_wakes()
     test_plan_only_records()
     test_blocked_retry()
     test_legacy_tables_migrated_and_dropped()
+    test_legacy_config_migrated()
     print("ALL PASS test_schedule_trigger")
 
 

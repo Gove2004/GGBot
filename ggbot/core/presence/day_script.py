@@ -81,7 +81,7 @@ def _writes_of(storage, day: str) -> int:
     if getter is None:
         return 0
     try:
-        return int(getter(f"life_writes:{day}") or 0)
+        return int(getter(f"schedule_writes:{day}") or 0)
     except (TypeError, ValueError):
         return 0
 
@@ -96,7 +96,7 @@ def _save_day_blocks(storage, day: str, blocks: list[dict], writes: int) -> None
         sync(start, end, items)
     setter = getattr(storage, "set_meta", None)
     if setter is not None:
-        setter(f"life_writes:{day}", str(max(0, int(writes))))
+        setter(f"schedule_writes:{day}", str(max(0, int(writes))))
 
 
 def _seed_text(text) -> str:
