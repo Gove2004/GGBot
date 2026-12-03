@@ -53,5 +53,7 @@ tool/web/search_usage.json
 # 编辑器
 .idea/
 .vscode/
+# Trae 的本地会话/附件缓存，不是项目内容
+.trae/
 # Qoder 生成的仓库知识缓存（repowiki / 知识卡），不是项目内容
 .qoder/
