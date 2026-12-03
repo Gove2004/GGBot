@@ -343,8 +343,6 @@ tr:hover .row-actions { opacity: 1; }
   border-radius: 50%; background: var(--info); box-shadow: 0 0 0 3px var(--bg);
 }
 .plan-row:hover { background: var(--wash-hover); border-color: var(--border-soft); }
-.plan-row.now { background: rgba(var(--amber-ch), .10); border-color: rgba(var(--amber-ch), .32); }
-.plan-row.now::before { background: var(--amber); }
 .plan-time { display: flex; align-items: baseline; gap: 5px; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .plan-time strong { font-weight: 500; color: var(--text); }
 .plan-time i { font-style: normal; opacity: .5; }
@@ -409,6 +407,35 @@ tr:hover .row-actions { opacity: 1; }
 .plan-row:hover { border-color: var(--border); background: var(--wash-hover); }
 .plan-time { color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .plan-event { min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+
+/* 「此刻」= 整行高亮：暖色底、实边、左侧光条，扫一眼就能定位，不靠小标签 */
+.plan-card.has-now { border-color: rgba(var(--amber-ch), .34); }
+.plan-row.now {
+  background: linear-gradient(90deg, rgba(var(--amber-ch), .22), rgba(var(--amber-ch), .07) 62%, transparent);
+  border-color: rgba(var(--amber-ch), .55);
+  box-shadow: inset 3px 0 0 var(--amber), 0 10px 26px -20px rgba(var(--amber-ch), .9);
+}
+.plan-row.now:hover {
+  background: linear-gradient(90deg, rgba(var(--amber-ch), .27), rgba(var(--amber-ch), .10) 62%, transparent);
+  border-color: rgba(var(--amber-ch), .68);
+}
+.plan-row.now::before {
+  background: var(--amber);
+  opacity: 1;
+  animation: plan-now-pulse 2.2s ease-in-out infinite;
+}
+.plan-row.now .plan-time strong,
+.plan-row.now .plan-time span,
+.plan-row.now .plan-time i,
+.plan-row.now .plan-event { color: var(--text); }
+.plan-row.now .plan-event { font-weight: 600; }
+@keyframes plan-now-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(var(--amber-ch), .22); }
+  50% { box-shadow: 0 0 0 7px rgba(var(--amber-ch), .04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-row.now::before { animation: none; }
+}
 
 /* ================= 设置 ================= */
 /* 卡片按内容收高度（align-items: start）：

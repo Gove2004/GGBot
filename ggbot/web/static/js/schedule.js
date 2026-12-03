@@ -103,19 +103,20 @@ const SCHEDULE_ORIGIN = {
 function scheduleTimelineHtml() {
   const rows = state.scheduleTimeline || [];
   if (!rows.length) return "";
-  const now = rows.find((b) => b.now);
-  const items = rows.map((b) => `<div class="plan-row${b.now ? " now" : ""}">
+  const hasNow = rows.some((b) => b.now);
+  // 「此刻」靠整行高亮表达，不再塞一个小标签；aria-current 保留给读屏。
+  const items = rows.map((b) => `<div class="plan-row${b.now ? " now" : ""}"${
+      b.now ? ' aria-current="time" title="此刻"' : ""}>
       <span class="plan-time mono"><strong>${esc(b.start)}</strong><i>→</i><span>${esc(b.end)}</span></span>
       <span class="plan-event">${esc(b.event)}
-        <span class="badge ${b.now ? "on" : "gray"}">${b.now ? "此刻" : esc(SCHEDULE_ORIGIN[b.origin] || b.origin || "计划")}</span>
+        <span class="badge gray">${esc(SCHEDULE_ORIGIN[b.origin] || b.origin || "计划")}</span>
       </span>
     </div>`).join("");
-  return `<div class="plan-card">
+  return `<div class="plan-card${hasNow ? " has-now" : ""}">
     <div class="plan-card-head">
       <div class="plan-card-date"><span class="plan-kicker">TODAY</span><strong>${esc(state.scheduleDay || "")}</strong></div>
       <div class="plan-card-meta">
         <span class="badge ok">${rows.length} 块</span>
-        ${now ? `<span class="badge on">此刻 ${esc(now.event)}</span>` : ""}
       </div>
     </div>
     <div class="plan-timeline">${items}</div>
