@@ -15,6 +15,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -209,12 +210,43 @@ def test_legacy_config_migrated() -> None:
     rt.storage.close()
 
 
+def test_plan_seconds_repaired() -> None:
+    """旧迁移把分钟当秒写进 plan：重开库时自动 ×60 还原。"""
+    path = ROOT / "plansec.db"
+    st = Storage(path)
+    day = "2026-12-03"
+    base = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
+    for start, end in ((0, 470), (470, 510), (510, 720), (720, 1440)):
+        st.add_schedule("plan", "ai", f"块{start}", base + start, due_ts=base + start,
+                        end_ts=base + end, scope="global", origin="ai_nightly", status="done")
+    # 另一天已经有正常时间线：坏行应当被删掉，而不是把正常行也乘 60
+    good_day = "2026-12-04"
+    good_base = int(datetime.strptime(good_day, "%Y-%m-%d").timestamp())
+    st.add_schedule("plan", "ai", "正常", good_base, due_ts=good_base,
+                    end_ts=good_base + 28200, scope="global", origin="ai_nightly", status="done")
+    for start, end in ((0, 470), (470, 510), (510, 720)):
+        st.add_schedule("plan", "ai", f"坏行{start}", good_base + start, due_ts=good_base + start,
+                        end_ts=good_base + end, scope="global", origin="ai_nightly", status="done")
+    st.set_meta("plan_seconds_repaired", "0")
+    st.close()
+
+    st = Storage(path)
+    rows = st.list_day_plans(base, base + 86400)
+    assert [(r["start_ts"] - base, r["end_ts"] - base) for r in rows] == [
+        (0, 28200), (28200, 30600), (30600, 43200), (43200, 86400)], rows
+    left = st.list_day_plans(good_base, good_base + 86400)
+    assert [(r["start_ts"] - good_base, r["end_ts"] - good_base) for r in left] == [(0, 28200)], left
+    assert st.get_meta("plan_seconds_repaired") == "1"
+    st.close()
+
+
 def main() -> None:
     test_task_records_and_wakes()
     test_plan_only_records()
     test_blocked_retry()
     test_legacy_tables_migrated_and_dropped()
     test_legacy_config_migrated()
+    test_plan_seconds_repaired()
     print("ALL PASS test_schedule_trigger")
 
 

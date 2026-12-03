@@ -66,6 +66,7 @@ class _StorageBase:
         # :memory: 每次 _conn 都是新库（测试只拿它装工具注册表），没有可迁移的数据。
         if self.db_path != ":memory:":
             self._migrate_legacy_tables()
+            self._repair_plan_seconds()
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -153,8 +154,8 @@ class _StorageBase:
                         continue
                     for b in blocks or []:
                         try:
-                            start = base + _minutes(b.get("start"))
-                            end = base + _minutes(b.get("end"))
+                            start = base + _minutes(b.get("start")) * 60
+                            end = base + _minutes(b.get("end")) * 60
                         except (KeyError, ValueError, TypeError):
                             continue
                         c.execute(
@@ -188,6 +189,49 @@ class _StorageBase:
                     "INSERT INTO meta(k, v) VALUES(?, ?) "
                     "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (new, r["v"]))
                 c.execute("DELETE FROM meta WHERE k=?", (old,))
+
+    def _repair_plan_seconds(self) -> None:
+        """修复一次性迁移写坏的 plan 时间：旧代码把「分钟数」当「秒」加到了当天 0 点。
+
+        坏行的特征很明确：同一天有 3 条以上 plan 都落在前 24 分钟里。
+        已经有正常行的日子直接删掉这些坏行；整天只有坏行的日子把相对秒数 ×60 还原。
+        只跑一次（meta 水位），之后新写入的 plan 都是正确时间。
+        """
+        if self.get_meta("plan_seconds_repaired") == "1":
+            return
+        with self._lock, self._conn() as c:
+            rows = [dict(r) for r in c.execute(
+                "SELECT id, start_ts, end_ts FROM schedules "
+                "WHERE kind='plan' AND start_ts>0").fetchall()]
+            days: dict[str, list[dict]] = {}
+            for r in rows:
+                day = datetime.fromtimestamp(int(r["start_ts"])).strftime("%Y-%m-%d")
+                days.setdefault(day, []).append(r)
+            for day, items in days.items():
+                try:
+                    base = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
+                except ValueError:
+                    continue
+                bad, good = [], []
+                for r in items:
+                    start = int(r["start_ts"]) - base
+                    end = int(r["end_ts"] or 0) - base
+                    (bad if 0 <= start < 1440 and 0 < end <= 1440 else good).append(r)
+                if len(bad) < 3:
+                    continue
+                if good:
+                    c.executemany("DELETE FROM schedules WHERE id=?",
+                                  [(r["id"],) for r in bad])
+                else:
+                    c.executemany(
+                        "UPDATE schedules SET start_ts=?, end_ts=?, due_ts=? WHERE id=?",
+                        [(base + (int(r["start_ts"]) - base) * 60,
+                          base + (int(r["end_ts"] or 0) - base) * 60,
+                          base + (int(r["start_ts"]) - base) * 60,
+                          r["id"]) for r in bad])
+            c.execute(
+                "INSERT INTO meta(k, v) VALUES('plan_seconds_repaired', '1') "
+                "ON CONFLICT(k) DO UPDATE SET v=excluded.v")
 
     # ---------- 跨域清理与统计 ----------
 
