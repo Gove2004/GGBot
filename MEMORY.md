@@ -174,10 +174,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   整组清理仍由 `delete_memories_by(subject/kind/session)` 提供，归 CLI/运维使用；
   **条件全空就一条不删**，清空整库只有 `main.py --reset-db`。
 - **图片先描述再入库**：入站图片走识图，正文落成 `[图片]（描述）`；这个形状就是历史里的形状，模型学到的是"我看过了"。
-- **给模型看的名字带一条稳定的 8 位尾巴**：历史和本轮消息的每一行都写成 `[昵称#openid前8位]`（`context.sender_label`），
-  没有昵称时只剩这 8 位，不会写成 `id#id`。
+- **给模型看的名字带一条稳定的 4 位尾巴**：历史和本轮消息的每一行都写成 `[昵称#openid前4位]`（`context.sender_label`），
+  没有昵称时只剩这 4 位，不会写成 `id#id`。
   → QQ 昵称既会改又会撞车：只写昵称时，同一个人换了昵称被当成两个人、两个人撞了昵称被当成一个人，
-  模型分不清这句话在回谁（「分不清人」）。这 8 位是唯一不会变的。
+  模型分不清这句话在回谁（「分不清人」）。这 4 位是唯一不会变的。
   → 入库的展示名**先认 `actors` 表**（面板/`admin_manage` 给这个人定的叫法），没登记过才退回这次事件带过来的昵称。
   改动时注意：**2026-11-30 起归档提炼必须带 `[时:分] [群聊/私聊] [昵称#id]`**——稳定 id 是记忆 `subject_id` 的来源，
   只给裸昵称会让同名的人并档；旧的 `sender_label_plain` 已删除。`@` 的解析仍走不带 `#` 的 `@昵称`，人设里也点明了这标记只给模型看、别照抄进正文；
@@ -192,7 +192,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
     `memory_search` 是 L1，默认全量下发，不靠等级或配置才能用。
   改动时注意：别把任何记忆摘要、top-k 或 `digest` 加回 `assemble`；命中强化现在只剩 `memory_search` 一条路径。
 - **每条消息进上下文带 `[时:分]`（2026-11-30）**：历史行、本轮实时消息、助手自己的话统一成
-  `[00:14] [群聊xxxxxxxx] [昵称#id] 正文`（助手是 `[我]`）；时间取自 `messages.ts`（入站用平台事件时间，助手用发送时刻），
+  `[00:14] [群聊#a1b2] [昵称#id] 正文`（助手是 `[我]`）；时间取自 `messages.ts`（入站用平台事件时间，助手用发送时刻），
   由 `context.fmt_time` 在拼装时生成，不落库、不改表。
   → 为什么：以前上下文只有"先后顺序"没有时间，离线积压、跨会话合并时间线、隔天消息在模型眼里是同一条连续对话，
     分不清"刚刚"和"昨天"，任务/约定也容易错位；补上时:分后每条新消息本身就能被定位。
@@ -303,7 +303,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   所以以前那个 `mode="w"` 是个从未生效的写法。→ 保留历史是有用的：线上出问题往往是几小时后反馈、中间可能已经推过一次版，
   上次进程的报错行还在文件里才查得到（`[SILENCE]` 那次就是靠重启前的日志定位的）；体积不用怕，轮转封顶 5MB × 6 份。
   改动时注意：`setup_logging` 里显式写 `mode="a"`，别改回 `"w"`——它不改行为，只会让代码和文档又开始说谎。
-- **一条信息只打一行**：入站 `收到 [小明/54019C24] @=1: …`；模型调用的工具唯一形态 `工具 X（admin=昵称/8位id(L2), k=v）`；
+- **一条信息只打一行**：入站 `收到 [小明/5401] @=1: …`；模型调用的工具唯一形态 `工具 X（admin=昵称/4位id(L2), k=v）`；
   代发正文不是工具，记 `发送: <正文>`（每条消息一行、INFO，不带 admin）；@ 成员、图片描述、语音转写都只出现一次。
 - **发正文不暴露给模型，日志里就不该长得像工具调用**——它是"系统替模型说了一句话"，
   所以按发出结果记，失败只说 `发送未成功: …`，不再出现 `工具 send_text（admin=…, content=…）`。
@@ -373,7 +373,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 以前 `permissions.owners` 列表会在首次启动把未登记的 openid 补成 L5，为空再打一条 WARN 提醒去填；但 openid 是平台侧身份，
   本机配置拷不到服务器，这个键两头实际都空着，只剩一条没人照着做的启动告警。提级本来就是面板权限页的一次性手动动作，不值得为它留一条配置引导路径。
   改动时注意：`--reset-db` 会清掉全部等级（没有键能重新引导回来），README 部署段提醒首次部署先在面板把自己置 L5。
-- **管理动作要能被口语调用**：`admin_manage` 支持昵称/8 位 id/openid、等级词、重名给候选、越级与同级保护，
+- **管理动作要能被口语调用**：`admin_manage` 支持昵称/4 位 id/openid、等级词、重名给候选、越级与同级保护，
   并有 `list`/`help`——不要让管理员猜参数。
 - **空表情库照样下发 `send_emoji`**：调用时才如实返回「表情库为空（图片放 `tool/emoji/`…）」，模型改用说话就行。
   → 早期是"没素材就不给看 schema"，但那要每次请求扫一遍目录才能让列表稳定；素材会长会删，把它当下发条件等于每轮重算列表、
@@ -776,14 +776,14 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] import_all        # 全部模块导入
 [PASS] storage_crud      # SQLite 会话/消息/记忆 CRUD + 待处理查询（`reply_state=waiting`）
 [PASS] messages_state    # 消息两条时间线（`tests/regression/test_sender_quote.py` 第 5 节）：`read_state`/`reply_state` 两列各自独立，新写入的用户消息默认「未读 + 待处理」、助手消息默认「已读 + 不需要回复」；只读不回只动还挂着 `waiting` 的行——已回过的「读一遍」抹不掉结果，未回过的才转成「已读 + 不需要回复」；`sender_name` 与状态列同一条读写
-[PASS] fmt_tagged        # 给模型看的发送者标识（`tests/regression/test_sender_quote.py` 第 6/7 节）：历史与本轮每行 `[小明#AAAAAAAA] 你好`、无昵称只剩 8 位 `[CCCCCCCC] 无昵称`（不写成 `id#id`）、撞昵称的另一个人标签不同（`fmt_same_name_diff_id`）、归档那一路裸昵称不带 #（`archive_plain_no_tag`）；入库展示名 actors 表优先（`actors_name_wins` 登记过「阿星」就不再用事件里的「小星」）、没登记过才沿用 QQ 昵称（`unregistered_keeps_qq_name`）
+[PASS] fmt_tagged        # 给模型看的发送者标识（`tests/regression/test_sender_quote.py` 第 6/7 节）：历史与本轮每行 `[小明#AAAA] 你好`、无昵称只剩 4 位 `[CCCC] 无昵称`（不写成 `id#id`）、撞昵称的另一个人标签不同（`fmt_same_name_diff_id`）、归档那一路裸昵称不带 #（`archive_plain_no_tag`）；入库展示名 actors 表优先（`actors_name_wins` 登记过「阿星」就不再用事件里的「小星」）、没登记过才沿用 QQ 昵称（`unregistered_keeps_qq_name`）
 [PASS] storage_fd        # 连接随操作关闭：450 轮混合读写后零长驻连接、fd（Windows 取进程句柄数）不随调用数增长；with 块里抛异常时未提交的内容丢弃（原 rollback 语义保留）；close() 把 WAL 归并回主库
 [PASS] dedup             # 入站去重：msg_id 索引在位（随 SCHEMA 每次开库补）、重启后平台重推不再打「收到」行/不再入库/只留 DEBUG（库中命中带「库中已有」，内存命中不带），新消息与同进程重推口径不变，没接 storage 时退回纯内存去重不报错
 [PASS] late_at           # @ 事件晚到不再被当重复丢掉：`mark_message_at` 只挪标记（一行不增、助手行不动、本来就是 @ 返回 False、已有 event_id 不被覆盖）；离线路径补标记后唤醒并只回一轮（被动锚点用的就是补上的 `event_id`）；在线路径那条不重复进窗口、批次里只出现一次、「收到」行只有全量那一条 @=0，@ 事件只留一行 `@ 事件晚到，补 @ 标记 id=…`
 [PASS] memory_storage    # 记忆存储层口径（v3 起不含旧库迁移）：`subject_key` 折叠空白、掐长度、空串归 None；按会话/人/类别筛与计数同一套条件；空白 subject 落库就是 None；`delete_memories_by` 三条件全空时一条不删；`update_memory(expires_at="")` 是取消到期不是写空；`search(touch=True)` 才加命中且可累加，面板式检索（不传 touch）计数不动
 [PASS] memory_sweep      # 遗忘扫描四步与顺序：合并阈值仍随条数放宽（0/49→0.95、50→0.94、120→0.93、450 与 1000 条封底 0.86），CLI/面板显式 `--threshold` 覆盖自动值；`retention` = 0.4 重要度 + 0.4 新鲜度（半衰期 forget_after_days）+ 0.2 命中（10 次封顶）；到期行删；event 安静过 forget_after_days 淡出，但 ★4 以上不淡、被命中过的按 3 倍放宽、profile 永不按年龄淡；**容量只有整库一把尺子**，超 max_memories 按保留分从低往高腾（旧配置残留的 max_per_subject 被忽略，不再按人削档案）；近似重复只留保留分高的一条（同分留新的）；`auto=True`（写入攒够顺手跑）跳过合并；**未配向量时按 bigram 包含度合并**（同阈值表，跨人不合并、v3.7 同 subject 跨会话归并），写入侧 `_text_near` 同口径去重；取代候选同 subject 按 ts 倒序取最近 8 条；日志行锁「记忆遗忘 到期 1 · 淡出 0 · 超限 0 · 合并 0（共 0 条）」
 [PASS] memory_commit     # 写入前的取代判定：没有 LLM / `reconcile=false` / 判定抛异常三种情况都退回直写、照样落库；一批多条只发一次判定请求；`update` 改写旧条目不新增、`drop` 一个字不写、`retire` 作废被推翻的旧条目；模型给乱编号（target 越界、retire 非数字）按「新增」处理不崩；同归属向量 ≥0.95 的重复在没走判定时并成一条（未配向量时按 bigram 包含度 ≥0.95，reconcile 关着也去重）；`expires_in_days` 落成 `expires_at` 且到期条目检索取不到；累计写入够 `sweep_every_writes` 顺手跑一次遗忘扫描；取代判定埋点（触发频次/候选数/判定分布两条 DEBUG，关掉 reconcile 时零条，只观测不改门控）
-[PASS] web_memories      # 记忆页接口：`GET /api/memories` 按 session/subject/kind 组合筛、回执带 `limits`（整库上限 / 淡出天数）与每条的保留分、安静天数；`GET /api/memories/search` 看一眼不写命中；`POST /api/memories` 走 commit（假 LLM 判 update/retire 生效，回执 written/updated/dropped/retired）、空内容 400、只填日期 `2026-11-20` 补成当天 23:59:59；`PUT` 改 kind 非法 400、未知 id 404、空 body 400、`expires_at` 传空串取消到期；`POST /api/memories/sweep` 回四类计数并把该删的删干净；`DELETE /api/memories` 无条件 400、给条件时整组删到零；全部端点未登录 401
+[PASS] web_memories      # 记忆页接口：`GET /api/memories` 按 session/subject/kind 组合筛、回执带 `limits`（整库上限 / 淡出天数）与每条的保留分、安静天数；`GET /api/memories/search` 看一眼不写命中；`POST /api/memories` 走 commit（假 LLM 判 update/retire 生效，回执 written/updated/dropped/retired）、空内容 400、只填日期 `2026-11-20` 补成当天 23:59:59；`PUT` 改 kind 非法 400、未知 id 404、空 body 400、`expires_at` 传空串取消到期；`POST /api/memories/sweep` 回四类计数并把该删的删干净；`DELETE /api/memories` 无条件 400、给条件时整组删到零；`POST /api/memories/similar` 自动识别相似分组且预览不写库，`merge-similar` 每组保留最优一条并把其余正文去重拼接后删掉；旧的多选 `/api/memories/merge` 已移除；全部端点未登录 401
 [PASS] llm_chat          # LLM 真实调用（实测 DeepSeek deepseek-flash，thinking=disabled 生效）
 [PASS] tool_layout       # 根目录 tool/ 按分类包自动发现（core/admin/memory/media/emoji/task/kvdb/web/email 九个分类、共 21 个工具）+ 嵌套数据目录（media/audio、media/generate）+ config-less 工具 toggle 生效 + 正文通道不在 registry 里 + task 三件套与 kvdb 四件套各共享一份 config（附属工具不可单独启停）+ 旧分类不残留目录（chat/knowledge/mail/schedule/remind/fs）
 [PASS] module_refs       # 静态守住「改了名没人跟」：扫全仓每一条 `tool.*` 导入（11 条）要求逐段落得到真实文件、且不含已下线的旧包名（`tool.schedule`/`tool.remind`/`tool.mail`/`tool.fs`/`tool.media.emoji`…），再查注册表 21 个工具的 category 都在九个分类内、声明了 data_name 的都有对应数据目录。加这条是因为 `main.py` 里那句任务导入没人测——本地全绿的同时线上崩循环，`import main` 不在任何测试路径里
@@ -800,7 +800,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] text_split        # 正文通道把带换行的内容拆成多条依次发送（msg_seq 递增、每条单独入库）
 [PASS] media_upload      # 本地媒体 base64 file_data 直传（群/私聊路由、file_name、msg_type=7）+ 公网 URL 上传
 [PASS] voice_silk        # MiMo wav 24kHz/单声道 → pysilk 编码出 #!SILK_V3 头（207KB→9.5KB）
-[PASS] qq_face_clean     # QQ 表情富文本还原为 [表情:文字] + @还原为 @昵称/8 位 id、自己的 @ 剔除
+[PASS] qq_face_clean     # QQ 表情富文本还原为 [表情:文字] + @还原为 @昵称/4 位 id、自己的 @ 剔除
 [PASS] tool_loop         # function calling 端到端：AI 调用 memory_add 真实入库
 [PASS] tool_choice       # 真实 LLM 触发率（新提示词 + 全量下发，只观察不执行）：自我介绍→memory_add、回忆→memory_search 照旧命中；去掉工具提示词注入后，「哈哈哈哈哈」不再顺手调 send_emoji、「好难受」不再调 send_voice——本轮只发正文，靠 description 里的触发场景兜
 [PASS] agent_fallback    # 回合只有一条说话通道：只有正文→运行时走正文通道发出；正文+工具同轮→两条都发且不重复（工具在前、正文在后）；模型自己调 send_text（注册表里根本没有）→ 按「未知工具 send_text」回一条、一次都不发；空正文/纯占位符→静默结束（占位符同回合纠正一次）；silence 调用后立即收轮，全程只有一次 LLM 请求；正文整条是沉默标志（`[SILENCE]`/`【沉默】`/`(silence)`/带标点/带短标识/连写两个）→ 同等按 silence 收轮，一次都不发、也不再追问；工具+沉默标志同轮→只发工具产物；真话里夹着沉默字样→那句人话照发
@@ -811,11 +811,11 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] placeholder_guard # 占位符不进正文：词表覆盖 表情/表情包/语音/语音克隆/语音条/图片/视频/文件/邮件 与 emoji/sticker/voice/audio/image/photo/video/file/mail，以及沉默类（沉默/不说话/不接话/无话可说/silence/silent）（方括号、中文括号、圆括号都拦），同回合纠正重试；正文通道拦截纯占位符、剔除混排占位符（`[SILENCE]` 单独一条发不出去，`行吧[SILENCE]` 只剩「行吧」）；入站富媒体标记的整套形状（`[图片]（描述）` / `[语音 6ce72460]`，括号里 6–8 位短标识 + 紧跟的（…））照抄进正文也一起吞掉——历史里存的就是这个形状，模型学的就是它
 [PASS] vision_runtime    # 识图配置继承/覆盖/停用、data URL 请求与描述清洗、失败重试回退、[图片]（描述）入库、启动统计累加、正文通道 @昵称与 [引用 关键词]
 [PASS] time_tool         # 当前日期/时间/星期/时区
-[PASS] admin_tool        # admin_manage：口语等级映射、昵称/8 位 id/openid 定位、重名候选、越级与同级保护、list/help、默认 L2 也拿得到这个 schema（L5 才调得动）、6 级锁
+[PASS] admin_tool        # admin_manage：口语等级映射、昵称/4 位 id/openid 定位、重名候选、越级与同级保护、list/help、默认 L2 也拿得到这个 schema（L5 才调得动）、6 级锁
 [PASS] presence_backlog  # 离线攒下的积压上线只读：`waiting → none`（置已读并结束回复需求）、零 LLM 调用/零发送；唤醒先读旧积压再回本条；读入上限 256、在线批次上限 16
 [PASS] context_limits    # 请求拼装顺序=缓存顺序：首段是逐字节静态人设（无占位符、无工具提示段、无摘要段）→ 历史按条数截到窗口 → 相关记忆作为独立一条放尾部（无命中就整段不注入，命中的 top-3 各记一次命中）→ 本轮消息；默认 1024 条 / 128k 预算 / 满窗消化 512 / 每批 64；历史只取归档游标之后的最近那么多条；`base_len` = 人设 + 历史；会话摘要与 `storage.get_summary/save_summary` 已不存在；积压读入 256、在线批次 16
 [PASS] llm_usage         # 请求行报 usage.prompt_tokens + 工具/历史/新增三段（缩放后三段之和=总数）、响应行报 completion_tokens + 缓存命中率/分时 pricing 费用（缺字段显示 -）；不再有「估算拆分」字样与第 N 次；服务商无 usage 时请求行整行标 ≈；会话列跟随调用方传入的标签
-[PASS] log_format        # 日志整洁度：入站唯一一行 `收到 [小明/54019C24] @=1: …`（@ 用 1/0，不再有 被动= 字段，通道由发送侧决定）；模型调用的工具唯一形态 `工具 X（admin=昵称/8位id(L2), k=v）`（长值 120 字、整行 200 字截断）；内部通道不套工具格式，每条发出的消息一行 `发送: 正文`（INFO，不带 admin，换行拆条时一条一行，@ 与引用行存的是可读原文）；正文只出现一次，只有拦截/未成功/降级/平台拒收才另留痕（纯占位符 → `发送未成功:` 且没有发送行）；夹带占位符时发送行是剔除后的干净正文，标记只出现在剔除行；[语音克隆]/【表情包】/(image) 等变体占位词一律剔除、余文照发；入站标记的整套形状一起吞（`[图片]（描述）`、`[语音 6ce72460]`、`[表情:偷笑]`、`[图片 cat]`）；图片描述只在「图片已识别」出现一次、识图行只有 tokens/命中/费用；语音平台转写只在「语音已转写」出现一次（正文替换为 `[语音]（…）`，无转写时不打行）；@ 成员 wire 走 markdown、被拒退回纯文本原文，入库始终是 `@昵称`；一轮内无重复行（旧 agent 工具调用行已删）；工具/LLM/识图/作息每行都带调用方会话列；特权工具 INFO、空转上下线降 DEBUG；拒绝行 `需要 L4，当前 小明/54019C24(L2)`、编造工具名与未成功结果各留一条；日志文件跨重启**追加**（`setup_logging` 重开同一个轮转 handler，旧行仍在、新行接在后面，`handler.mode` 恒为 `a`）
+[PASS] log_format        # 日志整洁度：入站唯一一行 `收到 [小明/5401] @=1: …`（@ 用 1/0，不再有 被动= 字段，通道由发送侧决定）；模型调用的工具唯一形态 `工具 X（admin=昵称/4位id(L2), k=v）`（长值 120 字、整行 200 字截断）；内部通道不套工具格式，每条发出的消息一行 `发送: 正文`（INFO，不带 admin，换行拆条时一条一行，@ 与引用行存的是可读原文）；正文只出现一次，只有拦截/未成功/降级/平台拒收才另留痕（纯占位符 → `发送未成功:` 且没有发送行）；夹带占位符时发送行是剔除后的干净正文，标记只出现在剔除行；[语音克隆]/【表情包】/(image) 等变体占位词一律剔除、余文照发；入站标记的整套形状一起吞（`[图片]（描述）`、`[语音 6ce72460]`、`[表情:偷笑]`、`[图片 cat]`）；图片描述只在「图片已识别」出现一次、识图行只有 tokens/命中/费用；语音平台转写只在「语音已转写」出现一次（正文替换为 `[语音]（…）`，无转写时不打行）；@ 成员 wire 走 markdown、被拒退回纯文本原文，入库始终是 `@昵称`；一轮内无重复行（旧 agent 工具调用行已删）；工具/LLM/识图/作息每行都带调用方会话列；特权工具 INFO、空转上下线降 DEBUG；拒绝行 `需要 L4，当前 小明/5401(L2)`、编造工具名与未成功结果各留一条；日志文件跨重启**追加**（`setup_logging` 重开同一个轮转 handler，旧行仍在、新行接在后面，`handler.mode` 恒为 `a`）
 [PASS] log_filter        # 面板日志筛选口径（`tests/regression/test_log_filter.py`：3005 行合成日志 + TestClient 打 `/api/logs`）：等级是门槛（INFO 及以上含 WARNING/ERROR/CRITICAL，DEBUG 为全部）、无等级列的堆栈续行继承上一条等级；先按等级筛、后截断，会话/内容筛选扫全量（3000 行 DEBUG 噪声之前的老 WARNING 也搜得到）且忽略大小写；回执 `logs`（最近 N 行）+ `total`（命中总数），解析不出格式的行同样走筛选、不再绕过
 [PASS] startup_online    # 重启后本会话首条消息直接上线（reason=startup、日志「启动上线」）、两条都进在线窗口不重复触发；start_online=false 时恢复离线积压语义（只入库等窗口/@ 唤醒）
 [PASS] backlog_reply     # 自然上线带上积压（`tests/regression/test_backlog_reply.py`）：到点上线时除最后一条全部置「已读 + 不需要回复」，最后一条（storage 行，字段够出站用）仍挂待处理并投进在线窗口；回复那段跑真链路（决策层 → 上下文组装 → Outbox/Outbound → 假网关），续期、`reply_state=answered`、助手消息入库、`sends` 回执一次验齐；非@ 且窗口里没有可回的消息就走主动发送；空积压不往窗口塞东西（本用例积压不含@/名字，话头只有最后一条；多话头方案已回退，见 presence_behavior）
