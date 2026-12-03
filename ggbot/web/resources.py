@@ -69,6 +69,13 @@ class MemoryEditIn(BaseModel):
     expires_at: str | None = None
 
 
+class MemoryMergeIn(BaseModel):
+    ids: list[str]
+    content: str | None = None
+    importance: int | None = None
+    expires_at: str | None = None
+
+
 class EmojiDescIn(BaseModel):
     desc: str = ""
 
@@ -351,6 +358,57 @@ async def memory_edit(memory_id: str, body: MemoryEditIn, request: Request):
     if not ok:
         raise HTTPException(status_code=404, detail="memory not found")
     return {"ok": True}
+
+
+@router.post("/api/memories/merge")
+async def memory_merge(body: MemoryMergeIn, request: Request):
+    """把选中的几条记忆合成一条：新内容默认按顺序拼接，可先在面板里改。
+
+    新条目的重要度取原条目的最大值；类别/归属一致时沿用，混着就落到 profile。
+    写成功后再删原条目；若去重命中了其中一条，就把合并结果写回那一条、只删其余的。
+    """
+    p = panel_of(request)
+    ids = list(dict.fromkeys(x for x in body.ids if x))
+    if len(ids) < 2:
+        raise HTTPException(status_code=400, detail="至少选两条记忆")
+    if len(ids) > 20:
+        raise HTTPException(status_code=400, detail="一次最多合并 20 条")
+    rows = [r for r in (p.storage.get_memory(i) for i in ids) if r]
+    if len(rows) < 2:
+        raise HTTPException(status_code=404, detail="选中的记忆不足两条")
+
+    def _join() -> str:
+        seen: list[str] = []
+        for r in rows:
+            text = str(r.get("content") or "").strip()
+            if text and text not in seen:
+                seen.append(text)
+        return "；".join(seen)
+
+    content = (body.content or "").strip() or _join()
+    if not content:
+        raise HTTPException(status_code=400, detail="合并后的内容不能为空")
+    try:
+        expires = normalize_expires(body.expires_at) if body.expires_at is not None else None
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    kinds = {str(r.get("type") or "") for r in rows}
+    kind = kinds.pop() if len(kinds) == 1 else "profile"
+    subjects = {str(r.get("subject") or "") for r in rows}
+    subject = subjects.pop() if len(subjects) == 1 else ""
+    importance = max([int(r.get("importance") or 1) for r in rows]
+                     + [int(body.importance or 0)])
+    new_id = await asyncio.to_thread(
+        p.memory.add, content, kind=kind, importance=clamp_importance(importance),
+        subject=subject or None, expires_at=expires,
+    )
+    removed = 0
+    for r in rows:
+        if r["id"] == new_id:
+            continue
+        await asyncio.to_thread(p.storage.delete_memory, r["id"])
+        removed += 1
+    return {"ok": True, "id": new_id, "removed": removed, "content": content}
 
 
 @router.post("/api/memories/sweep")

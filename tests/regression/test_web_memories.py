@@ -195,5 +195,22 @@ assert client.delete("/api/memories", params={"session_id": G}).json()["removed"
 assert storage.count_memories() == 0, "删完只剩空库，整库清空仍然走 reset"
 print("[PASS] purge")
 
+# ---- 8) 合并记忆：至少两条、未知 id 404、合并后原条目删除 ----
+a = storage.add_memory(None, "合并测试甲", "profile", 2, subject="合并测试")
+b = storage.add_memory(None, "合并测试乙", "profile", 4, subject="合并测试")
+assert client.post("/api/memories/merge", json={"ids": [a]}).status_code == 400
+assert client.post("/api/memories/merge", json={"ids": [a, "nope"]}).status_code == 404
+r = client.post("/api/memories/merge", json={"ids": [a, b]})
+assert r.status_code == 200, r.text
+body = r.json()
+assert body["removed"] == 2, body
+row = storage.get_memory(body["id"])
+assert row["content"] == "合并测试甲；合并测试乙", row
+assert row["importance"] == 4 and row["subject"] == "合并测试", row
+assert storage.get_memory(a) is None and storage.get_memory(b) is None
+storage.delete_memory(body["id"])
+assert storage.count_memories() == 0
+print("[PASS] merge")
+
 storage.close()
 print("ALL PASS")
