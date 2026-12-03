@@ -18,15 +18,15 @@ export PYTHONIOENCODING=utf-8
 
 # 旧目录 -> 现用目录（历次改名逐级对齐，所以更早期的路径也一并接住）
 # 表情素材从 tool/media/emoji/ 升到顶层 tool/emoji/，和代码同目录；
-# 定时随分类改名（schedule -> remind -> task），简单存储 kvdb 是新增分类，没有旧路径。
+# 日程分类从 remind / task 收敛回 schedule，简单存储 kvdb 是新增分类，没有旧路径。
 pairs="
 tool/chat/emoji tool/emoji
 tool/chat/audio tool/media/audio
 tool/chat/gen tool/media/generate
 tool/knowledge/web tool/web
 tool/mail tool/email
-tool/schedule tool/remind
-tool/remind tool/task
+tool/remind tool/schedule
+tool/task tool/schedule
 tool/media/emoji tool/emoji
 tool/memory_fetch tool/memory_search
 tool/memory_write tool/memory_add
@@ -81,10 +81,13 @@ RENAME = {
     "sticker_save": "save_emoji",
     "emoji_save": "save_emoji",
     "send_voice_clone": "send_voice",
-    "remind_cancel": "task_del",
-    "remind_add": "task_add",
-    "remind_list": "task_list",
-    "remind_del": "task_del",
+    "remind_cancel": "schedule_del",
+    "remind_add": "schedule_add",
+    "remind_list": "schedule_list",
+    "remind_del": "schedule_del",
+    "task_add": "schedule_add",
+    "task_list": "schedule_list",
+    "task_del": "schedule_del",
     "web_search": "search",
     "web_fetch": "fetch",
 }

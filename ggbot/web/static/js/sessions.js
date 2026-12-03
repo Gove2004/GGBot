@@ -4,7 +4,7 @@ const GLOBAL_SID = "global:timeline";
 const SYSTEM_SID = "system:0000";
 
 /* ================= 会话 ================= */
-/* 会话清单是会话、任务等页共用的一份数据：写进 state 后，列表和任务下拉都从它画 */
+/* 会话清单是会话、日程等页共用的一份数据：写进 state 后，列表和日程下拉都从它画 */
 function setSessions(rows) {
   state.sessions = Array.isArray(rows) ? rows : [];
   populateSessionSelects();
@@ -214,10 +214,10 @@ async function archiveTimeline() {
   }
 }
 
-/* 删会话连它的定时任务一起删：任务到点会照着会话 id 找目标，留着就是往删掉的会话里发话 */
+/* 删会话连它的日程一起删：日程到点会照着会话 id 找目标，留着就是往删掉的会话里发话 */
 async function deleteSession(sid) {
   const ok = await confirmAction("删除会话",
-    "将删除这条会话的消息、出站记录与它的定时任务，长期记忆保留。下次来消息会重新建立会话。",
+    "将删除这条会话的消息、出站记录与它的日程，长期记忆保留。下次来消息会重新建立会话。",
     "删除");
   if (!ok) return;
   try {

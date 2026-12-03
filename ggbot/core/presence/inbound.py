@@ -307,7 +307,7 @@ class InboundOrchestrator:
             if self._debounce.get(st.sid) and st.is_online:
                 self._schedule_flush(st)
 
-    # ---------- 回合外：定时任务 ----------
+    # ---------- 回合外：日程 ----------
 
     async def run_schedule(self, sid: str, schedule: dict) -> str:
         """日程到点就跑一个完整回合（决策层组装上下文、模型调工具），返回这一场的结果状态。

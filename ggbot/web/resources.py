@@ -156,7 +156,7 @@ async def context_archive(request: Request):
 
 @router.delete("/api/sessions/{sid}")
 async def session_delete(sid: str, request: Request):
-    """删掉整条会话：会话行、消息、锚点、出站回执与它的定时任务；长期记忆保留。"""
+    """删掉整条会话：会话行、消息、锚点、出站回执与它的日程；长期记忆保留。"""
     p = panel_of(request)
     if sid == GLOBAL_SESSION_ID:
         raise HTTPException(status_code=400, detail="全局会话是聚合视图，不能删除")

@@ -301,7 +301,7 @@ tr:hover .row-actions { opacity: 1; }
 .memory-tools #mem-importance { width: 92px; flex: 0 0 auto; }
 .memory-tools #mem-add-expires { width: 145px; flex: 0 0 auto; }
 
-/* ================= 定时任务 ================= */
+/* ================= 日程 ================= */
 /* 列表自己滚动：「载入更多」把列表撑长时，底部的统计和清理说明仍留在视野里 */
 .schedule-body { overflow: auto; max-height: calc(100vh - 300px); padding: 2px 4px 0; }
 /* 一行一条：左边钟点 + 倒计时，中间正文与元信息，右边操作。
@@ -583,7 +583,7 @@ tr:hover .row-actions { opacity: 1; }
   background: var(--cat, var(--idle)); opacity: .7;
 }
 .tool-card[data-cat="core"] { --cat: var(--info); }
-.tool-card[data-cat="task"] { --cat: var(--amber); }
+.tool-card[data-cat="schedule"] { --cat: var(--amber); }
 .tool-card[data-cat="kvdb"] { --cat: var(--lime); }
 .tool-card[data-cat="media"] { --cat: var(--live); }
 .tool-card[data-cat="memory"] { --cat: var(--violet); }
