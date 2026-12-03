@@ -211,7 +211,7 @@
 
           <div class="card env-card">
             <div class="card-head">
-              <div><h2>运行环境</h2><p class="card-sub">实际生效的模型与路径 · 密钥不外显</p></div>
+              <div><h2>运行环境</h2><p class="card-sub">实际生效的模型与路径</p></div>
             </div>
             <div class="env-list">
               <div class="env-item"><span class="env-label">对话模型</span><span class="env-value" id="env-chat">—</span><span class="env-note" id="env-chat-host">—</span></div>
@@ -255,6 +255,7 @@
           <div class="card-head">
             <div><h2 class="head-read" id="mem-total">长期记忆 · 加载中…</h2></div>
             <div class="head-ops">
+              <button class="btn ghost small" id="mem-merge" data-action="memory-merge" disabled>合并所选</button>
               <button class="btn ghost small" data-action="memory-sweep">立即遗忘扫描</button>
             </div>
           </div>
@@ -285,11 +286,11 @@
           <div class="table-wrap tall">
             <table class="table">
               <thead><tr>
+                <th class="col-select"><input id="mem-check-all" class="chk" type="checkbox" data-action="memory-select-all" title="全选当前列表"></th>
                 <th class="col-narrow">保留</th><th>内容</th>
-                <th class="col-sm-hide">命中</th><th class="col-sm-hide">到期</th>
                 <th class="col-actions"></th>
               </tr></thead>
-              <tbody id="mem-body"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+              <tbody id="mem-body"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
             </table>
           </div>
         </div>

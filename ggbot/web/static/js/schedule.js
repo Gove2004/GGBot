@@ -54,21 +54,17 @@ const SCHEDULE_GROUP_LABEL = {
 
 function scheduleMeta(r) {
   const bits = [];
+  bits.push(scheduleBadge(r.status));
   if (r.repeat) {
     const times = Number(r.times) || 0;
     const fired = Number(r.fired_count) || 0;
     bits.push(`<span class="badge on">${esc(r.rule_label)}${times > 0 ? ` ${fired}/${times}` : ` 已触发 ${fired}`}</span>`);
   }
   bits.push(sessChip(r.session_id, "tiny"));
-  bits.push(`<span class="muted">谁排的 ${esc(r.owner_name || "—")}</span>`);
-  bits.push(`<span class="muted mono">#${esc(r.id)}</span>`);
+  if (r.owner_name) bits.push(`<span class="muted">${esc(r.owner_name)}</span>`);
   if (Number(r.fail_count) > 0) {
     bits.push(`<span class="badge fail">失败 ${esc(r.fail_count)}${r.last_error ? ` · ${esc(r.last_error)}` : ""}</span>`);
   }
-  if (r.status === "pending" && !r.repeat) bits.push(scheduleBadge("pending"));
-  if (r.status !== "pending") bits.push(scheduleBadge(r.status));
-  const settled = r.last_fired_at || r.created_at;
-  if (settled) bits.push(`<span class="muted small">落定 ${esc(settled)}</span>`);
   return bits.join("");
 }
 
@@ -107,16 +103,22 @@ const SCHEDULE_ORIGIN = {
 function scheduleTimelineHtml() {
   const rows = state.scheduleTimeline || [];
   if (!rows.length) return "";
-  const items = rows.map((b) => `<div class="plan-row">
-      <span class="plan-time mono">${esc(b.start)}-${esc(b.end)}</span>
+  const now = rows.find((b) => b.now);
+  const items = rows.map((b) => `<div class="plan-row${b.now ? " now" : ""}">
+      <span class="plan-time mono"><strong>${esc(b.start)}</strong><i>→</i><span>${esc(b.end)}</span></span>
       <span class="plan-event">${esc(b.event)}
         <span class="badge ${b.now ? "on" : "gray"}">${b.now ? "此刻" : esc(SCHEDULE_ORIGIN[b.origin] || b.origin || "计划")}</span>
       </span>
     </div>`).join("");
-  return `<div class="schedule-group">
-    <div class="schedule-group-head"><span class="badge ok">今天 ${esc(state.scheduleDay || "")}</span>
-      <span class="muted">${rows.length} 块</span></div>
-    ${items}
+  return `<div class="plan-card">
+    <div class="plan-card-head">
+      <div class="plan-card-date"><span class="plan-kicker">TODAY</span><strong>${esc(state.scheduleDay || "")}</strong></div>
+      <div class="plan-card-meta">
+        <span class="badge ok">${rows.length} 块</span>
+        ${now ? `<span class="badge on">此刻 ${esc(now.event)}</span>` : ""}
+      </div>
+    </div>
+    <div class="plan-timeline">${items}</div>
   </div>`;
 }
 

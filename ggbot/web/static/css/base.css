@@ -58,8 +58,8 @@
 
   /* 文字：正文只有三档墨色，其余按语义取 */
   --text: #e7e9eb;
-  --muted: #a4abb2;
-  --faint: #8d959d;
+  --muted: #b3bac1;
+  --faint: #9aa2aa;
 
   /* 语义墨色：读数、正文、以及「跟着信号色走的那批字」都从这里取。
      暗色是亮字、浅色是暗字——只有这套令牌能同时喂两个主题。 */
@@ -77,17 +77,17 @@
   --chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238d959d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
   --search-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238d959d' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='m20 20-3.5-3.5'/></svg>");
 
-  /* 字号阶梯：九档。1 小标签 · 2 次级说明 · 3 辅助正文 · 4 正文 · 5 卡片标题
-     6 页标题 · 7 读数 · 8 hero 状态 · 9 倒计时 */
-  --fs-1: 11px;
-  --fs-2: 12px;
-  --fs-3: 13px;
-  --fs-4: 14px;
-  --fs-5: 15px;
-  --fs-6: 17px;
-  --fs-7: 22px;
-  --fs-8: 28px;
-  --fs-9: 40px;
+  /* 字号阶梯：正文从 14px 起步，小字最低 12px——面板是长时间盯着的运维界面，
+     11px 的辅助说明在暗色底上既费眼又显得碎，只在极少数角标里才用 fs-1。 */
+  --fs-1: 12px;
+  --fs-2: 13px;
+  --fs-3: 14px;
+  --fs-4: 15px;
+  --fs-5: 16px;
+  --fs-6: 18px;
+  --fs-7: 24px;
+  --fs-8: 30px;
+  --fs-9: 42px;
 
   /* 间距节奏：4 的倍数。块与块之间只用 3/4/5，卡片内缩进用 2/3 */
   --s-1: 4px;
@@ -198,9 +198,9 @@ code { font-family: var(--mono); font-size: var(--fs-2); color: var(--live); }
 /* 小标题：等宽 + 字距，克制的一档灰，不再用主色喊 */
 .eyebrow {
   color: var(--faint);
-  font: 700 var(--fs-1)/1.4 var(--mono);
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
+  font: 600 var(--fs-1)/1.5 var(--sans);
+  letter-spacing: .4px;
+  text-transform: none;
 }
 
 /* 数字一律等宽对齐，跳动时不抖版 */

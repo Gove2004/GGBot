@@ -15,7 +15,7 @@
   padding: var(--s-4); border-bottom: 1px solid var(--border-soft);
 }
 .side-title { font-size: var(--fs-5); font-weight: 700; letter-spacing: .2px; line-height: 1.2; }
-.side-sub { margin-top: 2px; font-size: var(--fs-1); color: var(--faint); letter-spacing: .8px; text-transform: uppercase; }
+.side-sub { display: none; }
 .side-badge {
   display: inline-block; vertical-align: 1px; margin-left: 6px; padding: 0 5px;
   border-radius: var(--radius-xs); border: 1px solid var(--border-soft);
@@ -27,12 +27,12 @@
 .nav-group { margin-bottom: var(--s-3); }
 .nav-label {
   padding: 0 10px var(--s-1); color: var(--faint);
-  font: 700 var(--fs-1)/1.6 var(--mono); letter-spacing: 1px; text-transform: uppercase;
+  font: 600 var(--fs-1)/1.6 var(--sans); letter-spacing: .3px; text-transform: none;
 }
 .nav-item {
   position: relative; width: 100%;
   display: flex; align-items: center; gap: 10px;
-  padding: 8px 10px; margin-bottom: 2px;
+  padding: 9px 10px; margin-bottom: 2px;
   border: 1px solid transparent; border-radius: var(--radius-sm);
   background: transparent; color: var(--muted);
   font-size: var(--fs-4); text-align: left;
@@ -62,14 +62,14 @@
 
 .topbar {
   display: flex; align-items: center; gap: var(--s-4);
-  height: 56px; flex: 0 0 56px; padding: 0 var(--s-5);
+  height: 64px; flex: 0 0 64px; padding: 0 var(--s-5);
   background: var(--panel-solid);
   border-bottom: 1px solid var(--border-soft);
   z-index: 30;
 }
 .page-heading { flex: 1; min-width: 0; }
-.page-heading h1 { margin: 0; font-size: var(--fs-6); font-weight: 700; letter-spacing: .2px; }
-.page-sub { margin: 2px 0 0; color: var(--faint); font-size: var(--fs-2); }
+.page-heading h1 { margin: 0; font-size: var(--fs-7); font-weight: 700; letter-spacing: .2px; }
+.page-sub { margin: 3px 0 0; color: var(--muted); font-size: var(--fs-2); }
 .topbar-actions { display: flex; align-items: center; gap: var(--s-2); }
 
 .pill {

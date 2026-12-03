@@ -19,7 +19,7 @@
 .btn.primary:hover { background: var(--live); border-color: var(--live); filter: brightness(1.08); }
 .btn.ghost { background: transparent; border-color: var(--border-soft); }
 .btn.ghost:hover { background: var(--wash-hover); border-color: var(--border-hover); }
-.btn.small { height: 30px; min-width: 30px; padding: 0 10px; font-size: var(--fs-2); border-radius: var(--radius-xs); }
+.btn.small { height: 32px; min-width: 32px; padding: 0 11px; font-size: var(--fs-2); border-radius: var(--radius-xs); }
 .btn.danger { color: var(--ink-rose); border-color: rgba(var(--rose-ch), .32); background: rgba(var(--rose-ch), .07); }
 .btn.danger:hover { background: rgba(var(--rose-ch), .13); border-color: rgba(var(--rose-ch), .45); }
 .btn.block { width: 100%; height: 42px; padding: 0 16px; }
@@ -62,7 +62,7 @@ input[type="date"]::-webkit-calendar-picker-indicator,
 input[type="datetime-local"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: pointer; }
 input[type="date"]::-webkit-calendar-picker-indicator:hover,
 input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
-.small-input { width: 156px; height: 30px; padding: 0 9px; font-size: var(--fs-2); }
+.small-input { width: 156px; height: 32px; padding: 0 9px; font-size: var(--fs-2); }
 .search-input {
   background-image: var(--search-ico);
   background-repeat: no-repeat;
@@ -93,11 +93,11 @@ input[type="number"]:focus::-webkit-outer-spin-button { opacity: 1; }
   transform: rotate(-45deg) translateY(-1px);
 }
 
-.field { display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--fs-2); color: var(--muted); min-width: 0; }
+.field { display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--fs-3); color: var(--muted); min-width: 0; }
 .field > span { font-weight: 600; }
 .field > .input, .field > .sel { width: 100%; }
 .field.check-field { flex-direction: row; align-items: center; gap: 9px; }
-.check-field { display: flex; align-items: center; gap: 9px; font-size: var(--fs-2); color: var(--muted); min-height: 36px; padding: 0 2px; }
+.check-field { display: flex; align-items: center; gap: 9px; font-size: var(--fs-3); color: var(--muted); min-height: 36px; padding: 0 2px; }
 /* 设置卡里勾选格和输入格同排：输入格是「标题行 + 36px 控件」，勾选格没有标题行，
    偏移量按同排的标题行高 + 字段间距算出来，阶梯或行高改档这里跟着走。 */
 .form-grid .field.check-field {
@@ -118,17 +118,17 @@ input[type="number"]:focus::-webkit-outer-spin-button { opacity: 1; }
   gap: var(--s-3); margin-bottom: var(--s-3); flex-wrap: wrap;
 }
 .card-head h2 { margin: 0; font-size: var(--fs-5); font-weight: 700; }
-.card-sub { margin: 3px 0 0; color: var(--faint); font-size: var(--fs-2); line-height: 1.5; }
+.card-sub { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-2); line-height: 1.55; }
 /* 单卡页的页头已经写了页名，卡里不再重复一遍标题：这一行读数就是它的头 */
-.head-read { margin: 0; font: 600 var(--fs-2)/1.6 var(--sans); color: var(--muted); }
+.head-read { margin: 0; font: 600 var(--fs-3)/1.6 var(--sans); color: var(--muted); }
 .head-ops { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .tool-row { display: flex; gap: var(--s-2); margin-bottom: var(--s-3); flex-wrap: wrap; align-items: center; }
 
 /* 徽章 / 胶囊：小圆角实底，颜色只在需要说事时出现 */
 .badge {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 1px 7px; border-radius: var(--radius-xs);
-  font-size: var(--fs-1); font-weight: 600; line-height: 1.7;
+  padding: 2px 8px; border-radius: var(--radius-xs);
+  font-size: var(--fs-1); font-weight: 600; line-height: 1.5;
   background: transparent; border: 1px solid var(--border-soft);
   color: var(--muted); white-space: nowrap;
 }

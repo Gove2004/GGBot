@@ -129,16 +129,18 @@ function renderEnv(env) {
   };
   set("#env-chat", env.chat_model, env.chat_host);
   set("#env-chat-host", env.chat_host);
-  set("#env-vision", env.vision_model || "未启用");
+  set("#env-vision", env.vision_model || "未启用",
+      env.vision_model ? env.vision_host : "vision.enabled=false 或未填模型");
   set("#env-vision-host", env.vision_model ? env.vision_host : "vision.enabled=false 或未填模型");
-  set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索");
+  set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索",
+      env.memory_model || "未配置向量服务，记忆改用关键词检索");
   set("#env-memory-model", env.memory_model || "未配置向量服务，记忆改用关键词检索");
   const windowMode = env.presence_mode === "window";
   set("#env-mode", windowMode ? "窗口模式" : "逐会话模式", "behavior.presence.mode");
   set("#env-mode-note", windowMode ? "上线驱动 · 平时只收消息" : "旧版按会话倒计时");
-  set("#env-log", env.log_level);
+  set("#env-log", env.log_level, `${env.temp}/logs/ggbot.log`);
   set("#env-log-file", `${env.temp}/logs/ggbot.log`);
-  set("#env-db", env.db);
+  set("#env-db", env.db, env.db);
   set("#env-temp", env.temp);
 }
 
@@ -147,7 +149,10 @@ function renderDash(d) {
   if (!d) return;
   const line = d.plan_line || "";
   const el = qs("#env-schedule");
-  if (el) el.textContent = line || "—";
+  if (el) {
+    el.textContent = line || "—";
+    el.title = line ? "当前预写日记块" : "今天还没有日记块";
+  }
   const note = qs("#env-schedule-note");
   if (note) note.textContent = line ? "当前预写日记块" : "今天还没有日记块";
 }
