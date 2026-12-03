@@ -187,7 +187,10 @@ class Config:
         if prompt and "【你是谁】" in prompt and "【行动】" in prompt:
             # 26.12.3 起人设改成整段口语设定：旧版内置人设曾被面板原样存进配置，
             # 这里清空让新内置默认接管；先留一份备份，线上重启即生效。
-            shutil.copy2(self.path, f"{self.path}.bak-system-prompt")
+            try:
+                shutil.copy2(self.path, f"{self.path}.bak-system-prompt")
+            except OSError:
+                pass  # 备份失败不阻断启动，配置仍按新默认走
             self.data["llm"]["system_prompt"] = ""
             changed = True
         if "vision" not in self.data:
