@@ -148,6 +148,18 @@ def test_llm_validation(tmp: Path):
     print("[PASS] llm config validation (vendor-neutral)")
 
 
+def test_legacy_prompt_reset(tmp: Path):
+    data = dict(BASE)
+    data["llm"] = {"system_prompt": "【你是谁】\n童心然\n【行动】\n旧版人设"}
+    path = tmp / "legacy_prompt.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    cfg = Config(path)
+    assert cfg.llm["system_prompt"] == "", "旧版内置人设应清空，改用新默认"
+    assert Path(f"{path}.bak-system-prompt").exists(), "清空前应先备份"
+    assert json.loads(path.read_text(encoding="utf-8"))["llm"]["system_prompt"] == ""
+    print("[PASS] legacy system_prompt reset")
+
+
 def test_web_paths():
     example = json.loads((ROOT / "db" / "config.example.json").read_text(encoding="utf-8"))
 
@@ -179,5 +191,6 @@ with tempfile.TemporaryDirectory() as td:
     test_vision_backfill(tmp)
     test_vision_config(tmp)
     test_llm_validation(tmp)
+    test_legacy_prompt_reset(tmp)
     test_web_paths()
     print("ALL PASS")

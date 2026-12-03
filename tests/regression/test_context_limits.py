@@ -190,7 +190,7 @@ async def main():
     # 人设只写「是个真人」，不交代来历：名字/研发者/版本/赞助都不该再出现
     for gone in ("GGBot", "Gove", "鹿LwL", "v3", "【你的底子】"):
         assert gone not in SYSTEM_TEMPLATE, f"人设里不该再有来历设定: {gone}"
-    assert "【你是谁】" in SYSTEM_TEMPLATE
+    assert "童心然" in SYSTEM_TEMPLATE
     assert "【工具提示】" not in SYSTEM_TEMPLATE and "【更早的对话摘要】" not in SYSTEM_TEMPLATE
     print("[PASS] system_template", f"chars={len(SYSTEM_TEMPLATE)} 全静态")
 
