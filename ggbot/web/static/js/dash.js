@@ -112,6 +112,24 @@ function renderStats(d) {
   const hint = qs("#rt-price-hint");
   if (hint) hint.textContent = priced ? "按 llm.pricing 单价估算" : "未配置单价 · 见设置页";
   renderEnv(d.env);
+  renderData(d);
+}
+
+/* 数据规模：库体积、消息条数、最早一条。消息长期只增不减时在这里先看出来，
+ * 超过阈值才把「去配置保留策略」写进提示，正常规模不打扰。 */
+function renderData(d) {
+  const bytes = Number(d.db_bytes) || 0;
+  const count = Number(d.messages) || 0;
+  const oldest = String(d.oldest_ts || "").slice(0, 10);
+  const value = qs("#env-data");
+  const note = qs("#env-data-note");
+  if (!value || !note) return;
+  value.textContent = `${fmtBytes(bytes)} · ${fmtNum(count)} 条`;
+  const heavy = count >= 50000 || bytes >= 512 * 1024 * 1024;
+  note.textContent = heavy
+    ? "消息偏多：可在 config.json 配 storage.message_retention_days / max_messages"
+    : (oldest ? `最早 ${oldest}` : "还没有消息");
+  note.title = note.textContent;
 }
 
 function renderEnv(env) {
