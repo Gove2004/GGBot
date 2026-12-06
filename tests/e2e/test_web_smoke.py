@@ -161,6 +161,13 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             first = page.locator("#session-detail .timeline-item").count()
             check("timeline first page", first == 200, first)
             check("timeline has_more", page.locator('[data-action="timeline-more"]').count() == 1)
+
+            page.fill("#timeline-q", "message 229")
+            filtered = wait_count(page, "#session-detail .timeline-item", lambda n: n == 1)
+            check("timeline keyword filter", filtered == 1, filtered)
+            page.fill("#timeline-q", "")
+            restored = wait_count(page, "#session-detail .timeline-item", lambda n: n == 200)
+            check("timeline filter cleared", restored == 200, restored)
             check("timeline image attachment",
                   page.locator("#session-detail .attach-image img").count() == 1)
 

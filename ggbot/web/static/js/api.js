@@ -25,11 +25,23 @@ async function api(path, options) {
 }
 
 function guarded(name, fn) {
-  if (state.loading[name]) return Promise.resolve();
+  if (state.loading[name]) {
+    // 同名请求进行中：只记住最后一次，等当前请求结束后补跑。
+    // 直接丢弃会让筛选条件与页面数据不一致（例如先改角色、再输入关键词）。
+    state.pending[name] = fn;
+    return Promise.resolve();
+  }
   state.loading[name] = true;
   return Promise.resolve()
     .then(fn)
     .catch((err) => { if (err && err.message !== "登录已失效") toast(err.message, "error"); })
-    .finally(() => { state.loading[name] = false; });
+    .finally(() => {
+      state.loading[name] = false;
+      const next = state.pending[name];
+      if (next) {
+        delete state.pending[name];
+        return guarded(name, next);
+      }
+    });
 }
 

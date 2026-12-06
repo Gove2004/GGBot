@@ -126,6 +126,13 @@ def coerce_setting(current, value):
         out = _as_number(float, value)
     elif isinstance(current, int):
         out = _as_number(int, value)
+    elif isinstance(current, list):
+        # 列表型键（llm.request.stop / llm.pricing.peak_hours）：只接受字符串列表。
+        # 否则一个字符串会被消费方当数组逐字符迭代，静默算出错误结果。
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            out = _INVALID
+        else:
+            out = list(value)
     elif isinstance(current, str):
         out = str(value)
     else:

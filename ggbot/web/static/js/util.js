@@ -58,6 +58,7 @@ const state = {
   emojiMax: 0,
   emojiMaxBytes: 0,
   loading: {},
+  pending: {},
   timers: [],
   confirmResolve: null,
   tools: [],
