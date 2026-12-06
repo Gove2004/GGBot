@@ -122,12 +122,14 @@ class MessageDAO:
             ).fetchall()
         return [_row_to_dict(r) for r in reversed(rows)]
 
-    def count_messages_global(self, after_id: int = 0) -> int:
-        """全局时间线里的消息条数：给面板算「游标之后还有多少条」。"""
+    def count_messages_global(self, after_id: int = 0, session_id: str | None = None,
+                              role: str | None = None, q: str | None = None) -> int:
+        """全局时间线里的消息条数：给面板算「游标之后还有多少条」/筛选后的总数。"""
+        where, params = self._global_where(session_id, role, q)
+        clauses = ["m.id>?"] + ([f"({where})"] if where else [])
+        sql = f"SELECT COUNT(*) FROM messages m WHERE {' AND '.join(clauses)}"
         with self._lock, self._conn() as c:
-            return c.execute(
-                "SELECT COUNT(*) FROM messages WHERE id>?", (int(after_id),)
-            ).fetchone()[0]
+            return c.execute(sql, [int(after_id)] + params).fetchone()[0]
 
     def last_message_id_global(self) -> int:
         """全局最新一条消息的 id（没有消息时 0）：面板整库归档要拿它当上界。"""
@@ -298,9 +300,10 @@ class MessageDAO:
                 "SELECT COUNT(*) FROM messages WHERE reply_state=?", (REPLY_BACKLOG,)
             ).fetchone()[0]
 
-    def recent_messages_global(
-        self, limit: int = 100, session_id: str | None = None, role: str | None = None
-    ) -> list[dict]:
+    @staticmethod
+    def _global_where(session_id: str | None = None, role: str | None = None,
+                      q: str | None = None) -> tuple[str, list]:
+        """面板时间线的筛选条件（别名固定为 m，调用方自己拼进 WHERE）。"""
         where, params = [], []
         if session_id:
             where.append("m.session_id=?")
@@ -308,9 +311,20 @@ class MessageDAO:
         if role:
             where.append("m.role=?")
             params.append(role)
+        if q:
+            like = f"%{q}%"
+            where.append("(m.content LIKE ? OR m.sender_name LIKE ?)")
+            params.extend((like, like))
+        return " AND ".join(where), params
+
+    def recent_messages_global(
+        self, limit: int = 100, session_id: str | None = None, role: str | None = None,
+        q: str | None = None,
+    ) -> list[dict]:
+        where, params = self._global_where(session_id, role, q)
         sql = (
             "SELECT m.*, s.key AS skey FROM messages m JOIN sessions s ON s.id=m.session_id "
-            + ("WHERE " + " AND ".join(where) + " " if where else "")
+            + (f"WHERE {where} " if where else "")
             + "ORDER BY m.id DESC LIMIT ?"
         )
         params.append(limit)
@@ -318,20 +332,30 @@ class MessageDAO:
             rows = c.execute(sql, params).fetchall()
         return [_row_to_dict(r) for r in reversed(rows)]
 
-    def recent_messages_global_before(self, before_id: int,
-                                      limit: int = 200) -> list[dict]:
-        """全局时间线向上翻：id < before_id 的最近 limit 条（按 id 升序返回）。"""
+    def recent_messages_global_before(self, before_id: int, limit: int = 200,
+                                      session_id: str | None = None,
+                                      role: str | None = None,
+                                      q: str | None = None) -> list[dict]:
+        """全局时间线向上翻：id < before_id 的最近 limit 条（按 id 升序返回）。
+
+        筛选条件跟着翻页一起收窄：翻出来的每一页都属于同一个口径。
+        """
+        where, params = self._global_where(session_id, role, q)
+        clauses = ["m.id<?"] + ([f"({where})"] if where else [])
+        sql = (
+            "SELECT m.*, s.key AS skey FROM messages m JOIN sessions s ON s.id=m.session_id "
+            f"WHERE {' AND '.join(clauses)} ORDER BY m.id DESC LIMIT ?"
+        )
+        args = [int(before_id)] + params + [max(1, int(limit))]
         with self._lock, self._conn() as c:
-            rows = c.execute(
-                "SELECT m.*, s.key AS skey FROM messages m JOIN sessions s ON s.id=m.session_id "
-                "WHERE m.id<? ORDER BY m.id DESC LIMIT ?",
-                (int(before_id), max(1, int(limit))),
-            ).fetchall()
+            rows = c.execute(sql, args).fetchall()
         return [_row_to_dict(r) for r in reversed(rows)]
 
-    def count_messages_before_global(self, before_id: int) -> int:
-        """id < before_id 的消息条数：面板判断全局时间线还有没有更早的。"""
+    def count_messages_before_global(self, before_id: int, session_id: str | None = None,
+                                     role: str | None = None, q: str | None = None) -> int:
+        """id < before_id 且符合筛选条件的消息条数：判断还能不能继续翻。"""
+        where, params = self._global_where(session_id, role, q)
+        clauses = ["m.id<?"] + ([f"({where})"] if where else [])
+        sql = f"SELECT COUNT(*) FROM messages m WHERE {' AND '.join(clauses)}"
         with self._lock, self._conn() as c:
-            return int(c.execute(
-                "SELECT COUNT(*) FROM messages WHERE id<?", (int(before_id),)
-            ).fetchone()[0])
+            return int(c.execute(sql, [int(before_id)] + params).fetchone()[0])

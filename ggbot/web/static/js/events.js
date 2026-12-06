@@ -182,7 +182,36 @@ document.addEventListener("click", async (event) => {
   }
 });
 
+/* 图片加载失败（媒体过期/签名失效）降级成文字链接。
+   CSP 禁止内联 onerror，所以用捕获阶段的 error 监听；error 不冒泡，必须在捕获里接。 */
+document.addEventListener("error", (event) => {
+  const img = event.target;
+  if (!img || img.tagName !== "IMG") return;
+  const box = img.closest(".attach-image");
+  if (box) box.classList.add("broken");
+}, true);
+
+/* 全局时间线的筛选控件由 JS 动态画出来，用委托挂在 document 上 */
+let timelineQTimer = null;
+document.addEventListener("input", (event) => {
+  if (event.target.id !== "timeline-q") return;
+  state.timelineFilter.q = event.target.value.trim();
+  clearTimeout(timelineQTimer);
+  timelineQTimer = setTimeout(() => {
+    state.timelineSeq += 1;  // 输入变了：在飞的「载入更早」按旧口径返回也不认
+    reloadPage("sessions");
+  }, 350);
+});
+
 document.addEventListener("change", (event) => {
+  if (event.target.id === "timeline-session") {
+    setTimelineFilter({ session_id: event.target.value });
+    return;
+  }
+  if (event.target.id === "timeline-role") {
+    setTimelineFilter({ role: event.target.value });
+    return;
+  }
   const actorSel = event.target.closest("select[data-actor-level]");
   if (actorSel) {
     saveActorLevel(actorSel.dataset.openid, actorSel.value);

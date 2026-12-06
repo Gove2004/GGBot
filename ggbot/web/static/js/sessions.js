@@ -7,6 +7,39 @@ const SYSTEM_SID = "system:0000";
 const SESSION_MSG_PAGE = 100;
 const TIMELINE_MSG_PAGE = 200;
 
+/* 附件视图：后端只给 kind/url/filename/size/asr_text，local_path 不出服务端。
+ * 图片/语音/视频直接嵌播放器，其余是下载链接；文件过期（url 为空）退成纯文本占位。 */
+function attachHtml(m) {
+  const list = Array.isArray(m.attachments) ? m.attachments : [];
+  if (!list.length) return "";
+  const items = list.map((a) => {
+    const kind = a.kind || "文件";
+    const name = esc(a.filename || kind);
+    const url = a.url ? esc(a.url) : "";
+    const size = a.size ? ` · ${fmtBytes(a.size)}` : "";
+    if (!url) return `<span class="attach-chip muted">${esc(kind)} · ${name}${size}（已过期）</span>`;
+    if (kind === "图片") {
+      return `<a class="attach-image" href="${url}" target="_blank" rel="noopener" title="${name}">
+        <img src="${url}" alt="${name}" loading="lazy">
+        <span class="attach-chip">图片 · ${name}${size}</span></a>`;
+    }
+    if (kind === "语音") {
+      return `<div class="attach-audio"><audio controls preload="none" src="${url}"></audio>
+        ${a.asr_text ? `<span class="muted small">${esc(a.asr_text)}</span>` : ""}</div>`;
+    }
+    if (kind === "视频") {
+      return `<video class="attach-video" controls preload="none" src="${url}"></video>`;
+    }
+    return `<a class="attach-chip" href="${url}" target="_blank" rel="noopener">${esc(kind)} · ${name}${size}</a>`;
+  }).join("");
+  return `<div class="msg-attachments">${items}</div>`;
+}
+
+function msgText(m) {
+  if (m.content) return esc(m.content);
+  return (Array.isArray(m.attachments) && m.attachments.length) ? "" : "（无文本）";
+}
+
 /* 手机上列表与详情互斥：选中会话时给 .master-detail 挂 show-detail（样式只在窄屏生效） */
 function sessionsPane() {
   return qs("#page-sessions .master-detail");
@@ -99,12 +132,48 @@ function msgFlag(m) {
   return label ? ` · ${esc(label)}` : "";
 }
 
+/* 时间线筛选：关键词 / 会话 / 角色。条件保存在 state，控件在每次重画后按 state 回填，
+ * 所以翻页、刷新、从会话详情返回时间线都不会丢掉当前筛选。 */
+function timelineFilterHtml() {
+  const f = state.timelineFilter || {};
+  const opts = state.sessions.filter((s) => !s.virtual).map((s) =>
+    `<option value="${esc(s.id)}"${s.id === f.session_id ? " selected" : ""}>${esc(s.label || labelFromKey(s.id))}</option>`
+  ).join("");
+  const roleOpt = (v, label) =>
+    `<option value="${v}"${(f.role || "") === v ? " selected" : ""}>${label}</option>`;
+  return `<div class="timeline-filter">
+    <input id="timeline-q" class="input search-input" placeholder="搜索消息 / 昵称…" value="${esc(f.q || "")}">
+    <select id="timeline-session" class="sel small-input"><option value="">全部会话</option>${opts}</select>
+    <select id="timeline-role" class="sel small-input">${roleOpt("", "全部角色")}${roleOpt("user", "用户")}${roleOpt("assistant", "机器人")}</select>
+  </div>`;
+}
+
+function timelineQuery(extra) {
+  const f = state.timelineFilter || {};
+  const p = new URLSearchParams(extra || {});
+  if (f.q) p.set("q", f.q);
+  if (f.session_id) p.set("session_id", f.session_id);
+  if (f.role) p.set("role", f.role);
+  return p.toString();
+}
+
+function setTimelineFilter(patch) {
+  state.timelineFilter = Object.assign({}, state.timelineFilter, patch);
+  state.timelineSeq += 1;  // 作废还在路上的「载入更早」，别把旧口径拼进来
+  reloadPage("sessions");
+}
+
 /* 全局时间线：上下文现在是一条跨会话合并的时间线，这里画的就是模型真正看到的那份历史。
    游标之后的条数就是还没提炼进记忆的那一段；「整理进记忆」只推游标，不删消息。 */
 /* keep 不为空时按「新增内容在顶部」保持视口：scrollTop 跟着长出来的高度往下挪 */
 function renderGlobalTimeline(keep) {
   const pane = qs("#session-detail");
   if (!pane) return;
+  // 筛选输入框在重画范围内：先记住焦点与光标，画完再放回去
+  const active = document.activeElement;
+  const focusId = active && pane.contains(active) ? active.id : "";
+  const selStart = active && active.selectionStart;
+  const selEnd = active && active.selectionEnd;
   const t = state.timeline || {};
   const items = t.items || [];
   const cursor = Number(t.cursor || 0);
@@ -120,7 +189,7 @@ function renderGlobalTimeline(keep) {
           <span>${senderCell(m)}</span>
           <span>${esc(fmtTs(m.ts))}</span>${msgFlag(m)}
         </div>
-        <div class="mini-text timeline-text">${esc(m.content || "（无文本）")}</div>
+        <div class="mini-text timeline-text">${msgText(m)}${attachHtml(m)}</div>
       </div>
     </div>`).join("");
   pane.innerHTML = `<div class="detail-inner">
@@ -134,6 +203,7 @@ function renderGlobalTimeline(keep) {
         <button class="btn ghost small" data-action="timeline-archive">整理进记忆</button>
       </div>
     </div>
+    ${timelineFilterHtml()}
     <div class="detail-stats">
       <span class="stat-chip">游标 <b>#${cursor}</b></span>
       <span class="stat-chip">游标之后 <b>${unarchived}</b></span>
@@ -152,17 +222,28 @@ function renderGlobalTimeline(keep) {
     if (keep) scroll.scrollTop = keep.top + (scroll.scrollHeight - keep.height);
     else scroll.scrollTop = scroll.scrollHeight;
   }
+  if (focusId) {
+    const back = document.getElementById(focusId);
+    if (back) {
+      back.focus();
+      if (selStart != null && back.setSelectionRange) back.setSelectionRange(selStart, selEnd);
+    }
+  }
 }
 
-/* 全局时间线往更早翻一页：只把更早的那段拼到已有 items 前面 */
+/* 全局时间线往更早翻一页：只把更早的那段拼到已有 items 前面。
+   发请求前领一个序号；回来时序号变了（筛选/重载/另一次翻页）就丢弃，避免重复拼接。 */
 async function loadOlderTimeline() {
   const t = state.timeline || {};
   const items = t.items || [];
   if (!items.length) return;
+  const seq = ++state.timelineSeq;
   const btn = qs('[data-action="timeline-more"]');
-  if (btn) btn.disabled = true;
+  if (btn) { btn.disabled = true; btn.textContent = "载入中…"; }
   try {
-    const d = await api(`/api/page/sessions?before_id=${items[0].id}&limit=${TIMELINE_MSG_PAGE}`);
+    const d = await api(`/api/page/sessions?${timelineQuery({
+      before_id: items[0].id, limit: TIMELINE_MSG_PAGE })}`);
+    if (seq !== state.timelineSeq) return;
     const tl = d.timeline || {};
     const older = tl.items || [];
     const scroll = qs(".detail-scroll");
@@ -174,14 +255,15 @@ async function loadOlderTimeline() {
     t.has_more = older.length ? !!tl.has_more : false;
     renderGlobalTimeline(keep);
   } catch (err) {
+    if (seq !== state.timelineSeq) return;
     toast(err.message, "error");
-    if (btn) btn.disabled = false;
+    if (btn) { btn.disabled = false; btn.textContent = "载入更早"; }
   }
 }
 
 function chatRow(m) {
   const role = m.role === "assistant" ? "assistant" : "user";
-  return `<div class="chat ${role}"><div class="chat-meta">${senderCell(m)} · ${esc(fmtTs(m.ts))}${msgFlag(m)}</div>${esc(m.content || "（无文本）")}</div>`;
+  return `<div class="chat ${role}"><div class="chat-meta">${senderCell(m)} · ${esc(fmtTs(m.ts))}${msgFlag(m)}</div>${msgText(m)}${attachHtml(m)}</div>`;
 }
 
 /* 会话详情只重画自己这一块：翻页、清空后回读都走这里，不碰左侧列表 */
@@ -234,6 +316,7 @@ function paintSessionDetail(keep) {
 async function openSessionDetail(sid) {
   if (!sid) return;
   if (sid === GLOBAL_SID) { backToTimeline(true); return; }
+  const seq = ++state.sessionSeq;
   state.selectedSession = sid;
   showSessionDetail(true);
   renderSessions();
@@ -242,28 +325,29 @@ async function openSessionDetail(sid) {
   pane.innerHTML = '<div class="empty detail-loading">加载中…</div>';
   try {
     const d = await api(`/api/sessions/${encodeURIComponent(sid)}/messages?limit=${SESSION_MSG_PAGE}`);
-    if (state.selectedSession !== sid) return;
+    if (state.selectedSession !== sid || seq !== state.sessionSeq) return;
     state.sessionMeta = d.session || {};
     state.sessionMsgs = d.messages || [];
     state.sessionTotal = Number(d.total || state.sessionMeta.message_count || 0);
     state.sessionHasMore = state.sessionMsgs.length < state.sessionTotal;
     paintSessionDetail();
   } catch (err) {
-    if (state.selectedSession !== sid) return;
+    if (state.selectedSession !== sid || seq !== state.sessionSeq) return;
     pane.innerHTML = `<div class="detail-empty"><p>${esc(err.message)}</p></div>`;
   }
 }
 
-/* 会话详情往更早翻一页，把结果拼到已有消息前面 */
+/* 会话详情往更早翻一页，把结果拼到已有消息前面；同样用序号丢弃过期结果 */
 async function loadOlderSessionMessages() {
   const sid = state.selectedSession;
   const msgs = state.sessionMsgs || [];
   if (!sid || !msgs.length) return;
+  const seq = ++state.sessionSeq;
   const btn = qs('[data-action="session-more"]');
-  if (btn) btn.disabled = true;
+  if (btn) { btn.disabled = true; btn.textContent = "载入中…"; }
   try {
     const d = await api(`/api/sessions/${encodeURIComponent(sid)}/messages?before_id=${msgs[0].id}&limit=${SESSION_MSG_PAGE}`);
-    if (state.selectedSession !== sid) return;
+    if (state.selectedSession !== sid || seq !== state.sessionSeq) return;
     const older = d.messages || [];
     const scroll = qs(".detail-scroll");
     const keep = scroll ? { top: scroll.scrollTop, height: scroll.scrollHeight } : null;
@@ -276,13 +360,15 @@ async function loadOlderSessionMessages() {
     }
     paintSessionDetail(keep);
   } catch (err) {
+    if (state.selectedSession !== sid || seq !== state.sessionSeq) return;
     toast(err.message, "error");
-    if (btn) btn.disabled = false;
+    if (btn) { btn.disabled = false; btn.textContent = "载入更早"; }
   }
 }
 
 /* show 为真时手机上也把详情铺开（点「全局会话」就要看时间线）；返回按钮则收回列表 */
 function backToTimeline(show) {
+  state.sessionSeq += 1;  // 详情请求还在路上就作废，别让它回来覆盖时间线
   state.selectedSession = null;
   state.sessionMsgs = [];
   renderSessions();

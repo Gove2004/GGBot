@@ -173,3 +173,38 @@ def public_media_url(cfg, path: Path | str, ttl: int = DEFAULT_TTL) -> str | Non
     if not signed:
         return None
     return base.rstrip("/") + signed
+
+
+def attachments_view(cfg, attachments, ttl: int = 24 * 3600) -> list[dict]:
+    """把库里的附件记录转成面板可渲染的安全视图（不暴露 local_path）。
+
+    local_path 还在就签一个 /media/ 链接；文件已被 temp TTL 清掉时退回平台 URL；
+    两者都没有就只留类型与文件名，前端渲染成不可点的占位。
+    """
+    out: list[dict] = []
+    for a in attachments or []:
+        if not isinstance(a, dict):
+            continue
+        ctype = str(a.get("content_type") or "")
+        name = str(a.get("filename") or "")
+        href = ""
+        local = a.get("local_path")
+        if local:
+            href = sign_path(cfg, local, ttl) or ""
+        if not href:
+            url = str(a.get("url") or "")
+            if url.startswith(("http://", "https://")):
+                href = url
+        try:
+            size = int(a.get("size") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        out.append({
+            "kind": media_kind_label(ctype or name),
+            "content_type": ctype,
+            "filename": name,
+            "size": size,
+            "url": href,
+            "asr_text": str(a.get("asr_text") or ""),
+        })
+    return out

@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from ggbot.core.runtime_stats import runtime
 from ggbot.llm.memory import KIND_LABELS, clamp_importance, normalize_expires
+from ggbot.util.media import attachments_view
 from ggbot.util.session import (
     GLOBAL_LABEL,
     GLOBAL_SESSION_ID,
@@ -109,13 +110,20 @@ async def session_messages(sid: str, request: Request):
     p = panel_of(request)
     limit = _int_query(request, "limit", SESSION_DETAIL_LIMIT, 1, SESSION_DETAIL_MAX)
     before = _int_query(request, "before_id", 0, 0, 2**31 - 1)
+
+    def with_media(rows):
+        for m in rows:
+            m["attachments"] = attachments_view(p.cfg, m.get("attachments"))
+        return rows
+
     if sid == GLOBAL_SESSION_ID:
         return {
             "session": {"id": sid, "label": GLOBAL_LABEL, "virtual": True,
                         "message_count": p.storage.count_messages_global(),
                         "waiting_count": 0},
-            "messages": (p.storage.recent_messages_global_before(before, limit) if before
-                         else p.storage.recent_messages_global(limit)),
+            "messages": with_media(
+                p.storage.recent_messages_global_before(before, limit) if before
+                else p.storage.recent_messages_global(limit)),
             "total": p.storage.count_messages_global(),
             "sends": [],
         }
@@ -127,8 +135,9 @@ async def session_messages(sid: str, request: Request):
     row["label"] = SYSTEM_SESSION_LABEL if sid == SYSTEM_SESSION_ID else session_label(sid)
     return {
         "session": row,
-        "messages": (p.storage.get_messages_before(sid, before, limit) if before
-                     else p.storage.get_recent_messages(sid, limit)),
+        "messages": with_media(
+            p.storage.get_messages_before(sid, before, limit) if before
+            else p.storage.get_recent_messages(sid, limit)),
         "total": int(row.get("message_count") or 0),
         # 出站回执：被动回复有没有被平台拒、什么时候降成了主动，看这一份就够，不用翻日志
         "sends": p.storage.recent_sends(sid, SEND_RECEIPTS),

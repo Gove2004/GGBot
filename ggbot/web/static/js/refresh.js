@@ -14,6 +14,14 @@ const PAGE_LIVE = { schedule: 5000, logs: 1000 };
 /* 每页的参数从它自己的控件读出来：轮询和手工刷新拉的是同一份口径，不会两套筛法。
    日志一次多少行不由前端报数——后端 LOG_LINES_DEFAULT 说了算，前端要筛就只筛级别和会话。 */
 const PAGE_PARAMS = {
+  sessions: () => {
+    const f = state.timelineFilter || {};
+    const p = {};
+    if (f.q) p.q = f.q;
+    if (f.session_id) p.session_id = f.session_id;
+    if (f.role) p.role = f.role;
+    return p;
+  },
   logs: () => {
     const p = { level: qs("#log-level").value };
     const sess = qs("#log-session").value.trim();

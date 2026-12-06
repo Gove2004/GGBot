@@ -44,6 +44,14 @@ function fmtNum(v) {
   if (v == null || !isFinite(Number(v))) return "—";
   return Number(v).toLocaleString("en-US");
 }
+function fmtBytes(v) {
+  let n = Number(v) || 0;
+  if (n < 1024) return `${Math.round(n)} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let i = -1;
+  do { n /= 1024; i += 1; } while (n >= 1024 && i < units.length - 1);
+  return `${n.toFixed(n >= 100 ? 0 : 1)} ${units[i]}`;
+}
 function labelFromKey(key) {
   const s = String(key || "");
   if (s === "global:timeline") return "全局会话";

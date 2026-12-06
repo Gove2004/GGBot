@@ -129,7 +129,68 @@ for name in nav_pages:
 assert anon.get("/api/shell").status_code == 401
 print("[PASS] auth")
 
+# ---- 2b) 空 token 时面板只能监听回环地址，对外监听必须拒绝启动 ----
+from ggbot.web.server import resolve_web_bind  # noqa: E402
+
+
+def bind(host, token="", port=11028):
+    return resolve_web_bind(SimpleNamespace(web_cfg={"host": host, "port": port, "token": token}))
+
+
+assert bind("127.0.0.1") == ("127.0.0.1", 11028)
+assert bind("::1") == ("::1", 11028)
+assert bind("0.0.0.0") is None, "空 token 绑定公网必须拒绝"
+assert bind("192.168.1.5") is None, "空 token 绑定内网网卡也必须拒绝"
+assert bind("0.0.0.0", "secret") == ("0.0.0.0", 11028), "有 token 才允许对外监听"
+print("[PASS] empty_token_bind_guard")
+
 assert client.post("/api/login", json={"token": "tok"}).status_code == 200
+
+# ---- 2c) 时间线筛选 + 附件视图：口径一致、翻页不串、local_path 不出服务端 ----
+SID_A = "group:AAAABBBB11112222"
+SID_B = "c2c:CCCC22222222"
+storage.get_or_create_session(SID_B, "c2c")
+img = WORK / "emoji" / "demo.png"
+img.parent.mkdir(parents=True, exist_ok=True)
+img.write_bytes(b"\x89PNG demo")
+storage.add_message(SID_A, "user", "u1", "apple 你好", sender_name="小明",
+                    attachments=[{"content_type": "image/png", "filename": "demo.png",
+                                  "url": "https://example.com/demo.png", "size": 1234,
+                                  "local_path": str(img), "asr_text": ""}])
+storage.add_message(SID_A, "assistant", "bot", "banana reply")
+storage.add_message(SID_B, "user", "u2", "cherry private", sender_name="小红")
+
+tl = client.get("/api/page/sessions", params={"q": "apple"}).json()["timeline"]
+assert tl["total"] == 1 and len(tl["items"]) == 1, tl
+att = tl["items"][0]["attachments"][0]
+assert att["kind"] == "图片" and att["url"].startswith("/media/"), att
+assert "local_path" not in att, "附件把服务端路径带出去了"
+
+tl = client.get("/api/page/sessions", params={"role": "assistant"}).json()["timeline"]
+assert tl["total"] == 1 and tl["items"][0]["content"] == "banana reply", tl
+tl = client.get("/api/page/sessions", params={"session_id": SID_B}).json()["timeline"]
+assert tl["total"] == 1 and tl["items"][0]["content"] == "cherry private", tl
+
+page1 = client.get("/api/page/sessions", params={"limit": 2}).json()["timeline"]
+assert page1["total"] == 3 and page1["has_more"] is True, page1
+page2 = client.get("/api/page/sessions", params={
+    "limit": 2, "before_id": page1["items"][0]["id"]}).json()["timeline"]
+assert page2["total"] == 3 and len(page2["items"]) == 1 and page2["has_more"] is False, page2
+assert {m["id"] for m in page1["items"] + page2["items"]} == {m["id"] for m in
+       storage.get_recent_messages(SID_A, 10) + storage.get_recent_messages(SID_B, 10)}
+
+# 带筛选翻页：total / has_more 与首屏同一口径，第二页不串进机器人消息
+f1 = client.get("/api/page/sessions", params={"role": "user", "limit": 1}).json()["timeline"]
+assert f1["total"] == 2 and len(f1["items"]) == 1 and f1["has_more"] is True, f1
+f2 = client.get("/api/page/sessions", params={
+    "role": "user", "limit": 1, "before_id": f1["items"][0]["id"]}).json()["timeline"]
+assert f2["total"] == 2 and len(f2["items"]) == 1 and f2["has_more"] is False, f2
+assert f1["items"][0]["role"] == f2["items"][0]["role"] == "user"
+
+detail = client.get(f"/api/sessions/{SID_A}/messages").json()["messages"]
+assert any(m["attachments"] and m["attachments"][0]["url"].startswith("/media/")
+           for m in detail), detail
+print("[PASS] timeline filter + attachment view + paging")
 
 # ---- 3) 未知页 404：拼错的页名要响，不能静默给一张空页 ----
 r = client.get("/api/page/nope")
@@ -150,6 +211,9 @@ before = presence.calls
 shell = client.get("/api/shell").json()
 assert set(shell) == {"status", "stats"}, sorted(shell)
 assert shell["status"]["state"] == "offline"
+# 数据规模读数跟着每秒的 shell 一起下发，仪表盘才能先看出消息在变多
+assert {"oldest_ts", "db_bytes"} <= set(shell["stats"]), sorted(shell["stats"])
+assert shell["stats"]["db_bytes"] > 0, "DB 体积读数为 0"
 assert presence.calls - before == 1, "在线态又被算了两遍：合并 shell 的意义就没了"
 print("[PASS] shell merged（status + stats，presence 一次）")
 
