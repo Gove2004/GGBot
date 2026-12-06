@@ -137,3 +137,10 @@ input[type="number"]:focus::-webkit-outer-spin-button { opacity: 1; }
 .badge.warn, .badge.pending { color: var(--ink-amber); border-color: rgba(var(--amber-ch), .3); background: rgba(var(--amber-ch), .08); }
 .badge.fail { color: var(--ink-rose); border-color: rgba(var(--rose-ch), .3); background: rgba(var(--rose-ch), .08); }
 .field .badge.restart-hint { margin-left: 6px; padding: 0 6px; font-style: normal; }
+
+/* 窄屏专用入口（会话详情的「返回列表」）：桌面隐藏，手机才出现 */
+.mobile-only { display: none !important; }
+@media (max-width: 900px) {
+  .mobile-only { display: inline-flex !important; }
+  .desktop-only { display: none !important; }
+}

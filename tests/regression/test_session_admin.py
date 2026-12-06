@@ -216,6 +216,22 @@ assert tl["window"] == 128 and len(tl["items"]) <= 200, tl
 assert all(m.get("session_id") for m in tl["items"]), tl["items"][:1]
 print("[PASS] timeline_page", "游标 / 游标之后 / 总量 / 窗口由后端一次给齐")
 
+# ---- 6b) 往更早翻：会话详情与全局时间线都按 before_id 分段，顺序不乱 ----
+d1 = client.get(f"/api/sessions/{G}/messages", params={"limit": 15}).json()
+assert len(d1["messages"]) == 15 and d1["total"] == 70, d1["total"]
+d2 = client.get(f"/api/sessions/{G}/messages",
+                params={"limit": 15, "before_id": d1["messages"][0]["id"]}).json()
+ids = [m["id"] for m in d2["messages"] + d1["messages"]]
+assert len(d2["messages"]) == 15 and ids == sorted(ids) and len(set(ids)) == 30, ids
+assert d2["messages"][-1]["id"] < d1["messages"][0]["id"], "before_id 取的是更早的一段"
+p1 = client.get("/api/page/sessions", params={"limit": 20}).json()["timeline"]
+assert len(p1["items"]) == 20 and p1["has_more"] is True, p1
+p2 = client.get("/api/page/sessions",
+                params={"limit": 20, "before_id": p1["items"][0]["id"]}).json()["timeline"]
+assert len(p2["items"]) == 20 and p2["oldest"] < p1["oldest"], (p1["oldest"], p2["oldest"])
+assert p2["items"][-1]["id"] < p1["items"][0]["id"], "全局时间线没有真的往更早翻"
+print("[PASS] message_paging", "会话详情与全局时间线都能按 before_id 载入更早")
+
 # ---- 7) 清空单个会话：只删该会话消息与出站，全局游标不动 ----
 cursor_before = storage.get_global_cursor()
 storage.add_send(G, msg_id="m1", msg_seq=1, via="passive", kind="text", ok=True)

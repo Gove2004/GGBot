@@ -28,9 +28,18 @@ from ggbot.web.guards import panel_of, protected_router
 
 logger = logging.getLogger("ggbot.web")
 
-# 会话详情一次给最近 100 条、出站回执一次给 10 条
+# 会话详情一次给最近 100 条、出站回执一次给 10 条；往上看靠 before_id 翻
 SESSION_DETAIL_LIMIT = 100
+SESSION_DETAIL_MAX = 500
 SEND_RECEIPTS = 10
+
+
+def _int_query(request: Request, key: str, default: int, lo: int, hi: int) -> int:
+    try:
+        n = int(request.query_params.get(key) or default)
+    except (TypeError, ValueError):
+        n = default
+    return max(lo, min(hi, n))
 
 # /api/shell 每秒轮询：概览计数缓存 3 秒。会话总量、消息总量这类数不会在 3 秒内
 # 发生需要实时到秒的变化，但四次 COUNT 每秒都做会白白占着库。
@@ -98,12 +107,16 @@ async def shell(request: Request):
 @router.get("/api/sessions/{sid}/messages")
 async def session_messages(sid: str, request: Request):
     p = panel_of(request)
+    limit = _int_query(request, "limit", SESSION_DETAIL_LIMIT, 1, SESSION_DETAIL_MAX)
+    before = _int_query(request, "before_id", 0, 0, 2**31 - 1)
     if sid == GLOBAL_SESSION_ID:
         return {
             "session": {"id": sid, "label": GLOBAL_LABEL, "virtual": True,
                         "message_count": p.storage.count_messages_global(),
                         "waiting_count": 0},
-            "messages": p.storage.recent_messages_global(SESSION_DETAIL_LIMIT),
+            "messages": (p.storage.recent_messages_global_before(before, limit) if before
+                         else p.storage.recent_messages_global(limit)),
+            "total": p.storage.count_messages_global(),
             "sends": [],
         }
     if sid == SYSTEM_SESSION_ID:
@@ -114,7 +127,9 @@ async def session_messages(sid: str, request: Request):
     row["label"] = SYSTEM_SESSION_LABEL if sid == SYSTEM_SESSION_ID else session_label(sid)
     return {
         "session": row,
-        "messages": p.storage.get_recent_messages(sid, SESSION_DETAIL_LIMIT),
+        "messages": (p.storage.get_messages_before(sid, before, limit) if before
+                     else p.storage.get_recent_messages(sid, limit)),
+        "total": int(row.get("message_count") or 0),
         # 出站回执：被动回复有没有被平台拒、什么时候降成了主动，看这一份就够，不用翻日志
         "sends": p.storage.recent_sends(sid, SEND_RECEIPTS),
     }

@@ -97,6 +97,17 @@ class MessageDAO:
             ).fetchall()
         return [_row_to_dict(r) for r in reversed(rows)]
 
+    def get_messages_before(self, session_id: str, before_id: int,
+                            limit: int = 100) -> list[dict]:
+        """会话详情向上翻：id < before_id 的最近 limit 条（按 id 升序返回）。"""
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM messages WHERE session_id=? AND id<? "
+                "ORDER BY id DESC LIMIT ?",
+                (session_id, int(before_id), max(1, int(limit))),
+            ).fetchall()
+        return [_row_to_dict(r) for r in reversed(rows)]
+
     def get_recent_messages_global(self, limit: int = 1024, after_id: int = 0) -> list[dict]:
         """v3.7 全局时间线：跨所有会话、全局游标之后的最近 limit 条（按 id 升序返回）。
 
@@ -306,3 +317,21 @@ class MessageDAO:
         with self._lock, self._conn() as c:
             rows = c.execute(sql, params).fetchall()
         return [_row_to_dict(r) for r in reversed(rows)]
+
+    def recent_messages_global_before(self, before_id: int,
+                                      limit: int = 200) -> list[dict]:
+        """全局时间线向上翻：id < before_id 的最近 limit 条（按 id 升序返回）。"""
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT m.*, s.key AS skey FROM messages m JOIN sessions s ON s.id=m.session_id "
+                "WHERE m.id<? ORDER BY m.id DESC LIMIT ?",
+                (int(before_id), max(1, int(limit))),
+            ).fetchall()
+        return [_row_to_dict(r) for r in reversed(rows)]
+
+    def count_messages_before_global(self, before_id: int) -> int:
+        """id < before_id 的消息条数：面板判断全局时间线还有没有更早的。"""
+        with self._lock, self._conn() as c:
+            return int(c.execute(
+                "SELECT COUNT(*) FROM messages WHERE id<?", (int(before_id),)
+            ).fetchone()[0])

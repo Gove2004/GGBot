@@ -79,6 +79,12 @@ document.addEventListener("click", async (event) => {
     case "session-clear":
       clearSession(sid);
       break;
+    case "session-more":
+      loadOlderSessionMessages();
+      break;
+    case "timeline-more":
+      loadOlderTimeline();
+      break;
     case "timeline-back":
       backToTimeline();
       break;

@@ -62,9 +62,22 @@
   .page-sub { display: none; }
   .table-wrap.tall { max-height: calc(100dvh - 200px); }
   .small-input { width: 130px; }
-  .master-detail { grid-template-columns: minmax(0, 1fr); height: auto; }
-  .session-list { max-height: 320px; }
-  .detail-pane { min-height: 420px; }
+  /* 会话页：手机上列表与详情互斥，占满顶栏以下的整屏；不再上下堆两块各自内滚动 */
+  .master-detail {
+    display: block; height: calc(100dvh - 92px); min-height: 0;
+    margin: 0 calc(-1 * var(--s-4));
+  }
+  .master-detail .list-pane,
+  .master-detail .detail-pane {
+    height: 100%; border-left: 0; border-right: 0; border-radius: 0;
+  }
+  .master-detail .detail-pane { display: none; min-height: 0; }
+  .master-detail.show-detail .list-pane { display: none; }
+  .master-detail.show-detail .detail-pane { display: flex; }
+  .master-detail .session-list { max-height: none; }
+  .master-detail .session-list, .master-detail .detail-scroll {
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  }
   .log-wrap, .emoji-wrap { max-height: calc(100dvh - 200px); }
 }
 
@@ -114,8 +127,7 @@
   .env-value { font-size: var(--fs-2); }
   .col-num { width: 60px; }
 
-  .session-list { max-height: 260px; }
-  .detail-pane { min-height: 0; height: 68vh; }
+  .master-detail { margin: 0 calc(-1 * var(--s-3)); }
   .detail-head { flex-direction: column; }
   .detail-head .row-actions { opacity: 1; }
   .detail-head, .detail-stats { padding-left: var(--s-3); padding-right: var(--s-3); }
