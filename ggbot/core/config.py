@@ -29,6 +29,7 @@ ALLOWED_SETTINGS = [
     "llm.request.top_p",
     "llm.request.max_tokens",
     "llm.request.thinking",
+    "llm.request.stop",
     "behavior.presence.mode",
     "behavior.presence.start_online",
     "behavior.presence.online_duration_sec",
@@ -80,6 +81,7 @@ ALLOWED_SETTINGS = [
     "llm.pricing.cached_input_per_mtok",
     "llm.pricing.output_per_mtok",
     "llm.pricing.peak_weekdays_only",
+    "llm.pricing.peak_hours",
     "llm.pricing.off_peak_multiplier",
     "web.log_level",
 ]
@@ -132,6 +134,24 @@ def coerce_setting(current, value):
         return _INVALID
     return out
 
+
+
+def retention_policy(cfg) -> dict:
+    """消息保留策略（storage.*）：0 表示关闭，只清理已归档且非待处理的消息。
+
+    做成独立函数而不是 Config 属性：入口与归档器都要用，测试里的轻量 cfg
+    也能直接喂进来（没有 storage 段就按全关处理）。
+    """
+    sc = getattr(cfg, "storage_cfg", None) or {}
+
+    def _n(key: str) -> int:
+        try:
+            return max(0, int(sc.get(key, 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    return {"keep_days": _n("message_retention_days"),
+            "max_messages": _n("max_messages")}
 
 
 class Config:
@@ -232,6 +252,12 @@ class Config:
                              ("archive_overflow_messages", 512)):
             if key not in context:
                 context[key] = default
+                changed = True
+        # 消息保留策略默认全关：存量配置只补键不改变行为，用户显式改大才清理
+        storage = self.data.setdefault("storage", {})
+        for key in ("message_retention_days", "max_messages"):
+            if key not in storage:
+                storage[key] = 0
                 changed = True
         # 主动发送闸门三键：outbox 一直在读（带默认值），但旧配置与模板里曾缺项，
         # 面板也改不了；补齐让模板成为唯一真相，存量配置下次启动自动带上

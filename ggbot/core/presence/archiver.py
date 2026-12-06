@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from ggbot.core.config import retention_policy
 from ggbot.core.presence.context import fmt_archive
 from ggbot.util.session import session_label
 
@@ -137,7 +138,18 @@ class HistoryArchiver:
         self.storage.set_global_cursor(batch[-1]["id"])
         logger.info("全局历史归档 %d 条消息 → 记忆 新增 %d · 改写 %d · 作废 %d",
                     len(batch), tally["written"], tally["updated"], tally["retired"])
+        self._trim_retention()
         return tally
+
+    def _trim_retention(self) -> None:
+        """归档推进游标后按保留策略清一次旧消息（默认关闭，失败不影响归档）。"""
+        try:
+            removed = self.storage.trim_messages(**retention_policy(self.cfg))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("消息保留策略清理失败: %s", e)
+            return
+        if removed:
+            logger.info("消息保留策略清理 %d 条（已归档、非待处理）", removed)
 
     async def archive_all_global(self) -> dict:
         """面板「整理进记忆」：把全局游标之后的全部历史分批提炼进记忆。

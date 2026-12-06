@@ -111,7 +111,9 @@
     "db_path": "db/ggbot.db",
     "public_base_url": "",
     "temp_ttl_hours": 24,
-    "download_video": false
+    "download_video": false,
+    "message_retention_days": 0,
+    "max_messages": 0
   },
   "web": {
     "enable": true,

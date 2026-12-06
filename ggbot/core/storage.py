@@ -17,6 +17,7 @@ schedules 表统一存日程：plan/task 都先落记录，再由 wake 决定要
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -52,6 +53,8 @@ class _StorageBase:
         self.db_path = str(db_path)
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        # 记忆表的写版本：进程内向量矩阵缓存靠它判断要不要重建（见 llm/memory.py）
+        self._mem_rev = 0
         with self._conn() as c:
             try:
                 c.executescript(SCHEMA)
@@ -110,6 +113,15 @@ class _StorageBase:
                 "INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
                 (key, str(value)),
             )
+
+    def memory_revision(self) -> int:
+        """记忆表的写版本：检索层的进程内向量矩阵缓存据此判断是否要重建。"""
+        return self._mem_rev
+
+    def bump_memory_revision(self) -> None:
+        """任何记忆写操作之后递增；只影响缓存是否重建，不落库。"""
+        with self._lock:
+            self._mem_rev += 1
 
     def _migrate_legacy_tables(self) -> None:
         """把旧 tasks / life_days 一次性迁进 schedules，然后删表。
@@ -259,7 +271,44 @@ class _StorageBase:
             for table in ("messages", "sessions", "memories", "reply_anchors", "sends",
                           "schedules"):
                 c.execute(f"DELETE FROM {table}")
-            return counts
+        self.bump_memory_revision()
+        return counts
+
+    def trim_messages(self, keep_days: int = 0, max_messages: int = 0) -> int:
+        """按保留策略清理旧消息，返回删除条数。
+
+        只动全局游标之前的消息（已归档进记忆），且 `reply_state != waiting`：
+        游标之后未归档的部分、以及待处理积压一律不碰。两个阈值都为 0 表示关闭；
+        同时配置时取并集（超天数或超条数都清）。
+        """
+        days = max(0, int(keep_days or 0))
+        cap = max(0, int(max_messages or 0))
+        if not days and not cap:
+            return 0
+        cursor = self.get_global_cursor()
+        if cursor <= 0:
+            return 0
+        removed = 0
+        with self._lock, self._conn() as c:
+            if cap > 0:
+                # 保留最新 cap 条可清理消息：第 cap 新的那条及更新的都不动
+                row = c.execute(
+                    "SELECT id FROM messages WHERE id<=? AND reply_state<>? "
+                    "ORDER BY id DESC LIMIT 1 OFFSET ?",
+                    (cursor, REPLY_BACKLOG, cap - 1),
+                ).fetchone()
+                if row is not None and int(row["id"]) > 1:
+                    removed += c.execute(
+                        "DELETE FROM messages WHERE id<=? AND reply_state<>?",
+                        (int(row["id"]) - 1, REPLY_BACKLOG),
+                    ).rowcount
+            if days > 0:
+                cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+                removed += c.execute(
+                    "DELETE FROM messages WHERE id<=? AND reply_state<>? AND ts<?",
+                    (cursor, REPLY_BACKLOG, cutoff),
+                ).rowcount
+        return removed
 
     def stats(self) -> dict:
         """面板概览统计。
@@ -270,6 +319,13 @@ class _StorageBase:
         now = datetime.now()
         today = now.strftime("%Y-%m-%d")
         tomorrow = (now + timedelta(days=1)).strftime("%Y-%m-%d")
+        db_bytes = 0
+        if self.db_path != ":memory:":
+            for suffix in ("", "-wal", "-shm"):
+                try:
+                    db_bytes += os.path.getsize(self.db_path + suffix)
+                except OSError:
+                    pass
         with self._lock, self._conn() as c:
             one = lambda sql, p=(): c.execute(sql, p).fetchone()[0]  # noqa: E731
             return {
@@ -281,6 +337,8 @@ class _StorageBase:
                 "memories": one("SELECT COUNT(*) FROM memories"),
                 "schedules_pending": one("SELECT COUNT(*) FROM schedules "
                                          "WHERE kind='task' AND status='pending'"),
+                "oldest_ts": one("SELECT MIN(ts) FROM messages"),
+                "db_bytes": db_bytes,
             }
 
 

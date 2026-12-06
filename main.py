@@ -19,7 +19,7 @@ from pathlib import Path
 import botpy
 
 from ggbot import __version__
-from ggbot.core.config import Config
+from ggbot.core.config import Config, retention_policy
 from ggbot.core.presence import PresenceManager
 from ggbot.core.storage import Storage
 from tool import ToolExecutor
@@ -123,6 +123,11 @@ async def main(cfg: Config | None = None) -> None:
     if getattr(cfg, "_reset_chat", False):
         n = storage.reset_chat_data()
         log.info("聊天数据已清理: messages=%d sessions=%d（记忆保留）", n["messages"], n["sessions"])
+
+    # 启动时按保留策略清一次：只删已归档且非待处理的旧消息，默认配置不清理
+    trimmed = storage.trim_messages(**retention_policy(cfg))
+    if trimmed:
+        log.info("消息保留策略清理 %d 条（已归档、非待处理）", trimmed)
 
     llm = LLMClient(cfg)
     memory = MemoryStore(cfg, storage, llm)
