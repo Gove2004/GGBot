@@ -38,6 +38,7 @@ class MemoryDAO:
                  subject_key(subject), subject_id, source_session, source_msg_id, scope,
                  expires_at),
             )
+        self.bump_memory_revision()
         return mid
 
     def get_memory(self, memory_id: str) -> dict | None:
@@ -125,6 +126,7 @@ class MemoryDAO:
             if expires_at is not None:
                 c.execute("UPDATE memories SET expires_at=? WHERE id=?",
                           (expires_at or None, memory_id))
+        self.bump_memory_revision()
 
     def touch_memories(self, memory_ids: list[str]) -> None:
         """命中强化：被检索并采用过的记忆刷新时间与次数（遗忘扫描按这个时间算冷却）。"""
@@ -139,6 +141,7 @@ class MemoryDAO:
     def delete_memory(self, memory_id: str) -> None:
         with self._lock, self._conn() as c:
             c.execute("DELETE FROM memories WHERE id=?", (memory_id,))
+        self.bump_memory_revision()
 
     def delete_memories_by(self, session_id: str | None = None, subject: str | None = None,
                            kind: str | None = None, global_only: bool = False) -> int:
@@ -152,6 +155,8 @@ class MemoryDAO:
         with self._lock, self._conn() as c:
             n = c.execute(f"SELECT COUNT(*) FROM memories{where}", params).fetchone()[0]
             c.execute(f"DELETE FROM memories{where}", params)
+        if n:
+            self.bump_memory_revision()
         return n
 
     def delete_memories(self, memory_ids: list[str]) -> None:
@@ -159,3 +164,4 @@ class MemoryDAO:
             return
         with self._lock, self._conn() as c:
             c.executemany("DELETE FROM memories WHERE id=?", [(m,) for m in memory_ids])
+        self.bump_memory_revision()

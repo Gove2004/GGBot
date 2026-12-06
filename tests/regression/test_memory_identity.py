@@ -108,6 +108,32 @@ hits = mem4.search("拿铁", k=3, min_score=0.35)
 check("hybrid_keeps_keyword_only_row", [h["content"] for h in hits], ["小明喜欢喝拿铁"])
 st4.close()
 
+# ---------- 4b) 向量矩阵缓存：没写入复用同一张矩阵，写入/删除后重建 ----------
+st4b = fresh_db("vec_cache.db")
+mem4b = make_mem(st4b, enabled=True)
+mem4b.embed = lambda text: np.array([1.0, 0.0], dtype=np.float32)
+sid = st4b.get_or_create_session("group:CACHE", "group")
+for text, vec in (("喜欢拿铁", [1.0, 0.0]), ("喜欢美式", [0.9, 0.1]), ("无关", [0.0, 1.0])):
+    st4b.add_memory(sid, text, "profile", 3,
+                    np.array(vec, dtype=np.float32).tobytes(), "", None,
+                    source_session=sid, scope="session")
+first = mem4b.search("拿铁", k=2)
+mat1 = mem4b._vec_mat
+rev1 = mem4b._vec_rev
+second = mem4b.search("拿铁", k=2)
+check("vec_cache_reused", (mem4b._vec_mat is mat1, mem4b._vec_rev == rev1), (True, True))
+check("vec_cache_results_same", [h["id"] for h in second], [h["id"] for h in first])
+st4b.add_memory(sid, "又一条", "profile", 3,
+                np.array([1.0, 0.0], dtype=np.float32).tobytes(), "", None,
+                source_session=sid, scope="session")
+mem4b.search("拿铁", k=2)
+check("vec_cache_rebuild_after_add", mem4b._vec_mat is not mat1, True)
+mat2 = mem4b._vec_mat
+st4b.delete_memory(st4b.get_all_memories()[0]["id"])  # 面板直接删库也要让缓存失效
+mem4b.search("拿铁", k=2)
+check("vec_cache_rebuild_after_delete", mem4b._vec_mat is not mat2, True)
+st4b.close()
+
 # ---------- 5) min_score=None 时零相关行不进结果，不拿 0 分条目占名额 ----------
 st5 = fresh_db("zero.db")
 mem5 = make_mem(st5, enabled=True)
