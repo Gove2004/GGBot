@@ -20,7 +20,7 @@
 - API：Cookie 或 X-Token 头（CLI/脚本），常量时间比较；
 - 限流：每个 IP 的 API 请求滑动窗口（240 次 / 10s），登录失败 8 次 / 60s 后返回 429；
   反代部署时设 web.trust_proxy=true，按 X-Forwarded-For 首个地址限流；
-- 跨站 Origin 拦截、CSP 等安全响应头；令牌为空时仅建议本机使用。
+- 跨站 Origin 拦截、CSP 等安全响应头；令牌为空时只允许监听回环地址，对外监听直接拒绝启动。
 """
 
 from __future__ import annotations
@@ -103,15 +103,39 @@ def create_app(cfg, storage, memory, presence) -> FastAPI:
     return app
 
 
+def _is_loopback(host: str) -> bool:
+    h = str(host or "").strip().strip("[]").lower()
+    return h in ("127.0.0.1", "localhost", "::1") or h.startswith("127.")
+
+
+def resolve_web_bind(cfg) -> tuple[str, int] | None:
+    """面板的监听地址；返回 None 表示「token 为空却要对外监听」，调用方应拒绝启动。
+
+    空 token 时鉴权是直接放行的（见 guards.Panel.authenticate），所以只能绑回环地址。
+    让它静默降级成 127.0.0.1 反而会让用户以为公网能访问，这里选择明确拒绝。
+    """
+    web = cfg.web_cfg or {}
+    host = str(web.get("host") or "127.0.0.1")
+    port = int(web.get("port") or 11028)
+    if not str(web.get("token") or "").strip() and not _is_loopback(host):
+        return None
+    return host, port
+
+
 async def start_web(cfg, storage, memory, presence) -> None:
     """以独立任务启动 uvicorn。"""
     import uvicorn
 
+    bind = resolve_web_bind(cfg)
+    if bind is None:
+        logger.error("web.token 为空，但 web.host=%s 不是本机回环地址：面板拒绝启动。"
+                     "请设置强随机的 web.token，或把 web.host 改回 127.0.0.1。",
+                     (cfg.web_cfg or {}).get("host"))
+        return
+    host, port = bind
     app = create_app(cfg, storage, memory, presence)
-    host = (cfg.web_cfg or {}).get("host", "127.0.0.1")
-    port = int((cfg.web_cfg or {}).get("port", 11028))
-    if not (cfg.web_cfg or {}).get("token"):
-        logger.warning("web.token 为空：面板未启用鉴权，请仅在本机访问")
+    if not str((cfg.web_cfg or {}).get("token") or "").strip():
+        logger.warning("web.token 为空：面板未启用鉴权，仅监听本机 %s", host)
     server = uvicorn.Server(
         uvicorn.Config(
             app, host=host, port=port, log_level="warning", access_log=False, server_header=False
