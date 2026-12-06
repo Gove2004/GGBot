@@ -1,0 +1,197 @@
+"""浏览器冒烟（Playwright）：登录 → 全局时间线翻页 → 会话详情 → 手机断点。
+
+不在 run_regression 的自动发现范围（tests/regression/test_*.py），需要先装好
+playwright 与 chromium：
+
+    python -m pip install playwright
+    python -m playwright install chromium
+    python tests/e2e/test_web_smoke.py
+
+脚本自己起一个临时 DB + uvicorn（随机本机端口），不碰线上数据。
+"""
+
+import base64
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.stdout.reconfigure(encoding="utf-8")
+
+from ggbot.core.storage import Storage  # noqa: E402
+from ggbot.llm.memory import MemoryStore  # noqa: E402
+from ggbot.web import server  # noqa: E402
+
+TOKEN = "e2e-token"
+SID = "group:E2E000000000001"
+TOTAL = 230  # 超过时间线单页 200，保证「载入更早」会出现
+
+
+class Cfg:
+    def __init__(self, root: Path):
+        self.db_path = root / "ggbot.db"
+        self.temp_dir = root
+        self.tool_dir = root / "tool"
+        self.log_file = root / "ggbot.log"
+        self.reply = {}
+        self.model = "stub"
+        self.web_cfg = {"token": TOKEN, "cookie_secure": False, "trust_proxy": False}
+        self.embedding = {"enabled": False, "model": "", "base_url": "", "api_key": "",
+                          "batch_size": 8}
+        self.memory = {"max_memories": 800, "forget_after_days": 90,
+                       "sweep_every_writes": 50, "reconcile": False}
+        self.vision = {"enabled": False, "model": "", "base_url": ""}
+        self.llm = {"system_prompt": "", "model": "stub"}
+        self.context = {"max_history_messages": 1024}
+        self.permissions = {"default_level": 1}
+        self.storage_cfg = {}
+        self.data = {"web": {"token": TOKEN, "log_level": "DEBUG"},
+                     "llm": {"system_prompt": "", "model": "stub"},
+                     "permissions": {"default_level": 1}}
+
+    def get_by_path(self, path):
+        node = self.data
+        for key in path.split("."):
+            node = node.get(key) if isinstance(node, dict) else None
+        return node
+
+    def set_by_path(self, path, value):
+        return True
+
+    def save(self):
+        return None
+
+
+class Presence:
+    executor = None
+
+    def status(self):
+        return {"state": "offline", "sessions": [], "online_sessions": 0,
+                "default_level": 1}
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def wait_for(fn, timeout=15.0, interval=0.05):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if fn():
+            return True
+        time.sleep(interval)
+    return False
+
+
+def wait_count(page, selector, predicate, timeout=10.0):
+    """轮询元素数量；CSP 禁止 page.wait_for_function 的 eval，只能从 Python 侧等。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        n = page.locator(selector).count()
+        if predicate(n):
+            return n
+        page.wait_for_timeout(100)
+    return page.locator(selector).count()
+
+
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}{(' · ' + str(detail)) if detail else ''}")
+    if not ok:
+        failures.append(name)
+
+
+with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
+    work = Path(td)
+    cfg = Cfg(work)
+    storage = Storage(cfg.db_path)
+    storage.get_or_create_session(SID, "group")
+    png = work / "emoji" / "pixel.png"
+    png.parent.mkdir(parents=True, exist_ok=True)
+    png.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2ZQAAAABJRU5ErkJggg=="))
+    for i in range(TOTAL):
+        attachments = None
+        if i == TOTAL - 1:  # 最新一条带图片附件：时间线首屏就能看到
+            attachments = [{"content_type": "image/png", "filename": "pixel.png",
+                            "size": png.stat().st_size, "url": "",
+                            "local_path": str(png), "asr_text": ""}]
+        storage.add_message(SID, "user", "u1", f"e2e message {i}", sender_name="小明",
+                            attachments=attachments)
+    memory = MemoryStore(cfg, storage, None)
+    app = server.create_app(cfg, storage, memory, Presence())
+
+    port = free_port()
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
+                                        log_level="warning"))
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+    assert wait_for(lambda: srv.started, 20), "uvicorn 没起来"
+
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on("console", lambda msg: print("  console:", msg.text) if msg.type == "error" else None)
+
+            page.goto(base, wait_until="networkidle")
+            page.fill("#login-token", TOKEN)
+            page.click("#login-form button[type='submit']")
+            page.wait_for_selector("#app:not(.hidden)", timeout=10000)
+            check("login", True)
+
+            page.click('.nav-item[data-page="sessions"]')
+            page.wait_for_selector("#session-detail .timeline-filter", timeout=10000)
+            check("timeline filter visible", True)
+
+            first = page.locator("#session-detail .timeline-item").count()
+            check("timeline first page", first == 200, first)
+            check("timeline has_more", page.locator('[data-action="timeline-more"]').count() == 1)
+            check("timeline image attachment",
+                  page.locator("#session-detail .attach-image img").count() == 1)
+
+            page.click('[data-action="timeline-more"]')
+            loaded = wait_count(page, "#session-detail .timeline-item", lambda n: n > 200)
+            check("timeline load older", loaded == TOTAL, loaded)
+
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.click(f'.session-item[data-sid="{SID}"]')
+            page.wait_for_selector("#page-sessions .master-detail.show-detail", timeout=10000)
+            page.wait_for_selector("#session-detail .chat", timeout=10000)
+            check("mobile detail visible", page.is_visible("#session-detail .chat"))
+            check("mobile list hidden", not page.is_visible("#page-sessions .list-pane"))
+            check("session image attachment",
+                  page.locator("#session-detail .attach-image img").count() == 1)
+
+            # 会话详情每页 100 条：230 条要点两次才能翻完
+            for _ in range(3):
+                if page.locator("#session-detail .chat").count() >= TOTAL:
+                    break
+                page.click('[data-action="session-more"]')
+                page.wait_for_timeout(500)
+            chats = wait_count(page, "#session-detail .chat", lambda n: n >= TOTAL)
+            check("mobile session load older", chats == TOTAL, chats)
+            check("no page errors", not errors, errors[:2])
+
+            browser.close()
+    finally:
+        srv.should_exit = True
+        thread.join(timeout=10)
+        storage.close()
+
+print("\nweb smoke: " + ("ALL PASS" if not failures else f"FAILED {failures}"))
+sys.exit(0 if not failures else 1)

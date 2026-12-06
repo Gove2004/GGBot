@@ -1,0 +1,65 @@
+name: test
+
+# 回归套件是纯离线的（临时库 + TestClient），push / PR 在 Linux 与 Windows 各跑一遍；
+# 环境相关的差异（bash / 文件锁）由用例自己处理。e2e 单独在 Linux 跑 Chromium。
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 全量回归
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/run_regression.py
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install playwright==1.65.3
+
+      - name: 安装 Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: 浏览器冒烟（登录 / 翻页 / 手机断点）
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/e2e/test_web_smoke.py
