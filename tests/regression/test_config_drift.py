@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from ggbot.core.config import (  # noqa: E402
-    ALLOWED_SETTINGS, Config, SECRET_KEYS, coerce_setting,
+    ALLOWED_SETTINGS, Config, MODEL_FIELDS, SECRET_KEYS, coerce_setting,
 )
 
 EXAMPLE = ROOT / "db" / "config.example.json"
@@ -60,26 +60,34 @@ print(f"[PASS] {len(allowed)} 个白名单路径都在模板里")
 # 直接取“前两段”会把 life.enabled 当成前缀 key，模板新增 life.foo 时反而漏检；
 # 这里按 section 枚举，vision / life 是整段可编辑（凭据除外）。
 EDITABLE_SECTIONS = {
-    "llm.request", "llm.context", "llm.pricing",
+    "models.chat.request", "models.chat.context", "models.chat.pricing",
     "behavior.presence", "behavior.reply", "behavior.backlog",
 }
-WHOLE_SECTIONS = {"vision", "life"}
-READ_ONLY_KEYS = {"vision.base_url", "vision.api_key"}
+# 识图只有行为字段还在通用设置里；provider/base_url/api_key/model 归模型卡片（专用接口）
+VISION_BEHAVIOR = {
+    "models.vision.enabled", "models.vision.thinking", "models.vision.prompt",
+    "models.vision.max_chars", "models.vision.max_tokens", "models.vision.timeout_sec",
+}
 
 
 def editable(path: str) -> bool:
     parts = path.split(".")
-    if parts[0] in WHOLE_SECTIONS:
-        return path not in READ_ONLY_KEYS
-    return ".".join(parts[:2]) in EDITABLE_SECTIONS
+    if path in VISION_BEHAVIOR:
+        return True
+    if parts[0] == "life":
+        return True
+    if ".".join(parts[:2]) in EDITABLE_SECTIONS:
+        return True
+    return ".".join(parts[:3]) in EDITABLE_SECTIONS
 
 
 covered = {p for p in template if editable(p)}
 missing = sorted(covered - allowed)
 assert not missing, f"模板里有、白名单里没有的可编辑键: {missing}"
 # 反例：新增两段式键必须被覆盖，凭据/非可编辑段不能被误伤
-assert editable("life.new_field") and editable("vision.new_field")
-assert not editable("vision.api_key") and not editable("llm.base_url")
+assert editable("life.new_field") and editable("models.vision.prompt")
+assert not editable("models.vision.new_field") and not editable("models.vision.api_key")
+assert not editable("models.chat.base_url") and not editable("models.aux.model")
 print(f"[PASS] 模板可编辑键 {len(covered)} 个都在白名单里")
 
 # 3) 设置页 ⊆ 白名单 ⊆ 模板
@@ -89,6 +97,15 @@ assert ui_paths <= allowed, f"设置页路径不在白名单: {sorted(ui_paths -
 assert ui_paths <= template, f"设置页路径不在模板: {sorted(ui_paths - template)}"
 assert not any(p.split(".")[-1] in SECRET_KEYS for p in allowed), "白名单里有凭据路径"
 print(f"[PASS] 设置页 {len(ui_paths)} 个路径在白名单与模板里")
+
+# 3b) 模型卡片字段 ⊆ MODEL_FIELDS ⊆ 模板（api_key 走专用接口，不进通用白名单）
+model_ui = re.findall(r'data-model-role="([^"]+)"\s+data-model-field="([^"]+)"', html)
+assert model_ui, "设置页没有模型卡片字段"
+for role, field in model_ui:
+    assert role in MODEL_FIELDS, f"模型卡片出现未知角色: {role}"
+    assert field in MODEL_FIELDS[role], f"模型卡片出现未声明字段: {role}.{field}"
+    assert f"models.{role}.{field}" in template, f"模型字段不在模板: models.{role}.{field}"
+print(f"[PASS] 模型卡片 {len(model_ui)} 个字段与 MODEL_FIELDS/模板一致")
 
 # 4) Config 以模板为输入：不丢键，白名单当前值可被 coerce_setting 接受
 with tempfile.TemporaryDirectory() as td:
@@ -108,10 +125,10 @@ with tempfile.TemporaryDirectory() as td:
             bad.append(p)
     assert not bad, f"白名单路径加载后不可用/类型不稳定: {bad}"
     # 列表型键只接受字符串列表：字符串/数字必须被拒绝，避免消费方逐字符迭代
-    assert cfg.apply_setting("llm.pricing.peak_hours", "09:00-12:00") is False
-    assert cfg.apply_setting("llm.request.stop", 5) is False
-    assert cfg.apply_setting("llm.pricing.peak_hours", ["09:00-12:00"]) is True
-    assert cfg.apply_setting("llm.request.stop", ["\n\n"]) is True
+    assert cfg.apply_setting("models.chat.pricing.peak_hours", "09:00-12:00") is False
+    assert cfg.apply_setting("models.chat.request.stop", 5) is False
+    assert cfg.apply_setting("models.chat.pricing.peak_hours", ["09:00-12:00"]) is True
+    assert cfg.apply_setting("models.chat.request.stop", ["\n\n"]) is True
     assert cfg.data["storage"]["message_retention_days"] == 0
     assert cfg.data["storage"]["max_messages"] == 0
 print("[PASS] Config 加载模板不丢键，白名单值可热更新")

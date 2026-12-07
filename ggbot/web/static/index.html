@@ -321,11 +321,11 @@
           <div class="card">
             <div class="card-head"><div><h2>LLM 请求</h2><p class="card-sub">按所用 OpenAI 兼容服务支持的参数调整</p></div></div>
             <div class="form-grid">
-              <label class="field"><span>temperature</span><input class="input" data-path="llm.request.temperature" data-kind="float" type="number" step="0.1"></label>
-              <label class="field"><span>top_p</span><input class="input" data-path="llm.request.top_p" data-kind="float" type="number" step="0.05"></label>
-              <label class="field"><span>max_tokens</span><input class="input" data-path="llm.request.max_tokens" data-kind="int" type="number" step="1"></label>
+              <label class="field"><span>temperature</span><input class="input" data-path="models.chat.request.temperature" data-kind="float" type="number" step="0.1"></label>
+              <label class="field"><span>top_p</span><input class="input" data-path="models.chat.request.top_p" data-kind="float" type="number" step="0.05"></label>
+              <label class="field"><span>max_tokens</span><input class="input" data-path="models.chat.request.max_tokens" data-kind="int" type="number" step="1"></label>
               <label class="field"><span>thinking</span>
-                <select class="sel" data-path="llm.request.thinking" data-kind="str">
+                <select class="sel" data-path="models.chat.request.thinking" data-kind="str">
                   <option value="">不发送</option><option value="disabled">disabled</option><option value="enabled">enabled</option>
                 </select>
               </label>
@@ -333,31 +333,97 @@
           </div>
 
           <div class="card">
+            <div class="card-head"><div><h2>模型接入</h2><p class="card-sub">四个角色可分别换服务商与模型 · api_key 只写不读 · 连接参数保存后需重启进程</p></div></div>
+            <div class="model-role">
+              <div class="eyebrow">主聊天（对话与工具）</div>
+              <div class="form-grid">
+                <label class="field"><span>Provider</span>
+                  <select class="sel" data-model-role="chat" data-model-field="provider">
+                    <option value="openai">openai 兼容</option><option value="openai-compatible">openai-compatible</option>
+                  </select>
+                </label>
+                <label class="field"><span>base_url</span><input class="input" data-model-role="chat" data-model-field="base_url" placeholder="https://…/v1"></label>
+                <label class="field"><span>模型</span><input class="input" data-model-role="chat" data-model-field="model"></label>
+                <label class="field"><span>api_key</span><input class="input" type="password" autocomplete="new-password" data-model-role="chat" data-model-field="api_key" placeholder="已保存则留空不变"></label>
+                <label class="field check-field"><input type="checkbox" class="chk" data-model-role="chat" data-model-clear="api_key"><span>清除已保存 key</span></label>
+              </div>
+            </div>
+            <div class="model-role">
+              <div class="eyebrow">辅助聊天（记忆提炼 / 合并）</div>
+              <div class="form-grid">
+                <label class="field check-field"><input type="checkbox" class="chk" data-model-role="aux" data-model-field="enabled"><span>启用辅助模型</span></label>
+                <label class="field"><span>Provider</span>
+                  <select class="sel" data-model-role="aux" data-model-field="provider">
+                    <option value="openai">openai 兼容</option><option value="openai-compatible">openai-compatible</option>
+                  </select>
+                </label>
+                <label class="field"><span>base_url</span><input class="input" data-model-role="aux" data-model-field="base_url" placeholder="留空 = 用主聊天"></label>
+                <label class="field"><span>模型</span><input class="input" data-model-role="aux" data-model-field="model" placeholder="留空 = 用主聊天"></label>
+                <label class="field"><span>api_key</span><input class="input" type="password" autocomplete="new-password" data-model-role="aux" data-model-field="api_key" placeholder="留空 = 用主聊天 / 保持原值"></label>
+                <label class="field check-field"><input type="checkbox" class="chk" data-model-role="aux" data-model-clear="api_key"><span>清除已保存 key</span></label>
+              </div>
+            </div>
+            <div class="model-role">
+              <div class="eyebrow">识图</div>
+              <div class="form-grid">
+                <label class="field"><span>Provider</span>
+                  <select class="sel" data-model-role="vision" data-model-field="provider">
+                    <option value="openai">openai 兼容</option><option value="openai-compatible">openai-compatible</option>
+                  </select>
+                </label>
+                <label class="field"><span>base_url</span><input class="input" data-model-role="vision" data-model-field="base_url" placeholder="留空 = 用主聊天"></label>
+                <label class="field"><span>模型</span><input class="input" data-model-role="vision" data-model-field="model" placeholder="留空 = 用主聊天"></label>
+                <label class="field"><span>api_key</span><input class="input" type="password" autocomplete="new-password" data-model-role="vision" data-model-field="api_key" placeholder="留空 = 用主聊天 / 保持原值"></label>
+                <label class="field check-field"><input type="checkbox" class="chk" data-model-role="vision" data-model-clear="api_key"><span>清除已保存 key</span></label>
+              </div>
+            </div>
+            <div class="model-role">
+              <div class="eyebrow">词嵌入</div>
+              <div class="form-grid">
+                <label class="field check-field"><input type="checkbox" class="chk" data-model-role="embedding" data-model-field="enabled"><span>启用向量检索</span></label>
+                <label class="field"><span>Provider</span>
+                  <select class="sel" data-model-role="embedding" data-model-field="provider">
+                    <option value="openai">openai 兼容</option><option value="openai-compatible">openai-compatible</option>
+                  </select>
+                </label>
+                <label class="field"><span>base_url</span><input class="input" data-model-role="embedding" data-model-field="base_url" placeholder="https://…/v1"></label>
+                <label class="field"><span>模型</span><input class="input" data-model-role="embedding" data-model-field="model"></label>
+                <label class="field"><span>api_key</span><input class="input" type="password" autocomplete="new-password" data-model-role="embedding" data-model-field="api_key" placeholder="已保存则留空不变"></label>
+                <label class="field"><span>批大小</span><input class="input" type="number" step="1" min="1" max="1024" data-model-role="embedding" data-model-field="batch_size"></label>
+                <label class="field check-field"><input type="checkbox" class="chk" data-model-role="embedding" data-model-clear="api_key"><span>清除已保存 key</span></label>
+              </div>
+            </div>
+            <div class="save-bar models-bar">
+              <span id="models-msg" class="muted small">连接参数保存后需重启进程生效</span>
+              <button class="btn primary" data-action="save-models">保存模型配置</button>
+            </div>
+          </div>
+
+          <div class="card">
             <div class="card-head"><div><h2>识图</h2><p class="card-sub">收图即描述 · 空白项沿用对话服务 · 标「需重启」的改动要重启进程</p></div></div>
             <div class="form-grid">
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="vision.enabled" data-kind="bool"><span>启用识图</span></label>
-              <label class="field"><span>模型</span><input class="input" data-path="vision.model" data-kind="str" placeholder="留空 = 用对话模型"></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="models.vision.enabled" data-kind="bool"><span>启用识图</span></label>
               <label class="field"><span>thinking</span>
-                <select class="sel" data-path="vision.thinking" data-kind="str">
+                <select class="sel" data-path="models.vision.thinking" data-kind="str">
                   <option value="">默认禁用</option><option value="disabled">disabled</option><option value="enabled">enabled</option>
                 </select>
               </label>
-              <label class="field"><span>描述字数</span><input class="input" data-path="vision.max_chars" data-kind="int" type="number" step="10" min="1"></label>
-              <label class="field"><span>max_tokens</span><input class="input" data-path="vision.max_tokens" data-kind="int" type="number" step="10" min="1"></label>
-              <label class="field"><span>超时 (s)</span><input class="input" data-path="vision.timeout_sec" data-kind="int" type="number" step="1" min="1"></label>
-              <label class="field wide"><span>提示词</span><input class="input" data-path="vision.prompt" data-kind="str"></label>
+              <label class="field"><span>描述字数</span><input class="input" data-path="models.vision.max_chars" data-kind="int" type="number" step="10" min="1"></label>
+              <label class="field"><span>max_tokens</span><input class="input" data-path="models.vision.max_tokens" data-kind="int" type="number" step="10" min="1"></label>
+              <label class="field"><span>超时 (s)</span><input class="input" data-path="models.vision.timeout_sec" data-kind="int" type="number" step="1" min="1"></label>
+              <label class="field wide"><span>提示词</span><input class="input" data-path="models.vision.prompt" data-kind="str"></label>
             </div>
           </div>
 
           <div class="card">
             <div class="card-head"><div><h2>费用单价</h2><p class="card-sub">每百万 tokens 计价，用于仪表盘费用估算（闲时倍率仅影响之后的调用）</p></div></div>
             <div class="form-grid">
-              <label class="field"><span>货币符号</span><input class="input" data-path="llm.pricing.currency" data-kind="str"></label>
-              <label class="field"><span>输入 / Mtok</span><input class="input" data-path="llm.pricing.input_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
-              <label class="field"><span>缓存输入 / Mtok</span><input class="input" data-path="llm.pricing.cached_input_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
-              <label class="field"><span>输出 / Mtok</span><input class="input" data-path="llm.pricing.output_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
-              <label class="field"><span>闲时倍率</span><input class="input" data-path="llm.pricing.off_peak_multiplier" data-kind="float" type="number" step="0.05" min="0"></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="llm.pricing.peak_weekdays_only" data-kind="bool"><span>高峰仅工作日</span></label>
+              <label class="field"><span>货币符号</span><input class="input" data-path="models.chat.pricing.currency" data-kind="str"></label>
+              <label class="field"><span>输入 / Mtok</span><input class="input" data-path="models.chat.pricing.input_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
+              <label class="field"><span>缓存输入 / Mtok</span><input class="input" data-path="models.chat.pricing.cached_input_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
+              <label class="field"><span>输出 / Mtok</span><input class="input" data-path="models.chat.pricing.output_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
+              <label class="field"><span>闲时倍率</span><input class="input" data-path="models.chat.pricing.off_peak_multiplier" data-kind="float" type="number" step="0.05" min="0"></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="models.chat.pricing.peak_weekdays_only" data-kind="bool"><span>高峰仅工作日</span></label>
             </div>
           </div>
 
@@ -398,13 +464,13 @@
           <div class="card">
             <div class="card-head"><div><h2>上下文与积压</h2><p class="card-sub">全局时间线窗口、满窗归档、上线只读积压与日志</p></div></div>
             <div class="form-grid">
-              <label class="field"><span>全局历史窗口（条）</span><input class="input" data-path="llm.context.max_history_messages" data-kind="int" type="number" step="1" min="1"></label>
-              <label class="field"><span>上下文 tokens 预算</span><input class="input" data-path="llm.context.token_budget" data-kind="int" type="number" step="1000" min="1000"></label>
-              <label class="field"><span>满窗一次归档（条）</span><input class="input" data-path="llm.context.archive_overflow_messages" data-kind="int" type="number" step="1" min="0"></label>
-              <label class="field"><span>每批归档条数</span><input class="input" data-path="llm.context.archive_batch_messages" data-kind="int" type="number" step="1" min="0"></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="llm.context.archive_enabled" data-kind="bool"><span>自动归档进记忆</span></label>
+              <label class="field"><span>全局历史窗口（条）</span><input class="input" data-path="models.chat.context.max_history_messages" data-kind="int" type="number" step="1" min="1"></label>
+              <label class="field"><span>上下文 tokens 预算</span><input class="input" data-path="models.chat.context.token_budget" data-kind="int" type="number" step="1000" min="1000"></label>
+              <label class="field"><span>满窗一次归档（条）</span><input class="input" data-path="models.chat.context.archive_overflow_messages" data-kind="int" type="number" step="1" min="0"></label>
+              <label class="field"><span>每批归档条数</span><input class="input" data-path="models.chat.context.archive_batch_messages" data-kind="int" type="number" step="1" min="0"></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="models.chat.context.archive_enabled" data-kind="bool"><span>自动归档进记忆</span></label>
               <label class="field"><span>历史消息格式</span>
-                <select class="sel" data-path="llm.context.message_format" data-kind="str">
+                <select class="sel" data-path="models.chat.context.message_format" data-kind="str">
                   <option value="pipe">时间|会话|用户|消息</option><option value="legacy">旧三段式</option>
                 </select>
               </label>

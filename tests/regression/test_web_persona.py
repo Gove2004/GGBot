@@ -56,15 +56,15 @@ check("key_absent_before", "system_prompt" not in
 cfg = Config(CFG_PATH)
 check("migrate_backfill", cfg.llm.get("system_prompt") == "", cfg.llm.get("system_prompt"))
 check("backfill_saved_to_disk",
-      json.loads(CFG_PATH.read_text(encoding="utf-8"))["llm"]["system_prompt"] == "")
+      json.loads(CFG_PATH.read_text(encoding="utf-8"))["models"]["chat"]["system_prompt"] == "")
 
 # 2. 留空 = 用代码里的内置默认；改了立刻生效（同一个常驻对象，不重建）
 pm = PresenceManager(cfg, None, None, SimpleNamespace(outbox=Outbox(cfg, None)), None,
                      memory=object())
 check("empty_uses_builtin", pm.context.system_prompt == SYSTEM_TEMPLATE)
-cfg.set_by_path("llm.system_prompt", "   ")  # 全空白也算留空
+cfg.set_by_path("models.chat.system_prompt", "   ")  # 全空白也算留空
 check("whitespace_uses_builtin", pm.context.system_prompt == SYSTEM_TEMPLATE)
-cfg.set_by_path("llm.system_prompt", "你是一只只说三句话的猫。")
+cfg.set_by_path("models.chat.system_prompt", "你是一只只说三句话的猫。")
 check("custom_live_read", pm.context.system_prompt == "你是一只只说三句话的猫。", pm.context.system_prompt)
 
 # 3. 接口：没登录读不到（人设的读收在人设页的快照里）
@@ -90,7 +90,7 @@ check("api_post_echo", saved["custom"] == "你是一个话很少的机器人。"
       and saved["is_custom"] is True, persona_view(saved))
 check("api_post_live_read", pm.context.system_prompt == "你是一个话很少的机器人。")
 check("api_post_on_disk",
-      json.loads(CFG_PATH.read_text(encoding="utf-8"))["llm"]["system_prompt"]
+      json.loads(CFG_PATH.read_text(encoding="utf-8"))["models"]["chat"]["system_prompt"]
       == "你是一个话很少的机器人。")
 check("api_post_restart_free",
       persona_read()["effective"]
@@ -111,11 +111,11 @@ check("api_limit_accepted", client.post(
 client.post("/api/system-prompt", headers=hdr, json={"prompt": ""})
 
 # 7. 人设走独立路由，通用设置白名单里没有它（免得两处都能改）
-check("not_in_allowed_settings", "llm.system_prompt" not in ALLOWED_SETTINGS)
+check("not_in_allowed_settings", "models.chat.system_prompt" not in ALLOWED_SETTINGS)
 check("generic_route_rejects_it", client.post(
     "/api/config", headers=hdr,
-    json=[{"path": "llm.system_prompt", "value": "偷改"}]).json()["rejected"]
-    == ["llm.system_prompt"])
+    json=[{"path": "models.chat.system_prompt", "value": "偷改"}]).json()["rejected"]
+    == ["models.chat.system_prompt"])
 check("builtin_untouched", cfg.llm.get("system_prompt") == "")
 
 # 8. 前端接线：导航项、页面、脚本、路由表都在，且编辑框不吃通用配置的 data-path

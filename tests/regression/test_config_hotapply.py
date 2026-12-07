@@ -84,10 +84,10 @@ check("presence_defaults",
        pm.archiver.overflow, pm.archiver.enabled,
        pm.inbound.backlog_limit, pm.inbound.online_limit))
 
-panel_set(cfg, "llm.context.max_history_messages", 512)
-panel_set(cfg, "llm.context.token_budget", 4096)
-panel_set(cfg, "llm.context.archive_overflow_messages", 5000)  # 现读夹到 4096，再夹到窗口减一批
-panel_set(cfg, "llm.context.archive_batch_messages", 999)   # 现读仍夹到上限 256
+panel_set(cfg, "models.chat.context.max_history_messages", 512)
+panel_set(cfg, "models.chat.context.token_budget", 4096)
+panel_set(cfg, "models.chat.context.archive_overflow_messages", 5000)  # 现读夹到 4096，再夹到窗口减一批
+panel_set(cfg, "models.chat.context.archive_batch_messages", 999)   # 现读仍夹到上限 256
 panel_set(cfg, "behavior.backlog.max_scan_messages", 32)
 panel_set(cfg, "behavior.backlog.online_max_messages", 8)
 panel_set(cfg, "behavior.presence.online_duration_sec", 60)
@@ -101,9 +101,9 @@ check("presence_live_reads",
       (pm.context.history_limit, pm.context.budget_tokens, pm.archiver.batch,
        pm.archiver.overflow, pm.inbound.backlog_limit, pm.inbound.online_limit))
 
-panel_set(cfg, "llm.context.archive_enabled", False)
+panel_set(cfg, "models.chat.context.archive_enabled", False)
 check("archive_switch_off", pm.archiver.enabled is False)
-panel_set(cfg, "llm.context.archive_enabled", True)
+panel_set(cfg, "models.chat.context.archive_enabled", True)
 check("archive_switch_on", pm.archiver.enabled is True)
 
 # 没接记忆时归档永远关（与配置无关），接了才看配置
@@ -123,32 +123,32 @@ check("saved_to_disk",
 cfg2 = fresh_cfg()
 v = VisionClient(cfg2, client=object())
 check("vision_starts_disabled", v.enabled is False and v.prompt == "旧提示词")
-panel_set(cfg2, "vision.enabled", True)
-panel_set(cfg2, "vision.prompt", "新提示词")
-panel_set(cfg2, "vision.max_chars", 80)
-panel_set(cfg2, "vision.max_tokens", 90)
-panel_set(cfg2, "vision.model", "vision-model")
-panel_set(cfg2, "llm.pricing.input_per_mtok", 1.5)
+panel_set(cfg2, "models.vision.enabled", True)
+panel_set(cfg2, "models.vision.prompt", "新提示词")
+panel_set(cfg2, "models.vision.max_chars", 80)
+panel_set(cfg2, "models.vision.max_tokens", 90)
+panel_set(cfg2, "models.vision.model", "vision-model")
+panel_set(cfg2, "models.chat.pricing.input_per_mtok", 1.5)
 check("vision_live_reads",
       v.enabled is True and v.prompt == "新提示词" and v.max_chars == 80
       and v.max_tokens == 90 and v.model == "vision-model"
       and v.pricing["input_per_mtok"] == 1.5,
       (v.enabled, v.prompt, v.max_chars, v.max_tokens, v.model))
-panel_set(cfg2, "vision.enabled", False)
+panel_set(cfg2, "models.vision.enabled", False)
 check("vision_switch_off", v.enabled is False)
 
 # 启动时关着、面板打开：按当前配置补建连接（不建真实请求）
 cfg3 = fresh_cfg()
 v3 = VisionClient(cfg3)
 check("vision_no_client_at_start", v3.client is None and v3.enabled is False)
-panel_set(cfg3, "vision.enabled", True)
+panel_set(cfg3, "models.vision.enabled", True)
 check("vision_lazy_connect", v3.enabled is True and v3.client is not None
       and str(v3.client.base_url).startswith("https://example.invalid"))
 
 # 4. 面板写不进去的键要计入 rejected（不再静默丢弃）
-check("reject_missing_key", cfg3.set_by_path("llm.context.not_a_key", 1) is False)
+check("reject_missing_key", cfg3.set_by_path("models.chat.context.not_a_key", 1) is False)
 check("reject_missing_section", cfg3.set_by_path("nope.value", 1) is False)
-check("reject_non_dict_parent", cfg3.set_by_path("llm.model.nope", 1) is False)
+check("reject_non_dict_parent", cfg3.set_by_path("models.chat.model.nope", 1) is False)
 
 # 5. 「需重启」标记的键必须在白名单里（面板才会挂上徽标）
 check("restart_subset_of_allowed", set(RESTART_SETTINGS) <= set(ALLOWED_SETTINGS),
@@ -162,24 +162,25 @@ cfg4 = fresh_cfg()
 client = TestClient(create_app(cfg4, None, None, None))
 hdr = {"X-Token": "t"}
 body = [
-    {"path": "llm.context.max_history_messages", "value": 48},
-    {"path": "vision.max_chars", "value": 120},
-    {"path": "llm.api_key", "value": "sk-steal"},
-    {"path": "llm.context.not_a_key", "value": 1},
+    {"path": "models.chat.context.max_history_messages", "value": 48},
+    {"path": "models.vision.max_chars", "value": 120},
+    {"path": "models.chat.api_key", "value": "sk-steal"},
+    {"path": "models.chat.context.not_a_key", "value": 1},
     {"path": "behavior.reply.debounce_sec", "value": "很快"},
 ]
 r = client.post("/api/config", headers=hdr, json=body).json()
-check("api_updated", sorted(r["updated"]) == ["llm.context.max_history_messages",
-                                             "vision.max_chars"], r["updated"])
-check("api_rejected", sorted(r["rejected"]) == ["behavior.reply.debounce_sec", "llm.api_key",
-                                                 "llm.context.not_a_key"], r["rejected"])
-check("api_hot_applied", cfg4.get_by_path("llm.context.max_history_messages") == 48
+check("api_updated", sorted(r["updated"]) == ["models.chat.context.max_history_messages",
+                                             "models.vision.max_chars"], r["updated"])
+check("api_rejected", sorted(r["rejected"]) == ["behavior.reply.debounce_sec",
+                                                 "models.chat.api_key",
+                                                 "models.chat.context.not_a_key"], r["rejected"])
+check("api_hot_applied", cfg4.get_by_path("models.chat.context.max_history_messages") == 48
       and new_pm(cfg4).context.history_limit == 48)
 check("api_restart_list", client.get("/api/page/settings", headers=hdr).json()["settings"]["restart"]
       == RESTART_SETTINGS)
-check("context_keys", set(ALLOWED_SETTINGS) >= {"llm.context.token_budget",
-                                                "llm.context.archive_overflow_messages"}
-      and "llm.context.summary_threshold_tokens" not in ALLOWED_SETTINGS,
+check("context_keys", set(ALLOWED_SETTINGS) >= {"models.chat.context.token_budget",
+                                                "models.chat.context.archive_overflow_messages"}
+      and "models.chat.context.summary_threshold_tokens" not in ALLOWED_SETTINGS,
       "摘要阈值随会话摘要机制一起去掉，面板改口只认新键")
 
 CFG_PATH.unlink(missing_ok=True)

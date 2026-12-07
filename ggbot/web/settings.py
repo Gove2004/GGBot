@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from ggbot.core.auth import (LEVEL_LOCKED, LEVEL_LOCKED_NAME, LEVEL_MAX, LEVEL_NAMES,
                              clamp_level)
-from ggbot.core.config import SYSTEM_PROMPT_MAX_CHARS
+from ggbot.core.config import MODEL_FIELDS, SYSTEM_PROMPT_MAX_CHARS
 from ggbot.web.guards import mask_secrets, panel_of, protected_router
 
 logger = logging.getLogger("ggbot.web")
@@ -121,6 +121,52 @@ async def update_config(body: list[SettingIn], request: Request):
     }
 
 
+@router.post("/api/models")
+async def update_models(body: dict[str, dict], request: Request):
+    """模型卡片专用写入：连接字段（含 api_key）不走通用白名单。"""
+    cfg = panel_of(request).cfg
+    updated: dict[str, list[str]] = {}
+    rejected: list[str] = []
+    for role, fields in body.items():
+        allowed = MODEL_FIELDS.get(role)
+        if not allowed or not isinstance(fields, dict):
+            rejected.append(role)
+            continue
+        clean: dict = {}
+        for key, value in fields.items():
+            if key == "clear_api_key":
+                continue
+            if key not in allowed:
+                rejected.append(f"{role}.{key}")
+                continue
+            if key == "api_key":
+                # 脱敏回显是 "***"：留空/遮罩值都表示"保持原 key"
+                if not isinstance(value, str):
+                    rejected.append(f"{role}.api_key")
+                    continue
+                if value.strip() in ("", "***"):
+                    continue
+                clean[key] = value
+            else:
+                clean[key] = value
+        if fields.get("clear_api_key") is True and "api_key" in allowed:
+            clean["api_key"] = ""
+        applied = cfg.apply_model_fields(role, clean)
+        if applied:
+            updated[role] = applied
+    if updated:
+        cfg.save()
+    # 只记字段名，绝不把 api_key 写进日志
+    logger.info("Web 模型配置更新: %s（拒绝 %d 项）", updated, len(rejected))
+    return {
+        "ok": True,
+        "updated": updated,
+        "rejected": rejected,
+        "restart_required": bool(updated),
+        "config": mask_secrets(cfg.data),
+    }
+
+
 # ---------- 系统提示词（人设） ----------
 
 
@@ -146,8 +192,8 @@ async def update_system_prompt(body: SystemPromptIn, request: Request):
         raise HTTPException(
             400, f"系统提示词最长 {SYSTEM_PROMPT_MAX_CHARS} 字，当前 {len(text)} 字"
         )
-    if not p.cfg.set_by_path("llm.system_prompt", text):
-        raise HTTPException(500, "配置里没有 llm 段，存不下系统提示词")
+    if not p.cfg.set_by_path("models.chat.system_prompt", text):
+        raise HTTPException(500, "配置里没有 models.chat 段，存不下系统提示词")
     p.cfg.save()
     logger.info("Web 系统提示词: %s（%d 字）",
                 "自定义" if text.strip() else "回到内置默认", len(text))

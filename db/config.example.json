@@ -2,47 +2,71 @@
   "appid": "QQ 机器人 AppID",
   "appsecret": "QQ 机器人 AppSecret",
   "bot_openid": "",
-  "llm": {
-    "base_url": "https://你的服务商/v1",
-    "api_key": "LLM API Key",
-    "model": "模型名",
-    "system_prompt": "",
-    "request": {
-      "temperature": 1.0,
-      "top_p": 1.0,
-      "max_tokens": 2048,
-      "stop": [],
-      "thinking": ""
+  "models": {
+    "chat": {
+      "provider": "openai",
+      "base_url": "https://你的服务商/v1",
+      "api_key": "LLM API Key",
+      "model": "模型名",
+      "system_prompt": "",
+      "request": {
+        "temperature": 1.0,
+        "top_p": 1.0,
+        "max_tokens": 2048,
+        "stop": [],
+        "thinking": ""
+      },
+      "pricing": {
+        "currency": "¥",
+        "input_per_mtok": 2,
+        "cached_input_per_mtok": 0.04,
+        "output_per_mtok": 8,
+        "peak_hours": [
+          "09:00-12:00",
+          "14:00-18:00"
+        ],
+        "peak_weekdays_only": true,
+        "off_peak_multiplier": 0.5
+      },
+      "context": {
+        "max_history_messages": 1024,
+        "history_slide_ratio": 0.5,
+        "token_budget": 128000,
+        "message_format": "pipe",
+        "archive_overflow_messages": 512,
+        "archive_batch_messages": 64,
+        "archive_enabled": true
+      }
     },
-    "pricing": {
-      "currency": "¥",
-      "input_per_mtok": 2,
-      "cached_input_per_mtok": 0.04,
-      "output_per_mtok": 8,
-      "peak_hours": [
-        "09:00-12:00",
-        "14:00-18:00"
-      ],
-      "peak_weekdays_only": true,
-      "off_peak_multiplier": 0.5
+    "aux": {
+      "enabled": true,
+      "provider": "openai",
+      "base_url": "",
+      "api_key": "",
+      "model": "",
+      "request": {},
+      "pricing": {}
     },
-    "context": {
-      "max_history_messages": 1024,
-      "history_slide_ratio": 0.5,
-      "token_budget": 128000,
-      "message_format": "pipe",
-      "archive_overflow_messages": 512,
-      "archive_batch_messages": 64,
-      "archive_enabled": true
+    "vision": {
+      "enabled": true,
+      "provider": "openai",
+      "base_url": "",
+      "api_key": "",
+      "model": "",
+      "thinking": "",
+      "prompt": "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。",
+      "max_chars": 240,
+      "max_tokens": 200,
+      "timeout_sec": 30
+    },
+    "embedding": {
+      "enabled": true,
+      "provider": "",
+      "base_url": "",
+      "api_key": "",
+      "model": "",
+      "batch_size": 32
     }
-  },
-  "embedding": {
-    "enabled": true,
-    "provider": "",
-    "base_url": "",
-    "api_key": "",
-    "model": "",
-    "batch_size": 32
   },
   "memory": {
     "max_memories": 1024,
@@ -54,17 +78,6 @@
     "enabled": true,
     "role": "neutral",
     "max_writes_per_day": 6
-  },
-  "vision": {
-    "enabled": true,
-    "base_url": "",
-    "api_key": "",
-    "model": "",
-    "thinking": "",
-    "prompt": "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。",
-    "max_chars": 240,
-    "max_tokens": 200,
-    "timeout_sec": 30
   },
   "behavior": {
     "presence": {

@@ -8,6 +8,7 @@
 - *.db-wal
 - *.db-shm
 - *.db.bak-*
+- *.bak-models-*
 - db/memory_identity_migration_*.json
 - .bot.lock
 - temp/

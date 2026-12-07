@@ -31,11 +31,12 @@ def test_migrate(tmp: Path):
     data["embedding"] = {"base_url": "", "model": "", "api_key": ""}
     path.write_text(json.dumps(data), encoding="utf-8")
     cfg = Config(path)
-    assert "deepseek" not in cfg.data and "llm" in cfg.data
+    assert "deepseek" not in cfg.data and "models" in cfg.data and "llm" not in cfg.data
     assert cfg.model == "m" and cfg.request["temperature"] == 0.5
     assert cfg.embedding["enabled"] is False
-    assert "deepseek" not in json.loads(path.read_text(encoding="utf-8")), "迁移未写回文件"
-    assert "vision" in json.loads(path.read_text(encoding="utf-8")), "迁移未补齐 vision 段"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert "deepseek" not in saved and "llm" not in saved, "迁移未写回文件"
+    assert "vision" in saved["models"], "迁移未补齐 vision 段"
     assert cfg.vision["enabled"] and cfg.vision["model"] == "m", cfg.vision
     print("[PASS] migrate deepseek -> llm + vision fallback")
 
@@ -87,7 +88,7 @@ def test_vision_backfill(tmp: Path):
     path.write_text(json.dumps(data), encoding="utf-8")
     cfg = Config(path)
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert "thinking" in saved["vision"], f"vision 段未补齐 thinking: {saved['vision']}"
+    assert "thinking" in saved["models"]["vision"], f"vision 段未补齐 thinking: {saved['models']['vision']}"
     assert cfg.vision["thinking"] == "disabled", cfg.vision   # 落盘的还是空，读出来固定 disabled
     print("[PASS] vision block backfills thinking on load")
 
@@ -138,7 +139,7 @@ def test_llm_validation(tmp: Path):
     try:
         LLMClient(Config(path))
     except RuntimeError as e:
-        assert "llm 配置不完整" in str(e)
+        assert "models.chat 配置不完整" in str(e)
     else:
         raise AssertionError("空 llm 配置应报错")
     data["llm"] = {"base_url": "https://a/v1", "api_key": "k", "model": "m"}
@@ -156,7 +157,7 @@ def test_legacy_prompt_reset(tmp: Path):
     cfg = Config(path)
     assert cfg.llm["system_prompt"] == "", "旧版内置人设应清空，改用新默认"
     assert Path(f"{path}.bak-system-prompt").exists(), "清空前应先备份"
-    assert json.loads(path.read_text(encoding="utf-8"))["llm"]["system_prompt"] == ""
+    assert json.loads(path.read_text(encoding="utf-8"))["models"]["chat"]["system_prompt"] == ""
     print("[PASS] legacy system_prompt reset")
 
 

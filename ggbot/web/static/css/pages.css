@@ -415,6 +415,8 @@ tr:hover .row-actions { opacity: 1; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: var(--s-4); align-items: start; }
 .settings-grid .card { margin: 0; padding: 18px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s-5) var(--s-4); }
+.model-role + .model-role { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.model-role > .eyebrow { margin-bottom: var(--s-2); }
 .field.wide { grid-column: 1 / -1; }
 .save-bar {
   position: sticky; bottom: 6px; z-index: 5;
@@ -427,6 +429,7 @@ tr:hover .row-actions { opacity: 1; }
 }
 .save-bar.dirty { border-color: rgba(var(--amber-ch), .45); }
 .save-bar.dirty #cfg-msg { color: var(--amber); }
+.save-bar.dirty #models-msg { color: var(--amber); }
 
 /* ================= 人设（系统提示词） ================= */
 /* 整页就是一块编辑器，高度按视口给足 */

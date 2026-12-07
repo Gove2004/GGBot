@@ -10,6 +10,8 @@ venv/
 
 # 密钥与本地配置（含 AppSecret / API Key，切勿提交）
 config.json
+# 配置迁移备份（含完整 api_key，仅本地保留）
+db/config.json.bak-models-*
 # 部署模板入库：真正的 config.json 仍被上面忽略
 !**/config.example.json
 

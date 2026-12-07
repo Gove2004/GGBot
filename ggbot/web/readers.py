@@ -19,7 +19,9 @@ from urllib.parse import quote
 from fastapi import HTTPException, Request
 
 from ggbot.core.auth import LEVEL_LOCKED, LEVEL_LOCKED_NAME, LEVEL_MAX, LEVEL_NAMES
-from ggbot.core.config import ALLOWED_SETTINGS, RESTART_SETTINGS
+from ggbot.core.config import (
+    ALLOWED_SETTINGS, MODEL_FIELDS, MODEL_PROVIDERS, RESTART_SETTINGS,
+)
 from ggbot.llm.memory import IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS
 from ggbot.util.media import attachments_view
 from ggbot.util.session import (
@@ -355,8 +357,13 @@ async def _ds_system_prompt(p, q: _Q) -> dict:
 
 
 async def _ds_settings(p, q: _Q) -> dict:
-    return {"settings": {"config": mask_secrets(p.cfg.data), "allowed": ALLOWED_SETTINGS,
-                         "restart": RESTART_SETTINGS}}
+    return {"settings": {
+        "config": mask_secrets(p.cfg.data),
+        "allowed": ALLOWED_SETTINGS,
+        "restart": RESTART_SETTINGS,
+        "model_fields": {role: list(fields) for role, fields in MODEL_FIELDS.items()},
+        "model_providers": list(MODEL_PROVIDERS),
+    }}
 
 
 async def _ds_permissions(p, q: _Q) -> dict:

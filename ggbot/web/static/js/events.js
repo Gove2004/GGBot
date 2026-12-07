@@ -154,6 +154,9 @@ document.addEventListener("click", async (event) => {
     case "save-config":
       saveConfig();
       break;
+    case "save-models":
+      saveModels();
+      break;
     case "refresh-persona":
       // 带参数就是「明确要拉」：正在编辑时靠这个绕过 PAGE_HOLD（见 refresh.js）
       reloadPage("persona", { force: "1" });
@@ -280,6 +283,10 @@ document.addEventListener("DOMContentLoaded", () => {
   qsa("[data-path]").forEach((el) => {
     el.addEventListener("input", () => setConfigDirty(true));
     el.addEventListener("change", () => setConfigDirty(true));
+  });
+  qsa("[data-model-role]").forEach((el) => {
+    el.addEventListener("input", () => setModelsDirty(true));
+    el.addEventListener("change", () => setModelsDirty(true));
   });
   let logTimer = null;
   ["#log-session", "#log-q"].forEach((sel) => {
