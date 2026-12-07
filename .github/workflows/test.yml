@@ -25,7 +25,9 @@ jobs:
       - name: 安装 Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          # 版本跟着 requirements.txt 走：numpy==2.5.4 只提供 3.12+ 的轮子，
+          # 本地实测也是 3.13。写成 3.11 会在装依赖那一步直接失败。
+          python-version: "3.13"
           cache: pip
 
       - name: 安装依赖
@@ -47,7 +49,7 @@ jobs:
       - name: 安装 Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
           cache: pip
 
       - name: 安装依赖

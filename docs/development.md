@@ -7,7 +7,7 @@
 
 ## 本地环境
 
-- Python 3.11+（`requirements.txt` 里的依赖按这个版本装）。
+- Python 3.12+（`numpy==2.5.4` 只从 3.12 起提供轮子；本机与 CI 实测 3.13）。
 - Windows、Linux、macOS 都可开发；命令示例以项目根为工作目录。
 - 依赖必须装在项目自己的 `.venv` 里。全局解释器上的 FastAPI 版本可能过旧，`APIRouter(on_startup=…)` 这类写法会直接报错。
 
