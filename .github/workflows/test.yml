@@ -58,6 +58,14 @@ jobs:
           pip install -r requirements.txt
           pip install playwright==1.65.3
 
+      - name: 缓存 Playwright 浏览器
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-1.65.3
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
       - name: 安装 Chromium
         run: python -m playwright install --with-deps chromium
 
