@@ -11,6 +11,8 @@ function switchPage(name) {
   // 切页回到「列表」层：详情只在选中某一条之后才展开
   const ws = page && qs(".master-detail", page);
   if (ws) ws.classList.remove("show-detail");
+  // 手机上从侧栏进会话页必须先看到列表，不能沿用上次的详情选中
+  if (name === "sessions" && isMobile()) state.selectedSession = null;
   setMobileLevel("list");
   qsa(".nav-item").forEach((n) => {
     const on = n.dataset.page === name;
