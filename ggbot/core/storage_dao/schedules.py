@@ -237,21 +237,30 @@ class ScheduleDAO:
                     c.execute("DELETE FROM schedules WHERE id=? AND status='pending'",
                               (int(row["id"]),))
 
-    def claim_due(self, now_ts: int, limit: int = 20, lease_sec: int = 120) -> list[dict]:
+    def claim_due(self, now_ts: int, limit: int = 20, lease_sec: int = 120,
+                  exclude_ids=None) -> list[dict]:
         """事务领取到点日程：置 running + 租约，返回本次领到的行。
 
         SQLite 的 BEGIN IMMEDIATE 让多进程也只有一个能先拿到写锁；
         后到的一个重新查时，这些行已经是 running，不会重复领取。
+        exclude_ids 给同一拍里已经试过的行留位：失败/被频控放回 pending 的行
+        不该被这一拍反复领到，否则排在后面的行永远轮不上。
         """
         now = int(now_ts)
         n = max(1, int(limit))
         lease_until = now + max(1, int(lease_sec))
         token = uuid.uuid4().hex
+        exclude = [int(i) for i in (exclude_ids or [])]
+        where = "status='pending' AND due_ts<=?"
+        params: list = [now]
+        if exclude:
+            where += f" AND id NOT IN ({','.join('?' * len(exclude))})"
+            params += exclude
         with self._lock, self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             rows = c.execute(
-                "SELECT id FROM schedules WHERE status='pending' AND due_ts<=? "
-                "ORDER BY due_ts ASC LIMIT ?", (now, n)).fetchall()
+                f"SELECT id FROM schedules WHERE {where} ORDER BY due_ts ASC LIMIT ?",
+                (*params, n)).fetchall()
             ids = [int(r["id"]) for r in rows]
             if not ids:
                 return []
@@ -267,7 +276,11 @@ class ScheduleDAO:
         return [dict(r) for r in claimed]
 
     def release_stale_leases(self, now_ts: int, max_failures: int = 0) -> int:
-        """回收租约过期的 running 行；max_failures>0 时到上限直接 failed。"""
+        """回收租约过期的 running 行；max_failures>0 时到上限直接 failed。
+
+        租约过期说明这一场没在允许的时间内跑完（进程崩溃/休眠），按一次失败记：
+        成功的场次会在 reschedule/complete 时把 fail_count 清零，不会一直挂着。
+        """
         cap = max(0, int(max_failures or 0))
         with self._lock, self._conn() as c:
             cur = c.execute(

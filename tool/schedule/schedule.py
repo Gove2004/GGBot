@@ -50,6 +50,8 @@ DEFAULT_CONFIG = {
 }
 
 _REPEAT_MAX_SCAN = 5000
+_TICK_LIMIT = 20
+"""一次巡检最多结算这么多场：跑完一批接着领下一批，但不把整库积压一口气吞掉。"""
 
 _FAIL_REASONS = {
     "error": "模型请求或工具报错（详情见日志）",
@@ -291,28 +293,52 @@ class Schedules:
             read_state=READ_READ, reply_state=REPLY_NONE)
 
     async def tick(self) -> int:
-        """领取到点日程：先写记录，再按 wake/action 决定是否开回合；返回真正结算的场数。"""
+        """领取到点日程：先写记录，再按 wake/action 决定是否开回合；返回真正结算的场数。
+
+        每轮只领「并发槽」那么多条：一次领 20 条再排队，排在后面的行会先被租约回收、
+        被同一个进程重复领取（同一条日程发两遍）。一批跑完还有到点的就接着领下一批，
+        单次 tick 最多结算 _TICK_LIMIT 场，不把整库积压一口气吞掉。
+        """
         if self.run_schedule is None:
             return 0
         cfg = self.config
         grace = max(0, int(cfg.get("miss_grace_sec", 300) or 0))
         timeout = max(30, int(cfg.get("max_runtime_sec", 900) or 900))
-        lease = max(30, int(cfg.get("lease_sec", 120) or 120))
-        slots = asyncio.Semaphore(max(1, int(cfg.get("max_concurrent", 2) or 2)))
-        now = int(time.time())
-        await asyncio.to_thread(self.rt.storage.release_stale_leases, now)
-        rows = await asyncio.to_thread(self.rt.storage.claim_due, now, 20, lease)
-        results = await asyncio.gather(*(self._process(row, slots, grace, timeout) for row in rows))
-        return sum(1 for r in results if r)
+        concurrency = max(1, int(cfg.get("max_concurrent", 2) or 2))
+        # 租约必须盖住一整场允许的最长执行时间：短于它，跑到一半就会被下一拍判成过期。
+        lease = max(30, int(cfg.get("lease_sec", 120) or 120), timeout + 60)
+        slots = asyncio.Semaphore(concurrency)
+        settled = 0
+        handled: set[int] = set()
+        while settled < _TICK_LIMIT:
+            now = int(time.time())
+            await asyncio.to_thread(self.rt.storage.release_stale_leases, now)
+            rows = await asyncio.to_thread(
+                self.rt.storage.claim_due, now, concurrency, lease, sorted(handled))
+            # 同一拍里失败/被频控放回 pending 的行不再重领：那是下一拍的事
+            if not rows:
+                break
+            handled.update(int(r["id"]) for r in rows)
+            results = await asyncio.gather(
+                *(self._process(row, slots, grace, timeout) for row in rows))
+            settled += sum(1 for r in results if r)
+        return settled
 
     async def _process(self, row: dict, slots: asyncio.Semaphore, grace: int,
                        timeout: int) -> bool:
         async with slots:
+            token = row.get("lease_token")
+            # 排到队尾的行可能已经过了租约、被回收后重新领取；旧 token 再跑一遍就是重复发言。
+            current = await asyncio.to_thread(self.rt.storage.get_schedule, row["id"])
+            if (not current or current.get("status") != "running"
+                    or current.get("lease_token") != token):
+                logger.warning("日程 #%d 的租约已失效，本次不跑（避免重复执行）", row["id"],
+                               extra={"session": session_label(row.get("session_id"))})
+                return False
             now = int(time.time())
             late = now - int(row["due_ts"])
             extra = {"session": session_label(row.get("session_id"))}
             rule = row.get("repeat") or ""
-            token = row.get("lease_token")
             if late > grace:
                 if rule:
                     nxt, skipped, ok = self._catch_up(int(row["due_ts"]), rule, now)
