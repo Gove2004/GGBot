@@ -10,26 +10,32 @@
 {
   "appid": "...", "appsecret": "...",
   "bot_openid": "",                    // 机器人 openid：第一条群@事件送达时自动学（只认 robot 开头的 id），也可手工填；全量消息靠它精确比对认@
-  "llm": {
-    "base_url": "https://你的服务商/v1", "api_key": "...", "model": "模型名",
-    "system_prompt": "",               // 人设整段；留空用代码里的内置默认，面板「人设」页可改
-    "request": { "thinking": "", "temperature": 1.0, "top_p": 1.0,
-                 "max_tokens": 2048, "stop": [] },
-    "pricing": { "currency": "¥", "input_per_mtok": 2,
-                 "cached_input_per_mtok": 0.04, "output_per_mtok": 8,
-                 "peak_hours": ["09:00-12:00", "14:00-18:00"],
-                 "peak_weekdays_only": true, "off_peak_multiplier": 0.5 },
-    "context": { "max_history_messages": 1024, "token_budget": 128000,
-                 "archive_overflow_messages": 512, "archive_batch_messages": 64,
-                 "archive_enabled": true }
+  "models": {
+    "chat": {
+      "provider": "openai",
+      "base_url": "https://你的服务商/v1", "api_key": "...", "model": "模型名",
+      "system_prompt": "",               // 人设整段；留空用代码里的内置默认，面板「人设」页可改
+      "request": { "thinking": "", "temperature": 1.0, "top_p": 1.0,
+                   "max_tokens": 2048, "stop": [] },
+      "pricing": { "currency": "¥", "input_per_mtok": 2,
+                   "cached_input_per_mtok": 0.04, "output_per_mtok": 8,
+                   "peak_hours": ["09:00-12:00", "14:00-18:00"],
+                   "peak_weekdays_only": true, "off_peak_multiplier": 0.5 },
+      "context": { "max_history_messages": 1024, "token_budget": 128000,
+                   "archive_overflow_messages": 512, "archive_batch_messages": 64,
+                   "archive_enabled": true }
+    },
+    "aux": { "enabled": true, "provider": "openai", "base_url": "", "api_key": "",
+             "model": "", "request": {}, "pricing": {} },   // 空字段继承 chat；只跑记忆提炼与合并
+    "vision": { "enabled": true, "provider": "openai", "base_url": "", "api_key": "", "model": "",
+                "thinking": "",
+                "prompt": "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。",
+                "max_chars": 240, "max_tokens": 200, "timeout_sec": 30 },
+    "embedding": { "enabled": true, "provider": "", "base_url": "", "api_key": "",
+                   "model": "", "batch_size": 32 }
   },
-  "embedding": { "enabled": true, "provider": "", "base_url": "https://你的服务商/v1",
-                 "model": "embedding 模型名", "api_key": "...", "batch_size": 32 },
   "memory": { "max_memories": 1024, "forget_after_days": 30,
               "sweep_every_writes": 50, "reconcile": true },
-  "vision": { "enabled": true, "base_url": "", "api_key": "", "model": "", "thinking": "",
-              "prompt": "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。",
-              "max_chars": 240, "max_tokens": 200, "timeout_sec": 30 },
   "behavior": {
     "presence": { "start_online": true,
                   "online_duration_sec": 60, "offline_interval_sec": 600,
@@ -53,13 +59,17 @@
 > 这份就是 `db/config.example.json` 加上注释；两处说法不一致时以模板和代码里的默认值为准。
 > `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）模板与面板「在线作息」卡都已带，默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板已带；旧配置缺这些键时启动自动回填默认值。
 
-请求参数按所用服务商的支持情况填写：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking` 是 DeepSeek 扩展（`enabled` / `disabled`，经 `extra_body` 发送），不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
+请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking` 是 DeepSeek 扩展（`enabled` / `disabled`，经 `extra_body` 发送），不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
 `pricing` 是**每百万 tokens 的单价**（按服务商计费页填写，留 0 表示不估算）：`input_per_mtok`（未命中缓存的输入）、`cached_input_per_mtok`（缓存命中输入，缺省等于 input）、`output_per_mtok`（输出），`currency` 只影响日志里的符号。模板默认按 DeepSeek `deepseek-flash` 高峰价（输入 ¥2 / 缓存 ¥0.04 / 输出 ¥8）；`peak_hours` 是高峰时段（工作日、本地时间），时段外按 `off_peak_multiplier`（默认 0.5）折算，不需要分时计价就删掉这两个字段。DEBUG 日志按服务商返回的 `usage` 记录实际 token 与缓存命中；`prompt_tokens` 缺失时才退回本地估算。未配置单价时费用显示 `-`。识图请求同样按这套单价与分时规则计费，日志单独标注「识图」。
 
-`embedding` 的 `api_key` / `base_url` / `model` 任一为空，或 `enabled=false` 时，不启用向量检索：`memory_add` 照常入库，`memory_search` 退化为字符/二元组关键词匹配，不再请求外部服务；写入去重与遗忘合并同样生效（按 bigram 包含度，口径同向量模式的阈值）。旧版配置里的 `deepseek` 段会在启动时自动改写为 `llm`。
+`models.aux` 只承担记忆提炼与记忆合并这两个后台任务，不做主模型故障备用：`enabled=false` 或 `base_url` / `api_key` / `model` 全空时 `LLMClient` 直接把请求发给主聊天模型；只填了部分字段时空白字段各自继承 `models.chat`，`request` / `pricing` 与 chat 同名键浅合并。配置不完整（例如只填了 base_url）按未启用处理并打一条 warning。
 
-`vision` 的 `base_url` / `api_key` / `model` 留空即沿用 `llm`；`prompt` 是识图指令，`max_chars` 截断描述长度，`max_tokens` 限制识别输出，`timeout_sec` 为单次请求超时。`thinking` **不跟随对话**：与 `llm` 同一个 `base_url` 且未填写时固定 `disabled`（识图只要一句话，而 flash 这类推理模型开着思考会把 `max_tokens` 全花在推理上、正文返空），显式填 `enabled` 仍照发；换成别家识图服务商则默认不发该扩展字段。面板「设置 → 识图」里这一项留空即走默认禁用，改动保存即生效（识图参数每次现读）。识图失败（网络、额度、非图片）只记录警告并保留 `[图片]` 占位，不影响消息继续处理。
+`models.embedding` 的 `api_key` / `base_url` / `model` 任一为空，或 `enabled=false` 时，不启用向量检索：`memory_add` 照常入库，`memory_search` 退化为字符/二元组关键词匹配，不再请求外部服务；写入去重与遗忘合并同样生效（按 bigram 包含度，口径同向量模式的阈值）。
+
+`models.vision` 的 `base_url` / `api_key` / `model` 留空即沿用 `models.chat`；`prompt` 是识图指令，`max_chars` 截断描述长度，`max_tokens` 限制识别输出，`timeout_sec` 为单次请求超时。`thinking` **不跟随对话**：与 `models.chat` 同一个 `base_url` 且未填写时固定 `disabled`（识图只要一句话，而 flash 这类推理模型开着思考会把 `max_tokens` 全花在推理上、正文返空），显式填 `enabled` 仍照发；换成别家识图服务商则默认不发该扩展字段。面板「设置」页的识图行为项留空即走默认禁用，改动保存即生效（识图参数每次现读）。识图失败（网络、额度、非图片）只记录警告并保留 `[图片]` 占位，不影响消息继续处理。
+
+旧配置的顶层 `deepseek` / `llm` / `vision` / `embedding` 段会在启动时迁移进 `models`（chat / vision / embedding 各归其位），迁移前的文件写一份 `.bak-models-<时间>` 备份；`models` 已存在的配置不再改写。
 
 `storage.public_base_url` 是**签名媒体的公网入口**——填 Web 面板对外地址（如 `https://bot.example.com`）。本地图片/表情/语音默认走 QQ 的 base64 `file_data` 直传（不需要公网地址）；只有超过 10MB 的本地文件才退回签名链接，此时未配置 `public_base_url` 会明确报错。Tool 私有配置不在 `db/config.json` 里，见「Tool 管理」。
 
@@ -106,7 +116,7 @@ stateDiagram-v2
 
 > **上下文满了会怎样**：v3.7 起历史是**一条跨会话合并的时间线**，只装「全局游标（`meta.global_cursor`）之后」的最近 `max_history_messages`（默认 1024）条，更早的消息仍在库里，只是不进本次请求——128k 的预算装这一千条足够，所以**没有会话摘要这一层了**（`sessions.summary` 与 `summary_threshold_tokens` 已移除，SCHEMA 里没有摘要列）。窗口装满的那一轮，本轮在后台把**窗口里最旧的 `archive_overflow_messages`（默认 512）条**（跨会话）交给 LLM 分批提炼成长期记忆（`memories`，每批一次取代判定）：每批 `archive_batch_messages`（默认 64）条各提炼写入一次（默认正好 8 批），提炼出来的是结构化事实（每条带 kind=profile/event、subject 是谁、importance、自带截止期的填 expires_in_days），写入前先和库里相关的旧条目比——同一件事的新说法改写旧那条、被推翻的直接作废，每批落地后推进全局游标。游标一动，这批消息就不再是历史，窗口当场从 1024/1024 回到 512/1024，再由新消息一条条攒满——这样留在窗口里的那一半尾巴逐字节不动，缓存前缀只在消化那一次整体失效，而不是每条消息都往后挪一格。消化量钳在 `max_history_messages - archive_batch_messages` 以内，缩窗后至少还剩一批历史；某一批没提炼成或记忆库写不进就停在原地，下一轮从同一批重试，最后一批允许不满；归档在后台任务里跑，不阻塞本轮回复，全局同时只有一个归档任务。游标远落在窗口之前时（比如归档关过一阵，或连续几批没落地），先从最旧一条批批往记忆补，追上窗口才重新开始缩窗。`你收到了一条新消息` 始终完整保留，不会被截断。面板「会话」页的「整理进记忆」不再按会话切，而是走全局的 `archive_all_global`：从全局游标一直消化到最新一条，消息保留、只推进游标，与满窗自动归档用的是同一条路径。
 
-> **上下文按缓存顺序拼**：一次请求 = `tools` 数组（全量下发）+ messages，messages 里是「首条 system = 静态人设 → 全局合并历史（每条带 [时:分] + 群/用户标签）→ 你收到了一条新消息」，权限越低的成员也拿到同一份工具列表。`tools` 与人设这两段跨会话逐字节一致（「静态人设」就是 `llm.system_prompt`，面板「人设」页改它——改一次这段就变一次，前缀随之失效一轮，所以别拿它当"每轮变量"用）；历史按时间追加，同一会话两次请求之间开头的一大段完全相同——只有尾巴在变，厂商的 prompt 缓存才复用得上。长期记忆不再自动注入：模型要回忆时自己调 `memory_search`（profile 全局可读，event 默认只在来源会话可读，`scope="global"` 才翻整本台账；面板不再提供「按会话看」的筛选），工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/scope/ts/expires_at` 元信息、正文按需截断，查到哪条才记一次命中（`hit_count+1`、`last_hit_at` 推到当下）——**被想起的事不该淡出**，这是遗忘扫描里淡出时钟的唯一来源。上下文里只留对话本身，不再每轮固定塞一批可能和当前话题无关的旧条目。v3.7 起历史是**一条跨会话合并的时间线**：每条带 `[时:分]` + `[群聊xxxxxxxx]/[私聊xxxxxxxx]` + `[昵称#id]` 标签（助手的话标 `[我]`），上限仍 `max_history_messages`（默认 1024）；短期分层把当前会话的完整对话挪到最靠近本轮的位置，其它会话只留用户消息当背景（不再混入别群助手的 `[我]`），中间加一条 system 提示。不再注入「其它会话最近动态」摘要（合并时间线本身就给了跨会话感知）。归档消化只看全局游标（见上条）。日志里 `LLM 请求 … (工具 x | 历史 y | 新增 z)` 的「历史」= 人设 + 历史消息（即缓存前缀），「新增」= 本轮 + 工具往返。
+> **上下文按缓存顺序拼**：一次请求 = `tools` 数组（全量下发）+ messages，messages 里是「首条 system = 静态人设 → 全局合并历史（每条带 [时:分] + 群/用户标签）→ 你收到了一条新消息」，权限越低的成员也拿到同一份工具列表。`tools` 与人设这两段跨会话逐字节一致（「静态人设」就是 `models.chat.system_prompt`，面板「人设」页改它——改一次这段就变一次，前缀随之失效一轮，所以别拿它当"每轮变量"用）；历史按时间追加，同一会话两次请求之间开头的一大段完全相同——只有尾巴在变，厂商的 prompt 缓存才复用得上。长期记忆不再自动注入：模型要回忆时自己调 `memory_search`（profile 全局可读，event 默认只在来源会话可读，`scope="global"` 才翻整本台账；面板不再提供「按会话看」的筛选），工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/scope/ts/expires_at` 元信息、正文按需截断，查到哪条才记一次命中（`hit_count+1`、`last_hit_at` 推到当下）——**被想起的事不该淡出**，这是遗忘扫描里淡出时钟的唯一来源。上下文里只留对话本身，不再每轮固定塞一批可能和当前话题无关的旧条目。v3.7 起历史是**一条跨会话合并的时间线**：每条带 `[时:分]` + `[群聊xxxxxxxx]/[私聊xxxxxxxx]` + `[昵称#id]` 标签（助手的话标 `[我]`），上限仍 `max_history_messages`（默认 1024）；短期分层把当前会话的完整对话挪到最靠近本轮的位置，其它会话只留用户消息当背景（不再混入别群助手的 `[我]`），中间加一条 system 提示。不再注入「其它会话最近动态」摘要（合并时间线本身就给了跨会话感知）。归档消化只看全局游标（见上条）。日志里 `LLM 请求 … (工具 x | 历史 y | 新增 z)` 的「历史」= 人设 + 历史消息（即缓存前缀），「新增」= 本轮 + 工具往返。
 
 > **平台发送通道（一律先试可回，再退主动）**：每条消息都尽量走被动回复——它不占主动额度、也不受主动频控。锚点是「这条会话最近一条还能回的消息」：本轮批次里有可回的消息就用它，批次里一条都没有就回看库里窗口内最近一条（时间上按 `messages.ts` 比较，同一个锚点的 `msg_seq` 记在 `reply_anchors` 里接着上次往下排、重启也续得上，重复的 `msg_id`+`msg_seq` 平台会拒）。窗口与次数按 2026-10 官方文档口径写在代码里（`ggbot/core/outbox.py` 的 `PASSIVE_WINDOWS`）：群里一条消息 5 分钟内最多回 5 次，单聊 60 分钟最多 4 次；锚点过期或回满次数，这一轮才改主动发送（群主动 2026-06-22 起全量开放，群主需开启「机器人主动在群聊内发言」，20 条/分钟；本地再按 `proactive_per_minute`（默认 6）/`proactive_per_day`（默认 1000）闸门，超限这轮直接不回复）。事件来源上只有两处区别：**群全量事件（`GROUP_MESSAGE_CREATE`）的可回标记只带 `msg_id`、不带 `event_id`**——它的消息 id 官方文档写明能被动回复，跟着一起传的 `event_id` 反被平台拒（40034027），所以那条路径入库时 `passive_ok=1` 而 `event_id` 为空；@事件与私聊事件两个 id 都带。被动请求真被平台拒了（过期、次数用满）时，`ggbot/core/outbound.py` 会去掉引用改主动发送重发一次，日志留一条 `被动回复失败，降级主动发送: …`、`sends` 里落下被拒与降级那两行，消息不会因为锚点判断失误而丢掉。**日程到点跑的那一轮走的是同一条出站**：`PresenceManager.run_schedule` 开的回合和聊天回合共用锚点、msg_seq 与主动闸门，被拦下就返回 `blocked`，由巡检留着下一轮重试。
 
@@ -374,7 +384,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - **取代判定埋点（只观测、不改门控）**：每次真触发判定留两条 DEBUG——`记忆取代判定触发（累计第 N 次）: 新事实 X 条 · 候选旧条目 Y 条` 与 `记忆取代判定分布: update a · new b · drop c（覆盖 m/n 条）`。用来回答「这层判定到底多久跑一次、每次看几条、判出来什么」，评估它值不值；关掉 reconcile 或没有候选时一条不留。计数是进程内累计（`_reconcile_runs`），重启归零
 - **整组清理**：`delete_memories_by(subject/kind/session)` 按「谁 / 哪类」删（profile 全局、event 按来源会话）；面板不提供整组清理，只有行内编辑/删除，`cli memory purge` 支持 `--subject/--kind/--session` 作运维口径。条件全空时**一条都不删**（清空整库走 `main.py --reset-db`）
 - **高可用**：embedding 调用失败重试 2 次；`memory_search` 失败只让本次工具调用报错（模型可继续回话），不阻塞消息处理
-- **边界**：人设只有面板「人设」页那一份（存 `llm.system_prompt`），记忆层不再存第二份人设、也不做人设进化。`--reset-chat` 清 messages + sessions + 出站记账（锚点与发送回执；会话行连归档游标一起删）但**保留 memories**；`--reset-db` 先用 SQLite 在线备份 API 生成快照（`db/ggbot.db.bak-<时间戳>`，含 WAL 内最新数据），再删除整个数据库文件（messages / sessions / memories 全部清空），启动后重建空库；单会话清空只删该会话消息；记忆可单独增删改
+- **边界**：人设只有面板「人设」页那一份（存 `models.chat.system_prompt`），记忆层不再存第二份人设、也不做人设进化。`--reset-chat` 清 messages + sessions + 出站记账（锚点与发送回执；会话行连归档游标一起删）但**保留 memories**；`--reset-db` 先用 SQLite 在线备份 API 生成快照（`db/ggbot.db.bak-<时间戳>`，含 WAL 内最新数据），再删除整个数据库文件（messages / sessions / memories 全部清空），启动后重建空库；单会话清空只删该会话消息；记忆可单独增删改
 
 ---
 
@@ -411,7 +421,7 @@ flowchart LR
 - **鉴权**：身份只取自消息发送者的 openid，门槛在执行器分发时校验——下发列表多也换不来权限（见「权限与工具门槛」）。
 - **记忆**：`memory_add` 写入前先判取代、`memory_search` 命中算"想起来过"、窗口满时最旧一段由 LLM 分批提炼进记忆并缩窗（见「记忆管理」）。
 
-system prompt 是一段「感觉」型人设，不带任何每轮变量（整段存 `llm.system_prompt`，面板「人设」页可改，留空即回到代码里的内置默认），工具怎么用只写在各自的 `description` 里。内置默认分六段——【你是个真人】【感觉】【怎么说话】【输入长什么样】【在场与边界】【怎么行动】：只写「是个真人」这一层，她叫**童心然**，群里就是个普通女生，有自己的生活、心情和脾气；问怎么称呼就应这个名，来历一句不留，其余不自我介绍、不编年龄住处、被追问是不是机器人打个哈哈岔开。【输入长什么样】集中解释六种入站标记（`[时:分]`、`[昵称#短id]`、`[引用 被引内容]`、`[图片]（描述）`、`[语音]（转写）`、`[表情:名字]`），并写明时间只精确到分、没描述/没转写就是没看到/没听到、别编。说话口气有一层真实来源：心软念旧、敏感又自嘲「矫情」的底子，加上「呀/啊」收尾、「可是可是」叠转折、「好像」试探、纠结时自问自答这几条口癖，提炼自一封真实信件——只取口气，不取信里的经历。研发者、版本、赞助那几句仍然不在人设里：面板标题和日志里叫 GGBot，那是给操作者看的标识，不是她眼里的自己。v3.4 换过一轮工具后把这段重收了一遍：同一条规则不再在两段各说一次（@ 与引用、占位词不等于媒体、别先说做不到这三处原来各有重复），说话方式、断句、语气、防注入口径保持原样，另把「到点的事排 schedule、读数存 kv」补进【怎么行动】。2026-11-28 又简化一轮：感觉/说话两段重复的 trait（不端着、自嘲、纠结嘀咕）合并到一处，「想不起来」改成「先查记忆、查不到再认想不起」，语气词补「混着来别每句都挂」的对冲，kv 的键名细节交回 `kv_set` 的 description 与 `SCHEDULE_BLOCK`；全部工具的 description 同步删冗（保留触发场景、边界与返回值语义），人设 2133→1883 字、工具描述合计 2496→2147 字。
+system prompt 是一段「感觉」型人设，不带任何每轮变量（整段存 `models.chat.system_prompt`，面板「人设」页可改，留空即回到 `ggbot/prompts/identity.py` 里的内置默认；提示词文案统一住在 `ggbot/prompts/`，业务代码只引用常量），工具怎么用只写在各自的 `description` 里。内置默认分六段——【你是个真人】【感觉】【怎么说话】【输入长什么样】【在场与边界】【怎么行动】：只写「是个真人」这一层，她叫**童心然**，群里就是个普通女生，有自己的生活、心情和脾气；问怎么称呼就应这个名，来历一句不留，其余不自我介绍、不编年龄住处、被追问是不是机器人打个哈哈岔开。【输入长什么样】集中解释六种入站标记（`[时:分]`、`[昵称#短id]`、`[引用 被引内容]`、`[图片]（描述）`、`[语音]（转写）`、`[表情:名字]`），并写明时间只精确到分、没描述/没转写就是没看到/没听到、别编。说话口气有一层真实来源：心软念旧、敏感又自嘲「矫情」的底子，加上「呀/啊」收尾、「可是可是」叠转折、「好像」试探、纠结时自问自答这几条口癖，提炼自一封真实信件——只取口气，不取信里的经历。研发者、版本、赞助那几句仍然不在人设里：面板标题和日志里叫 GGBot，那是给操作者看的标识，不是她眼里的自己。v3.4 换过一轮工具后把这段重收了一遍：同一条规则不再在两段各说一次（@ 与引用、占位词不等于媒体、别先说做不到这三处原来各有重复），说话方式、断句、语气、防注入口径保持原样，另把「到点的事排 schedule、读数存 kv」补进【怎么行动】。2026-11-28 又简化一轮：感觉/说话两段重复的 trait（不端着、自嘲、纠结嘀咕）合并到一处，「想不起来」改成「先查记忆、查不到再认想不起」，语气词补「混着来别每句都挂」的对冲，kv 的键名细节交回 `kv_set` 的 description 与 `SCHEDULE_BLOCK`；全部工具的 description 同步删冗（保留触发场景、边界与返回值语义），人设 2133→1883 字、工具描述合计 2496→2147 字。
 
 ---
 
@@ -472,11 +482,17 @@ GGBot/
 │   │       ├── decision.py   #     发言决策：说不说、走哪条通道、结果记回哪几列（回合内与日程共用一条出站）
 │   │       ├── context.py    #     上下文组装：静态人设 + 历史窗口（带时间/群/人标签）+ 本轮消息；记忆走工具
 │   │       ├── archiver.py   #     满窗归档：把窗口最旧一段后台分批提炼进记忆并推进游标
-│   │       └── defaults.py   #     内置默认人设与日程触发头（整段静态 = 缓存前缀）
+│   │       └── defaults.py   #     兼容 shim：再导出 ggbot/prompts 的 SYSTEM_TEMPLATE / SCHEDULE_BLOCK
 │   ├── llm/
-│   │   ├── llm.py        #   OpenAI 兼容请求装置（厂商无关）
-│   │   ├── vision.py     #   识图（图片→文字描述，缺省沿用 llm 端点）
-│   │   └── memory.py     #   记忆（两类：人物档案/事件流水；取代判定 + 遗忘扫描 + 关键词降级）
+│   │   ├── providers.py  #   模型角色 → OpenAI client（chat / embedding；单次请求，不重试不记账）
+│   │   ├── models.py     #   ModelSet：从 config.models 解析 chat / aux / embedding
+│   │   ├── llm.py        #   主聊天客户端（重试 / usage / 费用）与辅助模型 _aux_chat
+│   │   ├── vision.py     #   识图（图片→文字描述，缺省沿用 chat 端点）
+│   │   ├── memory.py     #   记忆（两类：人物档案/事件流水；取代判定 + 遗忘扫描 + 关键词降级）
+│   │   ├── tokens.py     #   token 估算（叶子模块，不依赖本包其它模块）
+│   │   ├── usage.py      #   usage 解析 / 计价 / 日志前缀（叶子模块）
+│   │   └── memory_types.py  # 记忆类别与重要度纯函数（叶子模块）
+│   ├── prompts/          # 提示词文案层：identity / schedule / context / memory / vision / tools（只放文案常量）
 │   ├── qq/
 │   │   └── bot.py        #   QQ 网关（botpy 连接 / 事件解析 / 富媒体落地）
 │   ├── util/

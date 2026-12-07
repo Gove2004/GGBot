@@ -6,7 +6,7 @@
 
 **六大模块：**
 1. **消息收发网关**（`ggbot/qq/bot.py`）— 群@/单聊事件接收、归一化、去重，富媒体附件落地 `temp/`
-2. **AI 请求装置**（`ggbot/llm/llm.py`）— OpenAI 兼容 Chat Completions，function calling 原生工具（服务商与模型由配置决定）
+2. **AI 请求装置与模型层**（`ggbot/llm/` + `ggbot/prompts/`）— 每个模型角色一个 provider（`providers.py`）：主聊天、辅助聊天（记忆提炼/合并）、识图、向量；`models.py` 统一解析 `config.json → models`，`llm.py` / `vision.py` / `memory.py` 只负责重试与记账；提示词文案集中在 `ggbot/prompts/`，业务代码只引用常量
 3. **Tool 插件系统**（`tool/base.py` + `tool/<分类>/`）— 一切皆 Tool：按能力域分包的 toolset 自包含代码/配置/数据，启动时自动发现并动态挂载进上下文
 4. **消息流 / 上下文组织 / 持久化记忆**（`ggbot/core/presence/` 包 + `ggbot/core/outbox.py` / `outbound.py` + `ggbot/core/storage.py` + `ggbot/llm/memory.py`）— 入站分流、在线作息、发言决策、上下文组装、满窗归档各是一个模块，出站（能不能发、以什么身份发、发完记什么账）只有一处
 5. **权限系统**（`ggbot/core/auth.py` + `tool/base.py` + `tool/admin/`）— 发送者等级 0–5、Tool 调用门槛 1–6；启用的工具一律下发给模型，门槛只在执行期校验，越权直接失败返回；归属者可在对话里用 `admin_manage` 按昵称/4 位 id 授权
