@@ -78,6 +78,7 @@
     -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   }
   .log-wrap, .emoji-wrap { max-height: calc(100dvh - 200px); }
+  #page-tools .tool-cat-select { width: calc(100% - var(--s-4)); max-width: none; }
 }
 
 @media (max-width: 620px) {

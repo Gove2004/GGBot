@@ -69,11 +69,6 @@ document.addEventListener("click", async (event) => {
     case "refresh-tools":
       reloadPage("tools");
       break;
-    case "tool-cat":
-      state.toolCat = el.dataset.cat || "";
-      renderToolCats();
-      renderTools();
-      break;
     case "tool-toggle": {
       const name = el.dataset.tool;
       const enabled = el.dataset.enabled === "1";
@@ -232,6 +227,11 @@ document.addEventListener("input", (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.id === "tool-cats") {
+    state.toolCat = event.target.value;
+    renderTools();
+    return;
+  }
   if (event.target.id === "timeline-session") {
     setTimelineFilter({ session_id: event.target.value });
     return;

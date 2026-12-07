@@ -28,10 +28,11 @@ function renderToolCats() {
   const counts = {};
   tools.forEach((t) => { counts[t.category] = (counts[t.category] || 0) + 1; });
   const cats = Object.keys(counts).sort((a, b) => toolOrder(a) - toolOrder(b));
-  const chips = [`<button class="chip ${state.toolCat ? "" : "active"}" data-action="tool-cat" data-cat="">全部<span>${tools.length}</span></button>`]
+  if (state.toolCat && !cats.includes(state.toolCat)) state.toolCat = "";
+  const options = [`<option value="">全部工具（${tools.length}）</option>`]
     .concat(cats.map((c) =>
-      `<button class="chip ${state.toolCat === c ? "active" : ""}" data-action="tool-cat" data-cat="${esc(c)}">${esc(toolCat(c))}<span>${counts[c]}</span></button>`));
-  qs("#tool-cats").innerHTML = chips.join("");
+      `<option value="${esc(c)}"${state.toolCat === c ? " selected" : ""}>${esc(toolCat(c))}（${counts[c]}）</option>`));
+  qs("#tool-cats").innerHTML = options.join("");
 }
 function renderTools() {
   const tools = (state.tools || []).filter((t) => !state.toolCat || t.category === state.toolCat);

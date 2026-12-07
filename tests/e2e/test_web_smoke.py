@@ -214,6 +214,12 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("schedule page", page.locator("#schedule-count").inner_text().startswith("在排"))
             check("schedule session options",
                   page.locator("#schedule-session option").count() >= 2)
+            widths = page.evaluate("""() => {
+                const root = document.querySelector('#page-schedule .master-detail');
+                return [root.querySelector('.list-pane').getBoundingClientRect().width,
+                        root.querySelector('.detail-pane').getBoundingClientRect().width];
+            }""")
+            check("desktop schedule list leads", widths[0] > widths[1] + 80, widths)
 
             # 日程行本身负责选中：role=button + Enter 可开详情；删除只在右栏，行内不再嵌按钮
             row = page.locator("#schedule-body .schedule-item").first
@@ -285,6 +291,13 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                 lambda: actor_name in page.locator("#actor-body").inner_text(), 10)
             check("actor modal add", actor_added)
 
+            page.click('.nav-item[data-page="tools"]')
+            page.wait_for_selector("#tool-cats", timeout=10000)
+            check("tool category select",
+                  page.evaluate("document.querySelector('#tool-cats').tagName === 'SELECT'"))
+            check("tool category options",
+                  wait_for(lambda: page.locator("#tool-cats option").count() >= 1, 10))
+
             page.click('.nav-item[data-page="sessions"]')
             page.wait_for_selector("#session-detail .timeline-filter", timeout=10000)
             check("timeline filter visible", True)
@@ -293,7 +306,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                 return [root.querySelector('.list-pane').getBoundingClientRect().width,
                         root.querySelector('.detail-pane').getBoundingClientRect().width];
             }""")
-            check("desktop list leads", widths[0] > widths[1] + 80, widths)
+            check("desktop session detail leads", widths[1] > widths[0] + 80, widths)
 
             first = page.locator("#session-detail .timeline-item").count()
             check("timeline first page", first == 200, first)

@@ -706,7 +706,6 @@ tr:hover .row-actions { opacity: 1; }
   min-height: 440px;
 }
 @media (min-width: 901px) {
-  #page-sessions .master-detail,
   #page-memory .master-detail,
   #page-schedule .master-detail,
   #page-logs .master-detail,
@@ -714,11 +713,13 @@ tr:hover .row-actions { opacity: 1; }
   #page-permissions .master-detail,
   #page-tools .master-detail {
     /* 中间列表是主视图，右栏是选中项的检视器：列表拿 1fr，详情只占一列固定宽。
-       1440 宽下列表约 700px、详情约 430px，扫列表不再被一块空白详情抢走视觉中心。 */
+       1440 宽下列表约 700px、详情约 430px，扫列表不再被一块空白详情抢走视觉中心。
+       会话页例外：时间线正文才是主体，见下面的 --list-w。 */
     grid-template-columns: minmax(0, 1fr) var(--detail-w);
   }
 }
-#page-sessions .master-detail { --detail-w: clamp(300px, 28vw, 440px); }
+/* 会话是唯一内容比列表重要的数据页：会话列表只做导航，时间线/原始消息吃剩余宽度。 */
+#page-sessions .master-detail { --list-w: clamp(300px, 26vw, 360px); }
 #page-memory .master-detail,
 #page-schedule .master-detail { --detail-w: clamp(300px, 30vw, 460px); }
 #page-logs .master-detail { --detail-w: clamp(300px, 28vw, 440px); }
@@ -836,10 +837,9 @@ tr:hover .row-actions { opacity: 1; }
 /* 用户：成员一行一个；添加收进弹窗，中栏不再摆一整排输入框 */
 #page-permissions .actor-list { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); gap: 2px; }
 
-/* 工具：分类竖排，工具列表一行一个 */
+/* 工具：分类收成一个下拉，列表一行一个 */
 #page-tools .perm-tools { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); display: flex; flex-direction: column; }
-#page-tools .chip-row { padding: var(--s-3) var(--s-2) 0; margin: 0; flex-direction: column; gap: 4px; flex: 0 0 auto; }
-#page-tools .chip { width: 100%; justify-content: space-between; }
+#page-tools .tool-cat-select { flex: 0 0 auto; margin: var(--s-3) var(--s-2) 0; width: 240px; max-width: calc(100% - var(--s-4)); }
 #page-tools .tool-grid { column-count: auto; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) 0 0; flex: 1; min-height: 0; overflow: auto; }
 
 /* 动画 */
