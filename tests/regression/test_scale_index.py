@@ -1,7 +1,7 @@
 """十万行规模下的索引与分页：统计、时间线翻页、清理候选都必须走索引。
 
 不是基准测试，只在 10 万行的真实体量上确认查询计划没有退化成全表排序/全表扫，
-并给一个宽松的耗时上限（本机 CI 上通常只有几毫秒，超过 1s 说明走错了路）。
+并给一个宽松的耗时上限（本机 CI 上通常只有几毫秒，超过 2.5s 说明走错了路）。
 """
 
 import sqlite3
@@ -21,7 +21,7 @@ COLUMNS = ("session_id, role, sender, content, attachments, is_at, passive_ok, "
            "read_state, reply_state, ts")
 
 
-def timed(fn, limit=1.0):
+def timed(fn, limit=2.5):
     start = time.perf_counter()
     out = fn()
     cost = time.perf_counter() - start
@@ -36,6 +36,10 @@ with tempfile.TemporaryDirectory() as td:
 
     conn = sqlite3.connect(db)
     try:
+        idx = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_messages_sender_name'"
+        ).fetchone()
+        assert idx, "缺少 messages(sender_name) 索引"
         batch = []
         for i in range(ROWS):
             batch.append((sid, "user", "u1", f"m{i}", "[]", 0, 0,

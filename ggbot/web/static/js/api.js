@@ -1,8 +1,12 @@
 "use strict";
 
 /* ================= API ================= */
+const API_TIMEOUT_MS = 30000;
 async function api(path, options) {
   const opts = Object.assign({ credentials: "same-origin" }, options || {});
+  // 单次请求超时：长任务（整理进记忆）用 timeout: 0 或更大的值显式放宽
+  const timeout = opts.timeout === undefined ? API_TIMEOUT_MS : Number(opts.timeout);
+  delete opts.timeout;
   const headers = Object.assign({}, opts.headers || {});
   // FormData / Blob 是原样送出去的（表情图上传走的就是 Blob），不能套 JSON 外壳
   if (opts.body && !(opts.body instanceof FormData) && !(opts.body instanceof Blob)) {
@@ -10,18 +14,31 @@ async function api(path, options) {
     if (typeof opts.body !== "string") opts.body = JSON.stringify(opts.body);
   }
   opts.headers = headers;
-  const resp = await fetch(path, opts);
-  let data = null;
-  try { data = await resp.json(); } catch (_) { /* 非 JSON */ }
-  if (resp.status === 401 && path !== "/api/login") {
-    showLogin();
-    throw new Error("登录已失效");
+  let timer = null;
+  if (timeout > 0 && !opts.signal) {
+    const ctrl = new AbortController();
+    opts.signal = ctrl.signal;
+    timer = setTimeout(() => ctrl.abort(), timeout);
   }
-  if (!resp.ok) {
-    const detail = data && data.detail;
-    throw new Error(typeof detail === "string" ? detail : `请求失败（${resp.status}）`);
+  try {
+    const resp = await fetch(path, opts);
+    let data = null;
+    try { data = await resp.json(); } catch (_) { /* 非 JSON */ }
+    if (resp.status === 401 && path !== "/api/login") {
+      showLogin();
+      throw new Error("登录已失效");
+    }
+    if (!resp.ok) {
+      const detail = data && data.detail;
+      throw new Error(typeof detail === "string" ? detail : `请求失败（${resp.status}）`);
+    }
+    return data;
+  } catch (err) {
+    if (err && err.name === "AbortError") throw new Error("请求超时，请稍后重试");
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return data;
 }
 
 function guarded(name, fn) {

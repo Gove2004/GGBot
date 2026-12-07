@@ -117,6 +117,8 @@ CREATE INDEX IF NOT EXISTS idx_messages_msg_id ON messages(msg_id);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_reply ON messages(reply_state, session_id);
 CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
+-- @昵称 反查 openid 会按 sender_name 过滤；不建索引时消息表一大就线性扫
+CREATE INDEX IF NOT EXISTS idx_messages_sender_name ON messages(sender_name);
 CREATE INDEX IF NOT EXISTS idx_memories_subject_id ON memories(subject_id);
 CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(name);
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, due_ts);

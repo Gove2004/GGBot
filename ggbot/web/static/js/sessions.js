@@ -399,7 +399,7 @@ async function archiveTimeline() {
   const label = btn ? btn.textContent : "";
   if (btn) { btn.disabled = true; btn.textContent = "整理中…"; }
   try {
-    const r = await api("/api/context/archive", { method: "POST" });
+    const r = await api("/api/context/archive", { method: "POST", timeout: 5 * 60 * 1000 });
     toast(`${r.messages || 0} 条消息 → 记忆 新增 ${r.written || 0} · 改写 ${r.updated || 0}，游标 #${r.cursor || 0}`, "success");
     await reloadPage("sessions");
     refreshShell();

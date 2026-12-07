@@ -138,10 +138,13 @@ class MemoryDAO:
                 [(_now(), m) for m in memory_ids],
             )
 
-    def delete_memory(self, memory_id: str) -> None:
+    def delete_memory(self, memory_id: str) -> bool:
+        """删一条；返回是否真的删到了（面板据此区分 404 与成功）。"""
         with self._lock, self._conn() as c:
-            c.execute("DELETE FROM memories WHERE id=?", (memory_id,))
-        self.bump_memory_revision()
+            n = c.execute("DELETE FROM memories WHERE id=?", (memory_id,)).rowcount
+        if n:
+            self.bump_memory_revision()
+        return bool(n)
 
     def delete_memories_by(self, session_id: str | None = None, subject: str | None = None,
                            kind: str | None = None, global_only: bool = False) -> int:

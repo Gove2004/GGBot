@@ -62,6 +62,12 @@ Config(path)  # 再开一次：已是 models 结构，不应重复备份
 check("migration_idempotent",
       len(list(TMP.glob("legacy.json.bak-models-*"))) == 1)
 
+# 1b. 手改坏 batch_size 不该让启动崩，回默认批次
+bad = json.loads(json.dumps(BASE_LEGACY))
+bad["embedding"]["batch_size"] = "32条"
+check("embedding_batch_guard",
+      Config(write("bad_batch.json", bad)).embedding["batch_size"] == 32)
+
 # 2. aux 全量覆盖
 data = json.loads(json.dumps(BASE_LEGACY))
 data["models"] = {

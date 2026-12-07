@@ -105,12 +105,8 @@ async def shell(request: Request):
     return {"status": live, "stats": out}
 
 
-@router.get("/api/sessions/{sid}/messages")
-async def session_messages(sid: str, request: Request):
-    p = panel_of(request)
-    limit = _int_query(request, "limit", SESSION_DETAIL_LIMIT, 1, SESSION_DETAIL_MAX)
-    before = _int_query(request, "before_id", 0, 0, 2**31 - 1)
-
+def _session_payload(p, sid: str, before: int, limit: int) -> dict | None:
+    """会话详情整段读库都放线程里跑，避免大库上卡住收发事件循环。"""
     def with_media(rows):
         for m in rows:
             m["attachments"] = attachments_view(p.cfg, m.get("attachments"))
@@ -131,7 +127,7 @@ async def session_messages(sid: str, request: Request):
         p.storage.get_or_create_session(sid, "system")
     row = p.storage.get_session(sid)
     if not row:
-        raise HTTPException(status_code=404, detail="session not found")
+        return None
     row["label"] = SYSTEM_SESSION_LABEL if sid == SYSTEM_SESSION_ID else session_label(sid)
     return {
         "session": row,
@@ -144,16 +140,27 @@ async def session_messages(sid: str, request: Request):
     }
 
 
+@router.get("/api/sessions/{sid}/messages")
+async def session_messages(sid: str, request: Request):
+    p = panel_of(request)
+    limit = _int_query(request, "limit", SESSION_DETAIL_LIMIT, 1, SESSION_DETAIL_MAX)
+    before = _int_query(request, "before_id", 0, 0, 2**31 - 1)
+    payload = await asyncio.to_thread(_session_payload, p, sid, before, limit)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    return payload
+
+
 @router.delete("/api/sessions/{sid}/context")
 async def session_clear(sid: str, request: Request):
     p = panel_of(request)
     if sid == GLOBAL_SESSION_ID:
         raise HTTPException(status_code=400, detail="全局会话是聚合视图，不能清空")
-    if not p.storage.get_session(sid):
+    if not await asyncio.to_thread(p.storage.get_session, sid):
         raise HTTPException(status_code=404, detail="session not found")
     if p.presence is not None:
         await p.presence.forget_session(sid)
-    removed = p.storage.clear_session_context(sid)
+    removed = await asyncio.to_thread(p.storage.clear_session_context, sid)
     logger.info("Web 清理会话上下文 %s: %d 条消息", session_label(sid), removed["messages"])
     return {"ok": True, **removed}
 
@@ -169,7 +176,8 @@ async def context_archive(request: Request):
     archiver = getattr(p.presence, "archiver", None)
     if archiver is None:
         raise HTTPException(status_code=503, detail="归档未就绪（Presence 未装配）")
-    out = await archiver.archive_all_global()
+    # 请求被客户端/代理断开时也让批处理跑完：避免记忆已写、游标没推进的重复提炼
+    out = await asyncio.shield(archiver.archive_all_global())
     if not out["ok"]:
         raise HTTPException(status_code=409, detail=out["error"])
     logger.info("Web 全局时间线转记忆: %d 条消息 / %d 批 → 新增 %d · 改写 %d · 作废 %d，游标 #%d",
@@ -184,11 +192,11 @@ async def session_delete(sid: str, request: Request):
     p = panel_of(request)
     if sid == GLOBAL_SESSION_ID:
         raise HTTPException(status_code=400, detail="全局会话是聚合视图，不能删除")
-    if not p.storage.get_session(sid):
+    if not await asyncio.to_thread(p.storage.get_session, sid):
         raise HTTPException(status_code=404, detail="session not found")
     if p.presence is not None:
         await p.presence.forget_session(sid)
-    removed = p.storage.delete_session(sid)
+    removed = await asyncio.to_thread(p.storage.delete_session, sid)
     logger.info("Web 删除会话 %s: %d 条消息 · %d 条日程（记忆保留）",
                 session_label(sid), removed["messages"], removed["schedules"])
     return {"ok": True, **removed}
@@ -414,12 +422,15 @@ async def memory_delete_group(request: Request, subject: str | None = None,
         raise HTTPException(status_code=400, detail="需要 subject / kind / session_id 至少一个条件")
     if kind is not None and kind not in KIND_LABELS:
         raise HTTPException(status_code=400, detail=f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
-    removed = p.storage.delete_memories_by(session_id or None, subject or None, kind or None,
-                                           global_only=global_only)
+    removed = await asyncio.to_thread(
+        p.storage.delete_memories_by, session_id or None, subject or None, kind or None,
+        global_only=global_only)
     return {"ok": True, "removed": removed}
 
 
 @router.delete("/api/memories/{memory_id}")
 async def memory_delete(memory_id: str, request: Request):
-    panel_of(request).storage.delete_memory(memory_id)
+    removed = await asyncio.to_thread(panel_of(request).storage.delete_memory, memory_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="memory not found")
     return {"ok": True}

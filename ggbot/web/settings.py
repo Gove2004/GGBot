@@ -111,7 +111,9 @@ async def update_config(body: list[SettingIn], request: Request):
         from ggbot.util.logging_setup import set_level
 
         set_level(cfg.data["web"]["log_level"])
-    cfg.save()
+    # 全部被拒时不要白白重写 config.json（也不该刷新 mtime 掩盖没改动）
+    if updated:
+        cfg.save()
     logger.info("Web 配置更新: %s（拒绝 %d 项）", updated, len(rejected))
     return {
         "ok": True,

@@ -416,12 +416,17 @@ class Config:
         base_url = str(emb.get("base_url", "") or "").strip()
         model = str(emb.get("model", "") or "").strip()
         api_key = str(emb.get("api_key", "") or "").strip()
+        try:
+            batch_size = max(1, int(emb.get("batch_size", 32)))
+        except (TypeError, ValueError):
+            # 手改配置写成 "32条" / null 不该让启动直接崩，回默认批次
+            batch_size = 32
         return {
             "provider": str(emb.get("provider", "") or "").strip(),
             "base_url": base_url,
             "model": model,
             "api_key": api_key,
-            "batch_size": max(1, int(emb.get("batch_size", 32))),
+            "batch_size": batch_size,
             "enabled": bool(emb.get("enabled", True)) and bool(base_url and model and api_key),
         }
 
