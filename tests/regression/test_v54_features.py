@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -25,7 +27,16 @@ def test_prompt_and_tools() -> None:
     assert len(SYSTEM_TEMPLATE) <= 1200, len(SYSTEM_TEMPLATE)
     root = Path(tempfile.mkdtemp())
     st = Storage(root / "t.db")
-    cfg = SimpleNamespace(temp_dir=root / "temp", tool_dir=ROOT / "tool",
+    # 语音工具的 is_enabled 要求 api_key + 参考音频：CI 没有本机的 tool/media/audio/config.json，
+    # 这里给临时 tool_dir 写一份假配置，别让「工具可见」这条契约取决于跑测的机器。
+    audio = root / "tool" / "media" / "audio"
+    audio.mkdir(parents=True)
+    shutil.copyfile(ROOT / "tool" / "media" / "audio" / "voice_ref.wav",
+                    audio / "voice_ref.wav")
+    (audio / "config.json").write_text(json.dumps({
+        "enabled": True, "api_key": "test-key", "reference_voice_path": "voice_ref.wav",
+    }), encoding="utf-8")
+    cfg = SimpleNamespace(temp_dir=root / "temp", tool_dir=root / "tool",
                           life={"enabled": True, "max_writes_per_day": 6})
     reg = ToolRegistry(ToolRuntime(cfg, st, None, None))
     visible = {t.name: t for t in reg.dispatched()}

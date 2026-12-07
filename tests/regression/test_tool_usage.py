@@ -1,10 +1,19 @@
-"""用真实 DeepSeek 验证新提示词下 表情/语音/记忆 工具的触发率（只观察，不执行工具）。"""
+"""用真实 DeepSeek 验证新提示词下 表情/语音/记忆 工具的触发率（只观察，不执行工具）。
+
+这是人工观察脚本，不是离线回归：它读本机 db/config.json 的密钥并真的调用付费接口。
+默认跳过；要跑时用 GGBOT_LIVE_TESTS=1 python tests/regression/test_tool_usage.py。
+"""
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from ggbot.core.config import Config
+if os.environ.get("GGBOT_LIVE_TESTS") != "1":
+    print("[SKIP] 真实模型触发率观察需要本机配置与网络；设 GGBOT_LIVE_TESTS=1 才跑")
+    raise SystemExit(0)
+
+from ggbot.core.config import Config  # noqa: E402
 from ggbot.core.presence import SYSTEM_TEMPLATE
 from ggbot.llm.llm import LLMClient
 from tool import ToolExecutor
