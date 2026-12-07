@@ -129,6 +129,23 @@ out = s.commit([fact("阿泽担心集合时间")])
 check("garbage_counts", (out["written"], out["updated"], out["retired"]), (1, 0, 0))
 check("garbage_keeps_old", len(s.storage.get_all_memories()), 2)
 
+# ---------- 5b) target 不是数字（"abc"）：当没指认，按新增写，不能崩掉整批 ----------
+s = new_store()
+s.commit([fact("小明喜欢喝美式")])
+s.llm = FakeLLM([{"i": 1, "action": "update", "target": "abc", "content": "小明改喝拿铁"}])
+out = s.commit([fact("小明改喝拿铁了")])
+check("bad_target_counts", (out["written"], out["updated"]), (1, 0))
+check("bad_target_keeps_old", contents(s), ["小明喜欢喝美式", "小明改喝拿铁"])
+
+# 判定返回的不是字典（模型答成数组里的字符串）：跳过这一条，其余照常
+s = new_store()
+s.commit([fact("小红在准备考研")])
+s.llm = FakeLLM(["瞎写", {"i": 1, "action": "update", "target": 1,
+                          "content": "小红已经上岸"}])
+out = s.commit([fact("小红上岸了")])
+check("non_dict_verdict", (out["updated"], out["written"]), (1, 0))
+check("non_dict_rows", contents(s), ["小红已经上岸"])
+
 # ---------- 6) 判定抛异常：退回直写 ----------
 s = new_store()
 s.commit([fact("小明喜欢喝美式")])

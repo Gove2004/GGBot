@@ -585,13 +585,20 @@ class MemoryStore:
             return None
         out: dict[int, dict] = {}
         for v in verdicts:
+            if not isinstance(v, dict):
+                continue
             try:
                 i = int(v.get("i")) - 1
             except (TypeError, ValueError):
                 continue
             if not 0 <= i < len(facts):
                 continue
-            target = v.get("target")
+            # target 是模型给的旧条目编号：非数字（"abc"、true、"旧1"）一律当没给，
+            # 不能把 int() 的 ValueError 抛到 commit 外面——那会让整批记忆一条都写不进去。
+            try:
+                target = int(v.get("target")) if v.get("target") not in (None, "") else None
+            except (TypeError, ValueError):
+                target = None
             retire = []
             for n in v.get("retire") or []:
                 try:
@@ -601,7 +608,7 @@ class MemoryStore:
                     continue
             out[i] = {
                 "action": str(v.get("action") or "new"),
-                "target_id": olds[int(target)]["id"] if target and int(target) in olds else None,
+                "target_id": olds[target]["id"] if target in olds else None,
                 "content": str(v.get("content") or "").strip(),
                 "retire": retire,
             }
@@ -663,7 +670,11 @@ class MemoryStore:
             self._reconcile_runs = getattr(self, "_reconcile_runs", 0) + 1
             logger.debug("记忆取代判定触发（累计第 %d 次）: 新事实 %d 条 · 候选旧条目 %d 条",
                          self._reconcile_runs, len(prepared), sum(len(p) for p in pools))
-            verdicts = self._reconcile(prepared, pools)
+            try:
+                verdicts = self._reconcile(prepared, pools)
+            except Exception as e:  # noqa: BLE001 - 判定坏了只退回直写，不能拖垮整批落库
+                logger.warning("记忆取代判定结果不可用，退回直写: %s", e)
+                verdicts = None
             if verdicts is not None:
                 dist: dict[str, int] = {}
                 for v in verdicts.values():
