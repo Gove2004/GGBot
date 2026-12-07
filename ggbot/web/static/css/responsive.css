@@ -98,6 +98,10 @@
   }
   #page-logs .head-ops .check-field { min-height: 40px; }
   .tool-row { gap: 6px; }
+  /* 手机上中栏本来就是整屏宽，筛选行允许换行，桌面那条「一行放完」的约束到这里解除 */
+  .list-filter { flex-wrap: wrap; }
+  .list-filter .input { flex: 1 1 100%; }
+  .list-filter .sel { flex: 1 1 118px; max-width: none; }
 
   /* 16px 是给 iOS 的特例，不上阶梯：低于它的输入框一聚焦页面就放大 */
   .input, .sel, textarea, .small-input, .login-card .field > .input { font-size: 16px; }
@@ -110,12 +114,6 @@
   .countdown { font-size: var(--fs-8); }
   .hero-sub { font-size: var(--fs-2); }
   .duty-head { letter-spacing: .5px; }
-
-  /* 记忆两条工具条的小标题在手机上没有横向空间，收掉；控件自己换行 */
-  .mem-band { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .mem-band > .eyebrow { display: none; }
-  .memory-tools #mem-importance,
-  .memory-tools #mem-add-expires { width: auto; flex: 1 1 118px; }
 
   /* 读数带在手机上收两列：分隔线还是靠那条 1px 的 gap，字号跟桌面同一档 */
   .metric { flex: 1 1 45%; padding: var(--s-3); }
@@ -189,7 +187,6 @@
   .chip-row { gap: 6px; }
   .chip { height: 30px; padding: 0 var(--s-3); }
   .tool-grid { column-count: 1; }
-  .perm-toolbar .grow, .perm-toolbar .input.small-input, .perm-toolbar .sel { flex: 1 1 100%; width: 100%; }
   .actor-row { grid-template-columns: minmax(0, 1fr) 132px; }
   .actor-row .sel { width: 132px; }
 

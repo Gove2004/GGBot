@@ -11,7 +11,11 @@ function logKey(l) {
 function renderLogs(d) {
   const sess = qs("#log-session").value.trim();
   const q = qs("#log-q").value.trim();
-  if (d.file) qs("#log-file").textContent = d.file;
+  if (d.file) {
+    const name = String(d.file).split("/").pop();
+    qs("#log-file").textContent = name;
+    qs("#log-file").title = d.file;
+  }
   state.logItems = d.logs || [];
   // 行的类名是 log-<级别>，徽章才是 lv-<级别>：两者同名时徽章的半透明底色会涂满整行
   const rows = state.logItems.map((l) => {
@@ -34,8 +38,8 @@ function renderLogs(d) {
   const shown = state.logItems.length;
   const hit = d.total != null ? d.total : shown;
   qs("#log-count").textContent = hit > shown
-    ? ` · 命中 ${hit} 条，显示最近 ${shown} 条`
-    : ` · 显示最近 ${shown} 条`;
+    ? ` · 命中 ${hit}，显示 ${shown}`
+    : ` · 最近 ${shown} 条`;
   state.logsRendered = true;
   if (follow && wrap) wrap.scrollTop = wrap.scrollHeight;
   renderLogDetail();

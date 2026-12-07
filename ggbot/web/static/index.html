@@ -288,8 +288,9 @@
         <div class="master-detail" data-ws="memory">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2 class="head-read" id="mem-total">长期记忆 · 加载中…</h2></div>
+              <div><h2>长期记忆</h2><p class="card-sub" id="mem-total">加载中…</p></div>
               <div class="head-ops">
+                <button class="btn ghost small" data-action="memory-new">新增</button>
                 <button class="btn ghost small" id="mem-merge" data-action="memory-merge-similar">合并相似</button>
                 <button class="btn ghost small" data-action="memory-sweep">遗忘扫描</button>
               </div>
@@ -298,24 +299,9 @@
             <!-- 只在接近/超出上限时出现，平时不占位（口径见 memory.js 的 memCap） -->
             <p class="mem-cap hidden" id="mem-cap"></p>
 
-            <div class="memory-tools">
-              <div class="mem-band">
-                <div class="eyebrow">查</div>
-                <div class="tool-row">
-                  <input id="mem-q" class="input grow search-input" placeholder="语义检索，例如：谁喜欢喝咖啡？">
-                  <button class="btn" data-action="memory-search">检索</button>
-                  <button class="btn ghost" data-action="memory-all">全部</button>
-                </div>
-              </div>
-              <div class="mem-band">
-                <div class="eyebrow">写</div>
-                <div class="tool-row">
-                  <input id="mem-add" class="input grow" placeholder="写入一条记忆，例如：小明周五前要交稿">
-                  <input id="mem-add-expires" class="input" type="date" title="到期日（可留空）">
-                  <select id="mem-importance" class="sel" title="重要度"></select>
-                  <button class="btn primary" data-action="memory-add">写入</button>
-                </div>
-              </div>
+            <div class="list-filter">
+              <input id="mem-q" class="input search-input" placeholder="检索记忆…">
+              <button class="btn small" data-action="memory-search">检索</button>
             </div>
 
             <div class="table-wrap tall">
@@ -352,7 +338,6 @@
             <div class="emoji-wrap">
               <div id="emoji-body" class="emoji-grid"><div class="empty">加载中…</div></div>
             </div>
-            <p class="card-sub">图片丢进 <span class="mono">tool/emoji</span> 或用「上传图」；模型按 <span class="mono">desc</span> 语义匹配。</p>
           </aside>
           <div class="card detail-pane" id="emoji-detail">
             <div class="detail-empty">
@@ -642,13 +627,10 @@
           <aside class="card list-pane">
             <div class="pane-head">
               <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
-              <div class="head-ops"><button class="btn ghost small" data-action="refresh-permissions">刷新</button></div>
-            </div>
-            <div class="perm-toolbar">
-              <input id="actor-openid" class="input grow" placeholder="openid（必填）" autocomplete="off">
-              <input id="actor-name" class="input small-input" placeholder="备注名（可选）" autocomplete="off">
-              <select id="actor-level" class="sel small-input" title="设置等级"></select>
-              <button class="btn primary small" data-action="actor-add">保存</button>
+              <div class="head-ops">
+                <button class="btn ghost small" data-action="actor-new">添加成员</button>
+                <button class="btn ghost small" data-action="refresh-permissions">刷新</button>
+              </div>
             </div>
             <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
           </aside>
@@ -682,13 +664,13 @@
         <div class="master-detail" data-ws="logs">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2 class="head-read"><span id="log-file">temp/logs/ggbot.log</span><span id="log-count"></span></h2></div>
+              <div><h2>日志</h2><p class="card-sub log-meta"><span id="log-file" class="mono">ggbot.log</span><span id="log-count"></span></p></div>
               <div class="head-ops">
                 <label class="check-field"><input id="log-auto" type="checkbox" class="chk" checked><span>自动</span></label>
                 <button class="btn ghost small" data-action="refresh-logs">刷新</button>
               </div>
             </div>
-            <div class="tool-row log-filter-row">
+            <div class="list-filter log-filter-row">
               <select id="log-level" class="sel small-input" title="只显示该等级及以上的日志">
                 <option value="DEBUG" selected>DEBUG ·全部</option><option value="INFO">INFO 及以上</option>
                 <option value="WARNING">WARNING 及以上</option><option value="ERROR">ERROR 及以上</option>
@@ -713,17 +695,17 @@
         <div class="master-detail" data-ws="schedule">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2 class="head-read">今天的时间线<span id="schedule-count"></span></h2></div>
+              <div><h2>今天的时间线</h2><p class="card-sub" id="schedule-count"></p></div>
               <div class="head-ops">
-                <button class="btn ghost small" data-action="schedule-purge">清理历史</button>
-                <button class="btn ghost small" data-action="schedule-sweep">按保留期</button>
+                <button class="btn ghost small" data-action="schedule-purge" title="清理历史">清理</button>
+                <button class="btn ghost small" data-action="schedule-sweep" title="按保留期清理">保留期</button>
                 <button class="btn ghost small" data-action="refresh-schedule">刷新</button>
               </div>
             </div>
 
-            <div class="tool-row schedule-filter-row">
+            <div class="list-filter schedule-filter-row">
               <select id="schedule-status" class="sel small-input" title="按状态筛选日程">
-                <option value="all" selected>全部（含历史）</option>
+                <option value="all" selected>全部</option>
                 <option value="pending">在排</option>
                 <option value="done">已完成</option>
                 <option value="cancelled">已取消</option>

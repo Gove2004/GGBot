@@ -4,20 +4,17 @@
 /* 记忆就是一本平铺的台账：不分类别、不按人归属。
    重要度的 ★ 区间由后端 importance_min|max 决定，面板不留第二份手写的数。 */
 function importanceOptions(selected) {
+  const lo = state.memImpMin ?? 1, hi = state.memImpMax ?? 5;
   const out = [];
-  for (let i = state.memImpMin; i <= state.memImpMax; i++) {
+  for (let i = lo; i <= hi; i++) {
     out.push(`<option value="${i}"${i === Number(selected) ? " selected" : ""}>${"★".repeat(i)}</option>`);
   }
   return out.join("");
 }
-/* 只在选项集合真变了的时候重建：一次页面刷新不该把用户刚挑好的 ★ 数打回默认 */
-function syncOptions(sel, html, want) {
-  if (!sel || sel.options.length === want) return;
-  sel.innerHTML = html;
-}
 function clampImportance(value) {
-  const n = Number(value) || state.memImpMin;
-  return Math.max(state.memImpMin, Math.min(state.memImpMax, n));
+  const lo = state.memImpMin ?? 1, hi = state.memImpMax ?? 5;
+  const n = Number(value) || lo;
+  return Math.max(lo, Math.min(hi, n));
 }
 
 /* 合并相似：相似关系由后端自动识别（向量/关键词 + 同人同会话范围），面板只负责预览与确认。 */
@@ -29,8 +26,6 @@ function renderMemories(d) {
   state.memUsage = d.usage || null;
   state.memImpMin = d.importance_min;
   state.memImpMax = d.importance_max;
-  syncOptions(qs("#mem-importance"), importanceOptions(state.memImpMin),
-              state.memImpMax - state.memImpMin + 1);
   paintMemories(d.items || [], d.total, d.searched);
 }
 
@@ -65,9 +60,9 @@ function memHead(total, isSearch) {
   const l = state.memLimits || {};
   const base = isSearch
     ? `检索 “${esc(state.memoryQuery)}” · ${state.memItems.length} 条结果`
-    : `长期记忆 · 共 ${total == null ? state.memItems.length : total} 条`;
-  const limits = l.max_memories ? ` · 整库上限 ${l.max_memories}` : "";
-  qs("#mem-total").innerHTML = base + limits;
+    : `共 ${total == null ? state.memItems.length : total} 条`;
+  const limits = l.max_memories ? ` · 上限 ${l.max_memories}` : "";
+  qs("#mem-total").textContent = base + limits;
 }
 
 function memRow(m) {
@@ -160,20 +155,35 @@ if (typeof WS_BACK === "object") {
   };
 }
 
+/* 写入收进弹窗：中栏只留检索与列表，不再摆一整排输入框 */
+function openMemoryNew() {
+  const lo = state.memImpMin == null ? 1 : state.memImpMin;
+  const hi = state.memImpMax == null ? 5 : state.memImpMax;
+  const picked = Math.min(hi, Math.max(lo, 3));
+  openModal(
+    "写入记忆",
+    `<label class="field"><span>内容</span><textarea id="mem-add" rows="3" placeholder="例如：小明周五前要交稿"></textarea></label>
+     <label class="field"><span>重要度</span><select id="mem-importance" class="sel">${importanceOptions(picked)}</select>
+       <span class="muted small">越高越不容易在遗忘扫描里被腾掉</span></label>
+     <label class="field"><span>到期日</span><input id="mem-add-expires" class="input" type="date"><span class="muted small">留空表示不过期</span></label>`,
+    `<button class="btn ghost" data-action="modal-close">取消</button>
+     <button class="btn primary" data-action="memory-add">写入</button>`
+  );
+}
+
 async function addMemory() {
   const input = qs("#mem-add");
-  const content = input.value.trim();
-  if (!content) return;
+  const content = (input?.value || "").trim();
+  if (!content) { toast("内容不能为空", "error"); return; }
   const body = {
     content,
-    importance: Number(qs("#mem-importance").value),
+    importance: Number(qs("#mem-importance")?.value || 3),
   };
-  const expires = qs("#mem-add-expires").value;
+  const expires = qs("#mem-add-expires")?.value;
   if (expires) body.expires_at = expires;
   try {
     const r = await api("/api/memories", { method: "POST", body });
-    input.value = "";
-    qs("#mem-add-expires").value = "";
+    closeModal();
     const note = r.updated
       ? `已改写 ${r.updated} 条旧记忆`
       : r.dropped

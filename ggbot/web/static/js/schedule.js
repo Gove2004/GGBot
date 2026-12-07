@@ -165,8 +165,7 @@ function paintSchedules() {
 
   const s = state.scheduleStats;
   const more = state.scheduleTotal > items.length;
-  qs("#schedule-count").textContent = ` · 在排 ${s.pending || 0}（今天 ${s.today || 0} · 逾期 ${s.overdue || 0} · 周期 ${s.periodic || 0}）· 历史 ${
-    (s.done || 0) + (s.cancelled || 0) + (s.expired || 0) + (s.failed || 0)} 条`;
+  qs("#schedule-count").textContent = `在排 ${s.pending || 0} · 今天 ${s.today || 0} · 逾期 ${s.overdue || 0}`;
   qs("#schedule-more").classList.toggle("hidden", !more || items.length >= SCHEDULE_WINDOW);
   qs("#schedule-more-note").textContent = more
     ? items.length >= SCHEDULE_WINDOW
@@ -175,7 +174,7 @@ function paintSchedules() {
     : `共 ${state.scheduleTotal} 条`;
   const keep = state.scheduleLimits.keep_history_days, cap = state.scheduleLimits.max_rows;
   qs("#schedule-tip").textContent = (keep || cap)
-    ? `已完成/已取消/已过期/已失败的行保留 ${keep || "—"} 天，整表上限 ${cap || "—"} 行，超了从最旧的删起；在排的不参与清理，不想要了就逐条删除。`
+    ? `终态记录保留 ${keep || "—"} 天，整表上限 ${cap || "—"} 行；在排的不参与清理。`
     : "日程工具未挂载，历史清理入口暂时不可用。";
 }
 

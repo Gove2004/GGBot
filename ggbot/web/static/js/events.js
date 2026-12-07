@@ -63,6 +63,9 @@ document.addEventListener("click", async (event) => {
     case "actor-add":
       addActor();
       break;
+    case "actor-new":
+      openActorNew();
+      break;
     case "refresh-tools":
       reloadPage("tools");
       break;
@@ -122,11 +125,8 @@ document.addEventListener("click", async (event) => {
     case "memory-search":
       searchMemories();
       break;
-    case "memory-all":
-      qs("#mem-q").value = "";
-      state.memoryQuery = "";
-      state.memoryUseSearch = false;
-      reloadPage("memory");
+    case "memory-new":
+      openMemoryNew();
       break;
     case "memory-add":
       addMemory();
@@ -296,7 +296,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   qs("#mem-q").addEventListener("keydown", (e) => { if (e.key === "Enter") searchMemories(); });
-  qs("#mem-add").addEventListener("keydown", (e) => { if (e.key === "Enter") addMemory(); });
 
   qs("#log-level").addEventListener("change", () => reloadPage("logs"));
   qs("#log-auto").addEventListener("change", (e) => {

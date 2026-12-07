@@ -135,8 +135,12 @@
   display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2);
   padding: var(--s-4) var(--s-4) 0;
 }
+.pane-head > div:first-child { min-width: 0; }
 .pane-head h2 { margin: 0; font-size: var(--fs-5); font-weight: 700; }
 .pane-head .card-sub { margin-top: 3px; }
+/* 日志抬头只留文件名与条数：路径太长时省略，不把「刷新」挤到下一行 */
+.log-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.log-meta #log-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-pane > .search-input { margin: var(--s-3) var(--s-4) 0; width: auto; }
 .session-list {
   flex: 1; min-height: 0; overflow-y: auto;
@@ -304,12 +308,6 @@ tr:hover .row-actions { opacity: 1; }
 .mem-cap.over { color: var(--ink-rose); background: rgba(var(--rose-ch), .1); border-color: rgba(var(--rose-ch), .26); }
 .mem-cap strong { font-weight: 700; }
 .mem-cap .btn { margin-left: auto; }
-.memory-tools { display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-3); }
-.mem-band { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: var(--s-2); align-items: center; }
-.mem-band > .eyebrow { color: var(--faint); font-size: var(--fs-1); letter-spacing: 1.2px; }
-.mem-band .tool-row { margin-bottom: 0; }
-.memory-tools #mem-importance { width: 92px; flex: 0 0 auto; }
-.memory-tools #mem-add-expires { width: 145px; flex: 0 0 auto; }
 /* 合并相似：预览里每组一段，内容逐条列出 */
 .mem-similar-groups { max-height: 46vh; overflow: auto; }
 .mem-similar-list { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
@@ -604,16 +602,9 @@ tr:hover .row-actions { opacity: 1; }
 .chip.active span { color: var(--live); }
 
 /* ================= 用户 / 工具 ================= */
-/* 两页各自占满内容区：用户页是「一行添加栏 + 成员列表」，工具页是「分类 + 卡片流」。
+/* 两页各自占满内容区：用户页是「成员列表 + 弹窗添加」，工具页是「分类 + 卡片流」。
    不再把两张表硬塞进同一屏的左右两栏。 */
 .page-fill { height: calc(100vh - 132px); min-height: 520px; }
-.perm-toolbar {
-  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
-  padding: 0 var(--s-4) var(--s-3);
-}
-.perm-toolbar .grow { flex: 1 1 260px; min-width: 180px; }
-.perm-toolbar .input.small-input { flex: 0 1 170px; }
-.perm-toolbar .sel { flex: 0 0 132px; }
 .perm-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
 .perm-card > .card-head { flex: none; padding: var(--s-4) var(--s-4) 0; margin-bottom: var(--s-3); }
 .actor-list {
@@ -712,11 +703,24 @@ tr:hover .row-actions { opacity: 1; }
   height: calc(100vh - 132px);
   min-height: 440px;
 }
-#page-sessions .master-detail { --list-w: 320px; }
+#page-sessions .master-detail { --list-w: clamp(300px, 26vw, 360px); }
 #page-memory .master-detail,
-#page-logs .master-detail,
-#page-schedule .master-detail { --list-w: 360px; }
-#page-emojis .master-detail { --list-w: 320px; }
+#page-schedule .master-detail { --list-w: clamp(380px, 33vw, 470px); }
+#page-logs .master-detail { --list-w: clamp(380px, 34vw, 500px); }
+#page-emojis .master-detail { --list-w: clamp(320px, 26vw, 380px); }
+#page-permissions .master-detail { --list-w: clamp(330px, 28vw, 400px); }
+#page-tools .master-detail { --list-w: clamp(310px, 26vw, 360px); }
+
+/* 中栏的筛选行：一行放完，输入框吃剩余宽度，下拉不撑满。
+   之前的写法让每个 small-input 都 flex:1 1 100%，于是 400px 宽的中栏里
+   三个控件上下叠成三行，把列表挤没了。 */
+.list-filter {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 var(--s-4); margin: var(--s-2) 0 var(--s-2);
+}
+.list-filter .input { flex: 1 1 120px; width: auto; min-width: 0; }
+.list-filter .sel { flex: 0 0 auto; width: auto; max-width: 118px; }
+.list-filter .btn { flex: 0 0 auto; }
 
 .ws-list {
   flex: 1; min-height: 0; overflow-y: auto;
@@ -764,25 +768,33 @@ tr:hover .row-actions { opacity: 1; }
 
 /* 记忆：中栏只读列表，编辑/删除收进右栏详情 */
 #page-memory .mem-cap { margin: var(--s-2) var(--s-3); }
-#page-memory .memory-tools { padding: 0 var(--s-3); }
-#page-memory .memory-tools .tool-row { margin-bottom: var(--s-2); }
 #page-memory .table-wrap.tall { flex: 1; min-height: 0; max-height: none; margin: 0 var(--s-2) var(--s-3); }
-#page-memory .table th.col-actions,
+/* 表头不画，行摊成「星级 | 正文 + 元信息」两列——中栏是列表，不是数据表 */
+#page-memory .table thead { display: none; }
+#page-memory .table,
+#page-memory .table tbody { display: block; }
+#page-memory .table tr {
+  display: flex; align-items: flex-start; gap: var(--s-2);
+  padding: 8px var(--s-3); border-radius: var(--radius-sm);
+}
+#page-memory .table tbody tr:hover { background: var(--wash-hover); }
+#page-memory .table tbody tr.active { background: var(--panel-2); }
+#page-memory .table td {
+  display: block; padding: 0; border: 0; background: transparent !important;
+}
+#page-memory .table td:first-child { flex: 0 0 44px; padding-top: 1px; }
+#page-memory .table td:nth-child(2) { flex: 1 1 auto; min-width: 0; }
 #page-memory .table td.col-actions { display: none; }
-#page-memory .table td { padding: var(--s-2) var(--s-3); }
 .mem-open {
   display: block; width: 100%; padding: 0; border: 0; background: transparent;
   color: inherit; font: inherit; line-height: 1.5; text-align: left; cursor: pointer;
   overflow-wrap: anywhere;
 }
 .mem-open:hover { color: var(--live); }
-#mem-body tr.active td { background: var(--panel-2); }
 .mem-content { line-height: 1.6; overflow-wrap: anywhere; }
 
 /* 日志：中栏是行列表，消息列单行省略；点开在右栏看完整内容 */
 #page-logs .log-wrap { flex: 1; min-height: 0; max-height: none; }
-#page-logs .log-filter-row { padding: 0 var(--s-4); margin: var(--s-2) 0 0; }
-#page-logs .log-filter-row .small-input { flex: 1 1 100%; width: 100%; }
 #page-logs .log-head { grid-template-columns: 88px 64px minmax(0, 1fr); }
 #page-logs .log-line { grid-template-columns: 88px 64px minmax(0, 1fr); cursor: pointer; }
 #page-logs .log-head span:nth-child(3),
@@ -794,8 +806,6 @@ tr:hover .row-actions { opacity: 1; }
 
 /* 日程：中栏行点击看详情；删除统一收进右栏 */
 #page-schedule .schedule-body { flex: 1; min-height: 0; max-height: none; }
-#page-schedule .schedule-filter-row { padding: 0 var(--s-4); margin: var(--s-2) 0 0; }
-#page-schedule .schedule-filter-row .small-input { flex: 1 1 100%; width: 100%; }
 #page-schedule .schedule-item { grid-template-columns: 82px minmax(0, 1fr); cursor: pointer; }
 #page-schedule .schedule-ops { display: none; }
 #page-schedule .schedule-item.active { border-color: var(--border-hover); background: var(--panel-2); }
@@ -811,13 +821,8 @@ tr:hover .row-actions { opacity: 1; }
 #page-emojis .emoji-thumb img { max-height: 78px; }
 #page-emojis .emoji-desc { font-size: var(--fs-2); min-height: 0; }
 #page-emojis .emoji-item.active { border-color: var(--live); }
-#page-emojis .list-pane > .card-sub { padding: 0 var(--s-3) var(--s-3); }
 
-/* 用户：添加栏收成竖排，成员一行一个 */
-#page-permissions .perm-toolbar { flex-direction: column; align-items: stretch; padding: var(--s-2) var(--s-3); }
-#page-permissions .perm-toolbar .grow,
-#page-permissions .perm-toolbar .input.small-input,
-#page-permissions .perm-toolbar .sel { flex: 1 1 auto; width: 100%; }
+/* 用户：成员一行一个；添加收进弹窗，中栏不再摆一整排输入框 */
 #page-permissions .actor-list { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); gap: 2px; }
 
 /* 工具：分类竖排，工具列表一行一个 */
