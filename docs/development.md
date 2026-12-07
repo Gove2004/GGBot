@@ -1,0 +1,173 @@
+# 开发指南
+
+> 返回 [文档中心](index.md)。本地环境、启动、测试契约、代码分层、常见改动路径与提交规范。
+> 部署到服务器不在本文，见 [运维与部署](ops.md)；新增 Tool 见 [Tool 开发](tool-development.md)。
+
+---
+
+## 本地环境
+
+- Python 3.11+（`requirements.txt` 里的依赖按这个版本装）。
+- Windows、Linux、macOS 都可开发；命令示例以项目根为工作目录。
+- 依赖必须装在项目自己的 `.venv` 里。全局解释器上的 FastAPI 版本可能过旧，`APIRouter(on_startup=…)` 这类写法会直接报错。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Linux / macOS：
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+可选的浏览器抓取兜底（不装也能跑，遇到只回拦截页的站点会照实说没装）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+```
+
+---
+
+## 启动与调试
+
+| 方式 | 命令 | 说明 |
+|---|---|---|
+| Windows 前台 | `start_windows.bat` | Ctrl+C 停止；脚本会探测依赖，缺了才装 |
+| 直接运行 | `.\.venv\Scripts\python.exe main.py` | 日志等级取 `web.log_level` |
+| 临时改日志等级 | `.\.venv\Scripts\python.exe main.py --log-level DEBUG` | 覆盖配置，不改文件 |
+| 清理聊天数据 | `.\.venv\Scripts\python.exe main.py --reset-chat` | 清 messages / sessions / 出站记账，保留记忆与成员等级 |
+| 重建数据库 | `.\.venv\Scripts\python.exe main.py --reset-db` | 先做数据库快照，再删库重建；成员等级也会清空 |
+| Linux 后台 | `./start_linux.sh` | nohup 起进程，PID 打屏，`kill <PID>` 停止 |
+| macOS 前台 | `bash start_mac.command` | 与 Windows 脚本同逻辑 |
+
+- 进程带 `db/.bot.lock` 单实例锁：同一项目目录只允许一个进程，重复启动会打印已有 PID 并以退出码 2 结束。
+- 首次启动若 `db/config.json` 不存在，会从 `db/config.example.json` 自动生成并提示填写。
+- 面板默认 `http://127.0.0.1:11028`；`web.enable=false` 时不起面板，机器人照常收发。
+- 日志写 `temp/logs/ggbot.log`（5MB × 5 轮转，跨重启追加），同时输出到 stderr。
+
+---
+
+## 代码分层
+
+```
+main.py                 组装：配置 → 存储 → LLM → 工具 → Presence → Web → QQ 网关
+ggbot/
+├── core/               业务核心
+│   ├── config.py         配置加载、默认值回填、热更新白名单、脱敏键名
+│   ├── auth.py           发送者等级 0–5、成员表、门槛常量
+│   ├── storage.py        SQLite 入口：连接管理 + 各域 DAO 组合
+│   ├── storage_meta.py   SCHEMA 与状态常量
+│   ├── storage_dao/      按域拆的 mixin：sessions / messages / sends / actors / schedules / memories
+│   ├── outbox.py         出站账本：被动锚点、主动频控、发送回执
+│   ├── outbound.py       正文发送通道（不是 Tool）
+│   ├── runtime_stats.py  本次启动内存统计
+│   └── presence/         消息流主循环
+│       ├── manager.py      装配 + 生命周期 + 面板快照
+│       ├── window.py       窗口模式：全局在线窗口 + 会话队列
+│       ├── state.py        legacy 模式：逐会话上下线与续期
+│       ├── inbound.py      legacy 入站分流
+│       ├── decision.py     发言决策与回合执行
+│       ├── context.py      上下文组装
+│       ├── archiver.py     满窗归档进记忆
+│       └── day_script.py   预写日记读取 / 生成 / 当前块
+├── llm/                模型层：providers / models / llm / vision / memory / tokens / usage
+├── prompts/            提示词文案常量（identity / schedule / context / memory / vision / tools）
+├── qq/bot.py           QQ 网关：事件解析、归一化、去重、附件落地
+├── util/               日志、文本规则、会话标签、媒体签名、时间等叶子工具
+└── web/                控制面板：server / guards / readers / resources / settings + static/
+tool/                   插件：base.py 基座 + <分类>/<模块>.py + 各自 config.json 与数据
+tests/
+├── regression/         离线回归（自动发现）
+└── e2e/                Playwright 浏览器冒烟（手动 / CI 单独跑）
+deploy/                 服务器部署脚本与 systemd 模板
+```
+
+约定：
+
+- **入站 → 分流 → 决策 → 出站**是一条链；出站账本只有 `Outbox` 一份，正文与媒体、回合内与回合外共用。
+- **上下文组装只有 `context.py` 一处**；提示词文案只在 `ggbot/prompts/`，业务代码引用常量。
+- **工具能力只在 `tool/`**；`ggbot/` 不直接实现工具业务。
+- **状态常量与 SCHEMA 只在 `storage_meta.py`**；各 DAO 不复制表结构。
+- **版本号只在 `ggbot/__init__.py`**；页面、CLI、启动日志都读同一份。
+
+---
+
+## 测试
+
+### 离线回归
+
+```powershell
+.\.venv\Scripts\python.exe tests\run_regression.py
+```
+
+契约：
+
+- 自动发现 `tests/regression/test_*.py`，按文件名排序逐个以子进程运行；每个用例单独超时 120 秒，超时即失败。
+- 判定只看两件事：**退出码非 0**，或输出里出现显式 `[FAIL]`。预期异常打出的 Traceback 不算失败，避免误伤。
+- 全部跑完打印 `PASS=<通过数> FAIL=<失败数>`；有失败时打印该用例最后 8 行输出。
+- 用例在项目根执行，`PYTHONPATH` 自动加上项目根；不需要 pytest，也不依赖网络（需要外部服务的路径都走 stub / 本地临时库）。
+- 拉起的临时库与临时目录都在系统临时目录，不碰 `db/ggbot.db`。
+
+### 浏览器冒烟（e2e）
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe tests\e2e\test_web_smoke.py
+```
+
+- **不在** `run_regression` 的自动发现范围（它在 `tests/e2e/`）。
+- 脚本自己起临时 SQLite + 本机 uvicorn（随机端口），不碰线上数据。
+- 覆盖：登录、全局时间线首屏与「载入更早」、关键词筛选、附件图片真的解码、390px 手机断点下列表 / 详情互斥与返回、会话详情翻页、无页面 JS 报错。
+- 需要 Playwright 与 Chromium 已安装；CI 的 `test.yml` 单独跑这一项。
+
+### 新增用例
+
+- 回归用例放 `tests/regression/`，文件名 `test_<主题>.py`，直接 `if __name__ == "__main__":` 运行；失败时 `sys.exit(1)` 或打印 `[FAIL]`。
+- 尽量锁行为而不是锁实现：例如“手机断点下列表隐藏”比“某个类名存在”更稳。
+- 改部署脚本、配置模板、工具分类目录时，先跑 `test_deploy_scripts.py`、`test_config_drift.py`、`test_tool_layout.py` 这几项。
+
+---
+
+## 常见改动路径
+
+| 想改什么 | 先看 | 通常还要同步 |
+|---|---|---|
+| 配置默认值 / 新增字段 | `db/config.example.json`、`ggbot/core/config.py` | 面板设置卡、`docs/reference.md`、`test_config_drift.py` |
+| 可热更新字段 | `config.py → ALLOWED_SETTINGS` | 面板 `data-path`、`docs/reference.md` |
+| 在场 / 窗口行为 | `presence/window.py` | `presence/manager.py` 的 `status()`、面板「在场与窗口」、`docs/reference.md` |
+| legacy 作息 | `presence/state.py` / `inbound.py` | 只在 `behavior.presence.mode=legacy` 下生效，别和新窗口语义混写 |
+| 上下文顺序 / 历史格式 | `presence/context.py`、`prompts/context.py` | `models.chat.context.*`、归档 `archiver.py`、`docs/reference.md` |
+| 发言决策 / 工具循环 | `presence/decision.py`、`tool/__init__.py` | 出站 `outbox.py`、`docs/reference.md` 的两条时间线 |
+| 新增 / 修改 Tool | `tool/base.py`、同分类模块 | 见 [Tool 开发](tool-development.md) |
+| 面板加页 / 改页 | `web/static/index.html`、`web/readers.py` | 见 [Web 面板](web-panel.md) 的加页约定 |
+| 人设 / 提示词 | `ggbot/prompts/` | 面板「人设」页只改 `models.chat.system_prompt`，内置默认仍在代码 |
+| 日志格式 / 等级 | `ggbot/util/logging_setup.py` | 面板日志页、`docs/ops.md` 的日志形状 |
+| 部署脚本 / 同步清单 | `deploy/` | `tests/regression/test_deploy_scripts.py`、`docs/ops.md` |
+| 版本号 | `ggbot/__init__.py` | 不需要改页面模板（`{{VERSION}}` 由后端注入） |
+
+---
+
+## 提交规范
+
+仓库现有的提交信息是中文，scope 用模块名，类型沿用常见前缀：
+
+```
+feat(web): 统一三栏工作区骨架与手机三级钻取
+fix(presence): 作息循环自愈、同会话串行与失败锚点落账
+perf(web): 面板读库线程化、sender_name 索引与请求超时
+test: 回归超时兜底与 e2e 图片实检
+docs: 同步模型解耦、统一配置与一次性迁移说明
+```
+
+约定：
+
+- 一次提交只做一件事；文档与对应代码可以同一次提交，避免文档单独漂移。
+- 提交前至少跑一遍离线回归；改前端再补一次 e2e。
+- 不把 `db/config.json`、`tool/*/config.json`、数据库、日志、表情素材、音频提交进版本库（`.gitignore` 已挡）。
+- 不主动 push；部署由 `git push origin master` 后的 GitHub Actions 接管。
+- 发布时只改 `ggbot/__init__.py` 的 `__version__`，并同步 README / 文档里“写作时版本”的说明（如果有）。
