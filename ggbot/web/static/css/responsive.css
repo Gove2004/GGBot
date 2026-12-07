@@ -200,6 +200,50 @@
   .emoji-thumb img { max-height: 96px; }
 }
 
+/* ================= 手机三级钻取 =================
+ * m-nav：整屏侧栏（第一级）
+ * m-list：只显示中栏列表（第二级）
+ * m-detail：只显示右栏详情（第三级）
+ * 桌面端这两个类不参与布局。 */
+.m-back { display: none; }
+
+@media (max-width: 900px) {
+  .app.m-nav .main { display: none; }
+  .app.m-nav .sidebar {
+    position: fixed; inset: 0;
+    width: 100%; max-width: none; flex-basis: auto;
+    display: flex; transform: none; box-shadow: none;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .app.m-list .sidebar,
+  .app.m-detail .sidebar { display: none; }
+  .side-overlay { display: none !important; }
+  .menu-btn { display: none; }
+  .m-back:not(.hidden) { display: inline-grid; }
+
+  /* 列表 / 详情两屏互斥，各自占满顶栏以下的整屏 */
+  .master-detail {
+    display: block; height: calc(100dvh - 92px); min-height: 0;
+    margin: 0 calc(-1 * var(--s-4));
+  }
+  .master-detail .list-pane,
+  .master-detail .detail-pane {
+    height: 100%; border-left: 0; border-right: 0; border-radius: 0;
+  }
+  .master-detail .detail-pane { display: none; min-height: 0; }
+  .master-detail.show-detail .list-pane { display: none; }
+  .master-detail.show-detail .detail-pane { display: flex; }
+
+  /* 设置页的右栏本身要能滚 */
+  .master-detail.show-detail #settings-detail { flex-direction: column; }
+  .master-detail.show-detail #settings-detail > .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+
+  /* 详情头在窄屏放不下时让操作按钮换到下一行 */
+  .detail-head { flex-wrap: wrap; }
+  .detail-head .row-actions { width: 100%; justify-content: flex-start; }
+}
+
 @media (hover: none) {
   .row-actions, .schedule-ops { opacity: 1; }
 }

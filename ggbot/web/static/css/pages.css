@@ -702,6 +702,131 @@ tr:hover .row-actions { opacity: 1; }
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
+/* ================= 统一三栏工作区 =================
+ * 桌面：左侧导航 | 中栏列表 | 右栏详情。每页的 .master-detail 就是工作区，
+ * 列表项统一 .ws-item + data-id，详情面板统一 data-panel。 */
+.master-detail {
+  --list-w: 300px;
+  display: grid;
+  grid-template-columns: var(--list-w) minmax(0, 1fr);
+  gap: var(--s-3);
+  height: calc(100vh - 132px);
+  min-height: 440px;
+}
+#page-sessions .master-detail { --list-w: 320px; }
+#page-memory .master-detail,
+#page-logs .master-detail,
+#page-schedule .master-detail { --list-w: 360px; }
+#page-emojis .master-detail { --list-w: 320px; }
+
+.ws-list {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: var(--s-3) var(--s-2) var(--s-4);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.ws-item {
+  position: relative; width: 100%;
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 9px var(--s-3);
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); text-align: left;
+  transition: background .12s;
+}
+.ws-item:hover { background: var(--wash-hover); }
+.ws-item.active { background: var(--panel-2); }
+.ws-item.active::before {
+  content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px;
+  width: 2px; border-radius: 2px; background: var(--live);
+}
+.ws-item-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-3); font-weight: 600; min-width: 0; }
+.ws-item-sub { color: var(--muted); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-item-sub.mono { font-family: var(--mono); font-size: var(--fs-1); }
+
+.detail-pane > [data-panel] { flex: 1; min-height: 0; }
+.detail-pane > .detail-inner { overflow: hidden; }
+
+/* 仪表盘：右栏的详情面板里不再套一层带描边的大卡 */
+#dash-detail .detail-scroll > .card { margin: 0; border: 0; padding: 0; }
+
+/* 设置：中栏是分组，右栏只显示选中的那一组；保存条固定在右栏底部 */
+#settings-detail { padding: 0; }
+#settings-detail > .detail-scroll { padding: var(--s-4); }
+#settings-detail .settings-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+#settings-detail .settings-grid .card { border: 0; padding: 0; margin: 0; }
+#settings-detail .save-bar {
+  position: static; margin: 0; border-radius: 0;
+  border-left: 0; border-right: 0; border-bottom: 0;
+}
+
+/* 人设：编辑器吃满右栏剩余高度 */
+#persona-detail .persona-text { flex: 1; min-height: 0; margin-top: var(--s-2); }
+#persona-detail .persona-foot { padding: 0 var(--s-5) var(--s-3); }
+.persona-default { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+
+/* 记忆：中栏只读列表，编辑/删除收进右栏详情 */
+#page-memory .mem-cap { margin: var(--s-2) var(--s-3); }
+#page-memory .memory-tools { padding: 0 var(--s-3); }
+#page-memory .memory-tools .tool-row { margin-bottom: var(--s-2); }
+#page-memory .table-wrap.tall { flex: 1; min-height: 0; max-height: none; margin: 0 var(--s-2) var(--s-3); }
+#page-memory .table th.col-actions,
+#page-memory .table td.col-actions { display: none; }
+#page-memory .table td { padding: var(--s-2) var(--s-3); }
+.mem-open {
+  display: block; width: 100%; padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit; line-height: 1.5; text-align: left; cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.mem-open:hover { color: var(--live); }
+#mem-body tr.active td { background: var(--panel-2); }
+.mem-content { line-height: 1.6; overflow-wrap: anywhere; }
+
+/* 日志：中栏是行列表，消息列单行省略；点开在右栏看完整内容 */
+#page-logs .log-wrap { flex: 1; min-height: 0; max-height: none; }
+#page-logs .log-filter-row { padding: 0 var(--s-4); margin: var(--s-2) 0 0; }
+#page-logs .log-filter-row .small-input { flex: 1 1 100%; width: 100%; }
+#page-logs .log-head { grid-template-columns: 88px 64px minmax(0, 1fr); }
+#page-logs .log-line { grid-template-columns: 88px 64px minmax(0, 1fr); cursor: pointer; }
+#page-logs .log-head span:nth-child(3),
+#page-logs .log-line .log-sess { display: none; }
+#page-logs .log-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page-logs .log-line.active { background: var(--panel-2); }
+#page-logs .log-scope { padding: 0 var(--s-4) var(--s-3); }
+.log-detail-pre { margin: 0; font-family: var(--mono); font-size: var(--fs-3); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+
+/* 日程：中栏行点击看详情；删除统一收进右栏 */
+#page-schedule .schedule-body { flex: 1; min-height: 0; max-height: none; }
+#page-schedule .schedule-filter-row { padding: 0 var(--s-4); margin: var(--s-2) 0 0; }
+#page-schedule .schedule-filter-row .small-input { flex: 1 1 100%; width: 100%; }
+#page-schedule .schedule-item { grid-template-columns: 82px minmax(0, 1fr); cursor: pointer; }
+#page-schedule .schedule-ops { display: none; }
+#page-schedule .schedule-item.active { border-color: var(--border-hover); background: var(--panel-2); }
+#page-schedule .schedule-foot { padding: 0 var(--s-4); }
+#page-schedule #schedule-tip { padding: 0 var(--s-4) var(--s-3); }
+
+/* 表情包：中栏缩小成素材列表，大图与描述在右栏 */
+#page-emojis .pane-head { flex-wrap: wrap; }
+#page-emojis .list-pane > .search-input { margin: var(--s-2) var(--s-3) 0; width: auto; }
+#page-emojis .emoji-wrap { flex: 1; min-height: 0; max-height: none; padding: var(--s-2) var(--s-2) 0; }
+#page-emojis .emoji-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s-2); }
+#page-emojis .emoji-thumb { height: 78px; }
+#page-emojis .emoji-thumb img { max-height: 78px; }
+#page-emojis .emoji-desc { font-size: var(--fs-2); min-height: 0; }
+#page-emojis .emoji-item.active { border-color: var(--live); }
+#page-emojis .list-pane > .card-sub { padding: 0 var(--s-3) var(--s-3); }
+
+/* 用户：添加栏收成竖排，成员一行一个 */
+#page-permissions .perm-toolbar { flex-direction: column; align-items: stretch; padding: var(--s-2) var(--s-3); }
+#page-permissions .perm-toolbar .grow,
+#page-permissions .perm-toolbar .input.small-input,
+#page-permissions .perm-toolbar .sel { flex: 1 1 auto; width: 100%; }
+#page-permissions .actor-list { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); gap: 2px; }
+
+/* 工具：分类竖排，工具列表一行一个 */
+#page-tools .perm-tools { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); display: flex; flex-direction: column; }
+#page-tools .chip-row { padding: var(--s-3) var(--s-2) 0; margin: 0; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+#page-tools .chip { width: 100%; justify-content: space-between; }
+#page-tools .tool-grid { column-count: auto; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) 0 0; flex: 1; min-height: 0; overflow: auto; }
+
 /* 动画 */
 /* 只留「东西出现/消失」这几条：呼吸灯与脉冲那类持续动画在平面版里全删 */
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

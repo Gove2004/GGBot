@@ -19,6 +19,16 @@ document.addEventListener("click", async (event) => {
     case "close-sidebar":
       closeSidebar();
       break;
+    case "mobile-back":
+      if (qs("#app").classList.contains("m-detail")) wsBack();
+      else setMobileLevel("nav");
+      break;
+    case "ws-select":
+      wsSelect(el.dataset.id);
+      break;
+    case "ws-back":
+      wsBack();
+      break;
     case "toggle-rail":
       setRail(!qs("#app").classList.contains("rail"));
       break;
@@ -75,6 +85,21 @@ document.addEventListener("click", async (event) => {
     }
     case "session-view":
       openSessionDetail(sid);
+      break;
+    case "memory-view":
+      openMemoryDetail(id);
+      break;
+    case "log-view":
+      openLogDetail(el.dataset.key);
+      break;
+    case "schedule-view":
+      openScheduleDetail(id);
+      break;
+    case "actor-view":
+      openActorDetail(id);
+      break;
+    case "tool-view":
+      openToolDetail(id);
       break;
     case "session-clear":
       clearSession(sid);

@@ -22,9 +22,12 @@ function showApp() {
   qs("#login-error").classList.add("hidden");
   qs("#app").classList.remove("hidden");
   const initial = location.hash.slice(1);
-  if (PAGE_META[initial]) state.page = initial;
+  const deepLink = !!PAGE_META[initial];
+  if (deepLink) state.page = initial;
   startPolling();
   switchPage(state.page || "dash");
+  // 手机首次进来先停在「侧栏列表」这一层；带深链才直接进列表页
+  if (!deepLink && isMobile()) setMobileLevel("nav");
   // switchPage 已经拉过这一页了，这里只补外壳的实时读数（定时器第一次跳要等一秒）
   refreshShell();
 }
