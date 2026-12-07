@@ -13,7 +13,8 @@ import re
 from pathlib import Path
 
 from ggbot.core.runtime_stats import runtime
-from ggbot.llm.llm import cost_value, format_cost, session_extra
+from ggbot.llm.providers import build_chat_provider
+from ggbot.llm.usage import cost_value, format_cost, read_usage, session_extra
 
 logger = logging.getLogger("ggbot.vision")
 
@@ -30,36 +31,44 @@ class VisionClient:
     def __init__(self, cfg, client=None):
         self.cfg = cfg
         self._client = client
-        if cfg.vision["enabled"] and client is None:
-            self._client = self._connect()
-        elif not cfg.vision["enabled"]:
-            logger.debug("识图未启用：vision 配置不完整或 enabled=false")
+        self._provider = None
+        if cfg.vision["enabled"]:
+            try:
+                self._provider = self._connect()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("识图连接失败：models.vision 配置不完整（%s）", e)
+        else:
+            logger.debug("识图未启用：models.vision 配置不完整或 enabled=false")
 
     def _connect(self):
-        from openai import OpenAI
-
         v = self.cfg.vision
-        return OpenAI(
-            api_key=v["api_key"],
-            base_url=v["base_url"],
-            timeout=v["timeout_sec"],
-            max_retries=0,
+        return build_chat_provider(
+            {
+                "provider": v.get("provider"),
+                "base_url": v["base_url"],
+                "api_key": v["api_key"],
+                "model": v["model"],
+                "request": {},
+            },
+            role="vision",
+            timeout=float(v["timeout_sec"]),
+            client=self._client,
         )
 
     @property
     def client(self):
-        return self._client
+        return self._provider.client if self._provider is not None else self._client
 
     @property
     def enabled(self) -> bool:
         """现读：启动时关着、面板刚打开的，这里按当前配置补建连接。"""
         if not self.cfg.vision["enabled"]:
             return False
-        if self._client is None:
+        if self._provider is None:
             try:
-                self._client = self._connect()
+                self._provider = self._connect()
             except Exception as e:  # noqa: BLE001
-                logger.warning("识图连接失败：vision 配置不完整（%s）", e)
+                logger.warning("识图连接失败：models.vision 配置不完整（%s）", e)
                 return False
         return True
 
@@ -89,7 +98,7 @@ class VisionClient:
 
     def describe(self, path: Path | str, session: str | None = None) -> str | None:
         """同步调用（由调用方放进线程池）；返回纯文字描述，失败返回 None。"""
-        if not self.enabled or self.client is None:
+        if not self.enabled or self._provider is None:
             return None
         p = Path(path)
         extra = session_extra(session)
@@ -112,13 +121,12 @@ class VisionClient:
             ],
         }]
         last_err: Exception | None = None
-        kwargs = {"model": self.model, "messages": messages,
-                  "max_tokens": self.max_tokens, "stream": False}
+        overrides = {"model": self.model, "max_tokens": self.max_tokens}
         if self.thinking:
-            kwargs["extra_body"] = {"thinking": {"type": self.thinking}}
+            overrides["thinking"] = self.thinking
         for attempt in range(2):
             try:
-                resp = self.client.chat.completions.create(**kwargs)
+                resp = self._provider.complete(messages, overrides=overrides)
                 text = self._clean((resp.choices[0].message.content or ""))
                 self._record(resp, session)
                 return text or None
@@ -135,15 +143,7 @@ class VisionClient:
 
     def _record(self, resp, session: str | None) -> None:
         """识图的 tokens/费用单独计一行；描述正文由「图片已识别」行输出，避免重复。"""
-        usage = getattr(resp, "usage", None)
-        prompt = getattr(usage, "prompt_tokens", None) if usage is not None else None
-        done = getattr(usage, "completion_tokens", None) if usage is not None else None
-        cached = None
-        details = getattr(usage, "prompt_tokens_details", None) if usage is not None else None
-        if details is not None:
-            cached = getattr(details, "cached_tokens", None)
-        if cached is None and usage is not None:
-            cached = getattr(usage, "prompt_cache_hit_tokens", None)
+        prompt, done, cached = read_usage(getattr(resp, "usage", None))
         fee = cost_value(self.pricing, prompt, cached, int(done or 0)) if done is not None else None
         runtime.llm(prompt, done, cached, fee, str(self.pricing.get("currency") or "¥"),
                     vision=True)

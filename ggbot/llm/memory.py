@@ -26,6 +26,10 @@ import numpy as np
 from ggbot.core.storage_meta import (
     MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION, split_subject_label, subject_key,
 )
+from ggbot.llm.memory_types import (
+    IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS, clamp_importance, kind_of,
+)
+from ggbot.llm.providers import build_embedding_provider
 
 logger = logging.getLogger("ggbot.memory")
 
@@ -35,11 +39,6 @@ CANDIDATE_K = 5           # 每条新事实最多带几张向量近邻进判定
 SUBJECT_POOL = 8          # 同一个人的档案最多带几张进判定
 FADE_KEEP_IMPORTANCE = 4  # 标到 ★4 以上的事件不淡出（人/模型明确说过重要的留住）
 HIT_LONGEN = 3.0          # 被命中过的事件，淡出门槛按这个倍数放宽
-
-# 记忆类别的取值与叫法：写入校验、面板的选项与徽章都以这一份为准，前端不再抄第二遍
-KIND_LABELS = {"profile": "人物档案", "event": "事件流水"}
-IMPORTANCE_MIN = 1
-IMPORTANCE_MAX = 5  # ★ 的个数上限
 
 TS_FMT = "%Y-%m-%d %H:%M:%S"
 
@@ -52,20 +51,6 @@ TIDY_PER = 50  # 每多 50 条放宽 0.01
 
 def _tidy_threshold(count: int) -> float:
     return max(TIDY_MIN, TIDY_BASE - (count // TIDY_PER) * 0.01)
-
-
-def kind_of(value) -> str:
-    """类别只认 KIND_LABELS 里的取值，认不出的按 profile——写入侧唯一的兜底。"""
-    return value if value in KIND_LABELS else "profile"
-
-
-def clamp_importance(value) -> int:
-    """重要度落到 IMPORTANCE_MIN~IMPORTANCE_MAX：模型、面板、CLI 给的数都先过这一道。"""
-    try:
-        n = int(value or IMPORTANCE_MIN)
-    except (TypeError, ValueError):
-        return IMPORTANCE_MIN
-    return max(IMPORTANCE_MIN, min(IMPORTANCE_MAX, n))
 
 
 def subject_matches(new_id: str | None, new_name: str | None, row: dict) -> bool:
@@ -187,16 +172,16 @@ def retention(row: dict, half_life: float, now: datetime | None = None) -> float
 
 
 class MemoryStore:
-    def __init__(self, cfg, storage, llm=None):
+    def __init__(self, cfg, storage, llm=None, embedding=None):
         self.cfg = cfg
         self.storage = storage
         self.llm = llm
-        emb = cfg.embedding
-        self.model = emb["model"]
-        self.base_url = emb["base_url"]
-        self.batch_size = emb["batch_size"]
-        self.enabled = emb["enabled"]
-        self.client = None
+        self._embedding = embedding or build_embedding_provider(cfg.embedding)
+        self.model = self._embedding.model
+        self.base_url = self._embedding.base_url
+        self.batch_size = self._embedding.batch_size
+        self.enabled = self._embedding.enabled
+        self.client = self._embedding.client
         # 累计写入条数：够一次 sweep_every_writes 就跑一遍遗忘扫描（只删，不合并）
         self._writes = 0
         # 取代判定累计触发次数：只作观测（日志里报频次），不参与任何门控
@@ -208,13 +193,7 @@ class MemoryStore:
         self._vec_ids: list[str] = []
         self._vec_mat: np.ndarray | None = None
         self._vec_pos: dict[str, int] = {}
-        if self.enabled:
-            from openai import OpenAI
-
-            self.client = OpenAI(
-                api_key=emb["api_key"], base_url=self.base_url, timeout=10, max_retries=0
-            )
-        else:
+        if not self.enabled:
             logger.info("embedding 未启用，长期记忆使用关键词检索")
 
     @property
@@ -240,11 +219,7 @@ class MemoryStore:
         last_err: Exception | None = None
         for attempt in range(2):
             try:
-                resp = self.client.embeddings.create(model=self.model, input=texts)
-                rows = sorted(resp.data, key=lambda d: d.index)
-                if not rows:
-                    raise RuntimeError("embedding 返回为空")
-                return [np.array(r.embedding, dtype=np.float32) for r in rows]
+                return self._embedding.embed_batch(texts)
             except Exception as e:  # noqa: BLE001
                 last_err = e
                 logger.warning("embedding 调用失败（第 %d 次）: %s", attempt + 1, e)

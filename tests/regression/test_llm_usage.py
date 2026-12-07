@@ -26,13 +26,31 @@ class Handler(logging.Handler):
         self.sessions[msg] = getattr(record, "session", None)
 
 
+class FakeProvider:
+    """只实现 LLMClient 需要的 provider 契约：单次 complete 返回原始响应。"""
+
+    def __init__(self, usage):
+        self.model = "test-model"
+        self.request = {}
+        self.client = SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(
+                    create=lambda **kw: SimpleNamespace(usage=usage)
+                )
+            )
+        )
+
+    def complete(self, messages, **kwargs):
+        return self.client.chat.completions.create(messages=messages)
+
+
 def make_client(usage, pricing=None):
     c = object.__new__(LLMClient)
     c.cfg = SimpleNamespace(llm={"pricing": pricing or {}})
     c.model = "test-model"
     c.request = {}
-    comp = SimpleNamespace(create=lambda **kw: SimpleNamespace(usage=usage))
-    c.client = SimpleNamespace(chat=SimpleNamespace(completions=comp))
+    c.chat_provider = FakeProvider(usage)
+    c.aux_provider = c.chat_provider
     return c
 
 

@@ -11,11 +11,18 @@ import json
 import logging
 import re
 import time
-from datetime import datetime
 
 from ggbot.core.runtime_stats import runtime
 from ggbot.core.storage_meta import split_subject_label
-from ggbot.llm.memory import IMPORTANCE_MAX, IMPORTANCE_MIN, clamp_importance, kind_of
+from ggbot.llm.memory_types import clamp_importance, kind_of
+from ggbot.prompts.memory import (
+    EXTRACT_SYSTEM, RECONCILE_SYSTEM, extract_prompt, reconcile_prompt,
+)
+# 旧调用方仍从本模块取这些名字（识图等）；实现已下沉到 usage/tokens 两个叶子模块
+from ggbot.llm.tokens import estimate_messages_tokens, estimate_tokens
+from ggbot.llm.usage import (  # noqa: F401
+    cost_value, format_cost, price_factor, read_usage, session_extra,
+)
 
 logger = logging.getLogger("ggbot.llm")
 
@@ -24,102 +31,28 @@ class LLMError(RuntimeError):
     pass
 
 
-def session_extra(session: str | None) -> dict:
-    """日志「会话」列：调用方传入会话标签时归到该会话，否则沿用默认（系统）。"""
-    return {"session": session} if session else {}
-
-
-def price_factor(pricing: dict) -> float:
-    """高峰时段返回 1，空闲时段返回 off_peak_multiplier；未配置则恒为 1。"""
-    spans = pricing.get("peak_hours")
-    try:
-        off_peak = float(pricing.get("off_peak_multiplier"))
-    except (TypeError, ValueError):
-        return 1.0
-    if not spans:
-        return 1.0
-    now = datetime.now()
-    if pricing.get("peak_weekdays_only", True) and now.weekday() >= 5:
-        return off_peak
-    hhmm = now.strftime("%H:%M")
-    for span in spans:
-        start, _, end = str(span).partition("-")
-        if start and end and start.strip() <= hhmm < end.strip():
-            return 1.0
-    return off_peak
-
-
-def cost_value(pricing: dict, prompt: int | None, cached: int | None, done: int) -> float | None:
-    """按每百万 tokens 单价计算费用数值；未配置单价时返回 None。"""
-    if not isinstance(pricing, dict):
-        return None
-
-    def num(key):
-        val = pricing.get(key)
-        if val in (None, ""):
-            return None
-        try:
-            return float(val)
-        except (TypeError, ValueError):
-            return None
-
-    inp, out = num("input_per_mtok"), num("output_per_mtok")
-    cached_price = num("cached_input_per_mtok")
-    if cached_price is None:
-        cached_price = inp
-    if not any((inp, out, cached_price)):
-        return None
-    inp, out = inp or 0.0, out or 0.0
-    cached_price = cached_price or 0.0
-    factor = price_factor(pricing)
-    inp, out, cached_price = inp * factor, out * factor, cached_price * factor
-    prompt = prompt or 0
-    cached = min(cached or 0, prompt)
-    return ((prompt - cached) * inp + cached * cached_price + done * out) / 1_000_000
-
-
-def format_cost(pricing: dict, fee: float | None) -> str | None:
-    if fee is None:
-        return None
-    currency = str((pricing or {}).get("currency") or "¥")
-    return f"{currency}{fee:.6f}".rstrip("0").rstrip(".")
-
-
 class LLMClient:
-    def __init__(self, cfg):
+    def __init__(self, cfg, models=None):
         self.cfg = cfg
-        self.model = cfg.model
-        api_key = str(cfg.llm.get("api_key") or "").strip()
-        base_url = str(cfg.llm.get("base_url") or "").strip()
-        if not (api_key and base_url and self.model):
-            raise RuntimeError(
-                "llm 配置不完整：请在 db/config.json 填写 llm.api_key / llm.base_url / llm.model"
-            )
-        from openai import OpenAI
+        # 延迟 import：models 会反向引用 providers，避免包初始化时的循环
+        from ggbot.llm.models import ModelSet
 
-        self.client = OpenAI(
-            api_key=api_key,
-            base_url=base_url,
-            timeout=120,
-            max_retries=0,  # 重试由本层控制，便于日志
-        )
-        self.request = cfg.request
+        self.models = models or ModelSet.from_config(cfg)
+        self.chat_provider = self.models.chat
+        self.aux_provider = self.models.aux or self.models.chat
+        self.aux_pricing = {}
+        if getattr(self.models, "aux", None) is not None:
+            aux_cfg = getattr(cfg, "aux", None)
+            if isinstance(aux_cfg, dict):
+                pricing = aux_cfg.get("pricing")
+                self.aux_pricing = pricing if isinstance(pricing, dict) else {}
+        self.model = self.chat_provider.model
+        self.request = self.chat_provider.request
 
-    def _kwargs(self, messages: list, tools=None, tool_choice=None) -> dict:
-        kwargs: dict = {"model": self.model, "messages": messages, "stream": False}
-        for key in ("temperature", "top_p", "max_tokens", "stop"):
-            val = self.request.get(key)
-            if val is not None:
-                kwargs[key] = val
-        if tools:
-            kwargs["tools"] = tools
-        if tool_choice:
-            kwargs["tool_choice"] = tool_choice
-        # thinking：OpenAI 兼容层通过 extra_body 传递（enabled / disabled）
-        thinking = self.request.get("thinking")
-        if thinking:
-            kwargs["extra_body"] = {"thinking": {"type": thinking}}
-        return kwargs
+    @property
+    def client(self):
+        """兼容旧调用方：主聊天模型的底层 OpenAI client。"""
+        return self.chat_provider.client
 
     def chat(self, messages: list, tools=None, tool_choice=None, retries: int = 3,
              base_len: int | None = None, session: str | None = None):
@@ -129,12 +62,13 @@ class LLMClient:
         （本轮消息与工具往返），用于请求行的三段拆解；
         session 是会话标签（`群聊#1A2B`），让 tokens/费用行归到同一会话。
         """
-        kwargs = self._kwargs(messages, tools, tool_choice)
         parts = self._request_parts(messages, tools, base_len)
         last_err: Exception | None = None
         for attempt in range(retries):
             try:
-                resp = self.client.chat.completions.create(**kwargs)
+                resp = self.chat_provider.complete(
+                    messages, tools=tools, tool_choice=tool_choice
+                )
                 self._log_usage(getattr(resp, "usage", None), parts, session)
                 return resp
             except Exception as e:  # noqa: BLE001
@@ -144,6 +78,24 @@ class LLMClient:
                 if attempt < retries - 1:
                     time.sleep(1.5 * (attempt + 1))
         raise LLMError(f"LLM 调用重试耗尽: {last_err}")
+
+    def _aux_chat(self, messages: list, session: str | None = None, retries: int = 3):
+        """后台记忆任务走辅助模型；未配置 aux 时 aux_provider 就是主模型。"""
+        parts = self._request_parts(messages, None, 0)
+        last_err: Exception | None = None
+        for attempt in range(retries):
+            try:
+                resp = self.aux_provider.complete(messages)
+                self._log_usage(getattr(resp, "usage", None), parts, session,
+                                pricing=self.aux_pricing)
+                return resp
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                logger.warning("辅助模型调用失败（第 %d 次）: %s", attempt + 1, e,
+                               extra=session_extra(session))
+                if attempt < retries - 1:
+                    time.sleep(1.5 * (attempt + 1))
+        raise LLMError(f"辅助模型调用重试耗尽: {last_err}")
 
     def _request_parts(self, messages: list, tools, base_len: int | None) -> tuple[int, int, int]:
         """把一次请求拆成 工具 schema / 上下文 / 新增 三部分（估算口径）。"""
@@ -160,26 +112,24 @@ class LLMClient:
         return tool_tokens, ctx_tokens, new_tokens
 
     def _log_usage(self, usage, parts: tuple[int, int, int] = (0, 0, 0),
-                   session: str | None = None) -> None:
+                   session: str | None = None, pricing: dict | None = None) -> None:
         """请求量以服务商 usage 为准，三段按估算比例缩放、和等于实际。
 
         口径：请求行 = 服务商输入 tokens + 工具/历史/新增，响应行 = 输出 tokens + 缓存命中 + 费用。
         """
         extra = session_extra(session)
         if usage is None:
-            runtime.llm(None, None, None, None, self._currency())
+            runtime.llm(None, None, None, None, self._currency(pricing))
             self._log_request_estimate(*parts, session=session)
             return
-        prompt = self._usage_value(usage, "prompt_tokens", "input_tokens")
-        done = self._usage_value(usage, "completion_tokens", "output_tokens")
+        prompt, done, cached = read_usage(usage)
         if done is None:
-            runtime.llm(prompt, None, None, None, self._currency())
+            runtime.llm(prompt, None, None, None, self._currency(pricing))
             return
         done = int(done)
-        cached = self._cached_tokens(usage)
-        cost_value = self._cost_value(prompt, cached, done)
+        fee = self._cost_value(prompt, cached, done, pricing)
         runtime.llm(int(prompt) if prompt is not None else None, done, cached,
-                    cost_value, self._currency())
+                    fee, self._currency(pricing))
         if prompt is None:
             self._log_request_estimate(*parts, session=session)
         else:
@@ -188,7 +138,7 @@ class LLMClient:
             logger.debug("LLM 请求 %d tokens (工具 %d | 历史 %d | 新增 %d)",
                          prompt, tool_t, ctx_t, new_t, extra=extra)
         hit = f"{cached}/{prompt} ({cached * 100 // prompt}%)" if cached is not None and prompt else "-"
-        cost = self._format_cost(cost_value)
+        cost = self._format_cost(fee, pricing)
         bits = [f"命中 {hit}", f"费用 {cost or '-'}"]
         logger.debug("LLM 响应 %d tokens (%s)", done, " | ".join(bits), extra=extra)
 
@@ -215,43 +165,26 @@ class LLMClient:
             out_new = 0
         return out_tool, out_ctx, out_new
 
-    @staticmethod
-    def _usage_value(obj, *names):
-        for name in names:
-            val = obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
-            if val is not None:
-                return val
-        return None
-
-    def _cached_tokens(self, usage) -> int | None:
-        details = self._usage_value(usage, "prompt_tokens_details")
-        if details is not None:
-            val = self._usage_value(details, "cached_tokens")
-            if val is not None:
-                return max(0, int(val))
-        # DeepSeek 等厂商直接返回 prompt_cache_hit_tokens
-        val = self._usage_value(usage, "prompt_cache_hit_tokens", "cached_tokens")
-        return max(0, int(val)) if val is not None else None
+    def _pricing(self, pricing: dict | None = None) -> dict:
+        if isinstance(pricing, dict):
+            return pricing
+        val = self.cfg.llm.get("pricing") or {}
+        return val if isinstance(val, dict) else {}
 
     def _cost(self, prompt: int | None, cached: int | None, done: int) -> str | None:
-        """按 llm.pricing 的每百万 tokens 单价估算费用；未配置单价时返回 None。"""
+        """按 models.chat.pricing（辅助任务用 models.aux.pricing）的每百万 tokens 单价估算费用；未配置单价时返回 None。"""
         return self._format_cost(self._cost_value(prompt, cached, done))
 
-    def _currency(self) -> str:
-        pricing = self.cfg.llm.get("pricing") or {}
-        if not isinstance(pricing, dict):
-            return "¥"
-        return str(pricing.get("currency") or "¥")
+    def _currency(self, pricing: dict | None = None) -> str:
+        return str(self._pricing(pricing).get("currency") or "¥")
 
-    def _format_cost(self, fee: float | None) -> str | None:
-        pricing = self.cfg.llm.get("pricing") or {}
-        if not isinstance(pricing, dict):
-            pricing = {}
-        return format_cost(pricing, fee)
+    def _format_cost(self, fee: float | None, pricing: dict | None = None) -> str | None:
+        return format_cost(self._pricing(pricing), fee)
 
-    def _cost_value(self, prompt: int | None, cached: int | None, done: int) -> float | None:
+    def _cost_value(self, prompt: int | None, cached: int | None, done: int,
+                    pricing: dict | None = None) -> float | None:
         """费用数值（用于运行统计）；未配置单价时返回 None。"""
-        return cost_value(self.cfg.llm.get("pricing") or {}, prompt, cached, done)
+        return cost_value(self._pricing(pricing), prompt, cached, done)
 
     @staticmethod
     def _price_factor(pricing: dict) -> float:
@@ -260,15 +193,11 @@ class LLMClient:
 
     def estimate_tokens(self, text: str) -> int:
         """粗略 token 估算：中文约 1 字 ≈ 1 token，英文约 4 字符 ≈ 1 token。"""
-        if not text:
-            return 0
-        cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
-        other = len(text) - cjk
-        return int(cjk * 1.0 + other / 4.0) + 8
+        return estimate_tokens(text)
 
     def estimate_messages_tokens(self, messages: list) -> int:
         """按消息正文估算请求 tokens；上下文预算与请求日志共用同一口径。"""
-        return sum(self.estimate_tokens(m.get("content") or "") for m in messages)
+        return estimate_messages_tokens(messages)
 
     @staticmethod
     def _json_array(raw: str) -> list:
@@ -297,24 +226,10 @@ class LLMClient:
         expires_in_days 只给自带截止日的事（"周五交稿"），其余留 None 表示不过期。
         宁缺毋滥：一段聊天通常只有一两条值得记，提多了库会被琐碎事实淹掉。
         """
-        prompt = (
-            "下面是带时间、会话和发送者标签的聊天记录。请提取值得长期记住的信息，每条一个对象：\n"
-            "- content：一句完整的中文，自带主语，脱离上下文也能看懂\n"
-            '- kind："profile" = 某个人的当前状态（叫法、身份、喜好、脾气、住处、最近在忙的事）；'
-            '"event" = 发生过的一件事（约定、决定、已经发生的时刻）\n'
-            "- subject：这条是关于谁的，抄聊天记录里发送者标签的完整写法（如 `小明#54019C24`）；"
-            "没有 #id 时才写裸名字；说不清是谁就留空\n"
-            "- 不同 [群聊…]/[私聊…] 里的同名的人不是同一个人：subject 必须带 id，别把 A 群的事写到 B 群的人身上\n"
-            f"- importance：{IMPORTANCE_MIN}-{IMPORTANCE_MAX}，默认 2；关系到约定/状态变化给 3，对方明确说过重要给 4-5\n"
-            '- expires_in_days：自带截止日期的事（如"周五交稿""下周三考试"）给天数，其余留空\n'
-            "宁缺毋滥：不记寒暄、口头禅、玩笑、一次性问答和重复内容；同一个人这一段只出一条 profile（写最新状态）；"
-            "没有后续意义的事不记；不要猜测或编造。\n"
-            f"只输出 JSON 数组，最多 {max_items} 条；没有值得记的就输出 []。\n\n" + text
-        )
-        resp = self.chat(
+        resp = self._aux_chat(
             [
-                {"role": "system", "content": "你负责从聊天记录里沉淀长期记忆，只输出 JSON 数组。"},
-                {"role": "user", "content": prompt},
+                {"role": "system", "content": EXTRACT_SYSTEM},
+                {"role": "user", "content": extract_prompt(text, max_items)},
             ],
             session=session,
         )
@@ -353,30 +268,10 @@ class LLMClient:
 
         返回 [{"i":序号,"action":"new|update|drop","target":旧编号,"content":最终说法,"retire":[旧编号]}]
         """
-        old_lines = "\n".join(
-            f"{k['n']}. [{k['kind']}{'/' + k['subject'] if k.get('subject') else ''}] {k['content']}"
-            for k in known
-        )
-        new_lines = "\n".join(
-            f"{it['i']}. [{it['kind']}{'/' + it['subject'] if it.get('subject') else ''}] {it['content']}"
-            for it in items
-        )
-        prompt = (
-            "已有记忆：\n" + old_lines + "\n\n新记忆：\n" + new_lines +
-            "\n\n对每条新记忆输出一个对象，按这个口径判：\n"
-            '- action="new"：库里没有说过这件事，写进去\n'
-            '- action="update"：和某个已有条目（target 填它的编号）说的是同一件事，'
-            "content 给合并后的最终说法，不要重复写两条\n"
-            '- action="drop"：不值得单独记（跟已有条目重复、寒暄、没有信息量）\n'
-            "- retire：这条新记忆让哪些已有条目作废（状态已经变了、约定已经完成、说法互相矛盾），"
-            "填它们的编号数组；没有就留空\n"
-            '已有条目只有被明确推翻或已经完成时才 retire，不要因为"不太相关"就删。\n'
-            '只输出 JSON 数组：[{"i":1,"action":"new","content":"","retire":[]}, ...]'
-        )
-        resp = self.chat(
+        resp = self._aux_chat(
             [
-                {"role": "system", "content": "你负责合并与更新长期记忆，只输出 JSON 数组。"},
-                {"role": "user", "content": prompt},
+                {"role": "system", "content": RECONCILE_SYSTEM},
+                {"role": "user", "content": reconcile_prompt(items, known)},
             ],
             session=session,
         )

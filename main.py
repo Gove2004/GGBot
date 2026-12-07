@@ -129,19 +129,24 @@ async def main(cfg: Config | None = None) -> None:
     if trimmed:
         log.info("消息保留策略清理 %d 条（已归档、非待处理）", trimmed)
 
-    llm = LLMClient(cfg)
-    memory = MemoryStore(cfg, storage, llm)
+    from ggbot.llm.models import ModelSet
+
+    models = ModelSet.from_config(cfg)
+    llm = LLMClient(cfg, models=models)
+    memory = MemoryStore(cfg, storage, llm, embedding=models.embedding)
     if memory.enabled:
         log.info("记忆就绪: %s @ %s", memory.model, memory.base_url)
     else:
         log.info("记忆就绪: 关键词模式（未配置 embedding，可用 embedding.enabled 开启向量检索）")
 
     log.info("LLM 就绪: %s @ %s", cfg.model, cfg.llm.get("base_url"))
+    if models.aux is not None:
+        log.info("辅助模型就绪: %s（记忆提炼/合并）", models.aux.model)
     vision = cfg.vision
     if vision["enabled"]:
         log.info("识图就绪: %s @ %s", vision["model"], vision["base_url"])
     else:
-        log.info("识图未启用: 图片只保留 [图片] 占位（检查 vision 配置）")
+        log.info("识图未启用: 图片只保留 [图片] 占位（检查 models.vision 配置）")
 
     intents = botpy.Intents(public_messages=True, public_guild_messages=True, message_audit=True)
     bot = QQBot(cfg, presence=None, intents=intents, storage=storage)
