@@ -43,6 +43,13 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Playwright 官方 Python 镜像自带 Chromium 与系统依赖；只装 Python 包，
+    # 不再跑 `install --with-deps`，也就没有每次的 apt 安装。
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.65.3-noble
+      options: --user 1001
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     steps:
       - uses: actions/checkout@v4
 
@@ -57,17 +64,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install playwright==1.65.3
-
-      - name: 缓存 Playwright 浏览器
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-1.65.3
-          restore-keys: |
-            playwright-${{ runner.os }}-
-
-      - name: 安装 Chromium
-        run: python -m playwright install --with-deps chromium
 
       - name: 浏览器冒烟（登录 / 翻页 / 手机断点）
         env:
