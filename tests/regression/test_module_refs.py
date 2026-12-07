@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 ROOT = Path(__file__).resolve().parents[2]
-CATEGORIES = {"core", "memory", "media", "emoji", "schedule", "kvdb", "web", "email",
+CATEGORIES = {"core", "memory", "media", "emoji", "life", "schedule", "kvdb", "web", "email",
               "admin", "base", "__init__"}
 RETIRED = ("tool.remind", "tool.remind.remind", "tool.mail", "tool.fs", "tool.media.emoji", "tool.media.sticker",
            "tool.memory.context", "tool.chat", "tool.knowledge", "tool.send_text",
@@ -63,10 +63,11 @@ def main():
 
     st = Storage(":memory:")
     cfg = SimpleNamespace(db_path=ROOT / "db" / "config.json", temp_dir=ROOT / "temp",
-                          tool_dir=ROOT / "tool", reply={})
+                          tool_dir=ROOT / "tool", reply={},
+                          life={"enabled": True, "max_writes_per_day": 6})
     reg = ToolRegistry(ToolRuntime(cfg, st, memory=None, bot=None))
     tools = list(reg.tools.values())
-    assert len(tools) == 22, [t.name for t in tools]
+    assert len(tools) == 24, [t.name for t in tools]
     for t in tools:
         assert t.category in CATEGORIES - {"base", "__init__"}, (t.name, t.category)
         if t.data_name:

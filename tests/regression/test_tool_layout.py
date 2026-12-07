@@ -17,7 +17,8 @@ atexit.register(lambda: shutil.rmtree(ROOT, ignore_errors=True))  # 运行后不
 ROOT.mkdir(parents=True)
 
 storage = Storage(ROOT / "ggbot.db")
-cfg = SimpleNamespace(db_path=ROOT / "ggbot.db", temp_dir=ROOT / "temp", tool_dir=ROOT / "tool", reply={})
+cfg = SimpleNamespace(db_path=ROOT / "ggbot.db", temp_dir=ROOT / "temp", tool_dir=ROOT / "tool", reply={},
+                      life={"enabled": True, "max_writes_per_day": 6})
 rt = ToolRuntime(cfg, storage, memory=None, bot=None)
 reg = ToolRegistry(rt)
 
@@ -33,6 +34,7 @@ assert by_cat == {
     "memory": ["memory_add", "memory_search"],
     "media": ["generate_image", "send_voice"],
     "emoji": ["list_emoji", "save_emoji", "send_emoji"],
+    "life": ["diary_at", "diary_write"],
     "schedule": ["schedule_add", "schedule_del", "schedule_list"],
     "kvdb": ["kv_del", "kv_get", "kv_list", "kv_set"],
     "web": ["fetch", "search", "time"],
