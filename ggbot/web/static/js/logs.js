@@ -12,7 +12,7 @@ function logRowHtml(l) {
   // 行的类名是 log-<级别>，徽章才是 lv-<级别>：两者同名时徽章的半透明底色会涂满整行
   const key = String(l.level || "").toLowerCase();
   const lv = LOG_BADGE[l.level] || "";
-  return `<div class="log-line${key ? ` log-${key}` : ""}${logKey(l) === state.logSelKey ? " active" : ""}" data-action="log-view" data-key="${esc(logKey(l))}">
+  return `<div class="log-line${key ? ` log-${key}` : ""}${logKey(l) === state.logSelKey ? " active" : ""}" role="button" tabindex="0" data-action="log-view" data-key="${esc(logKey(l))}">
       <span class="log-ts">${esc(fmtLogTs(l.ts))}</span>
       <span class="log-lv"><span class="lv ${lv}">${esc(l.level)}</span></span>
       <span class="log-sess">${logSessChip(l.session)}</span>
@@ -39,6 +39,7 @@ function renderLogs(d) {
   const scope = `${d.level || ""}|${sess}|${q}`;
   const body = qs("#log-body");
   const wrap = qs(".log-wrap");
+  const oldTop = wrap ? wrap.scrollTop : 0;
   const follow = qs("#log-auto").checked && (
     !state.logsRendered || !wrap || wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 48
   );
@@ -70,6 +71,7 @@ function renderLogs(d) {
     }
   } else {
     body.innerHTML = items.length ? items.map(logRowHtml).join("") : logEmptyHtml(sess, q);
+    if (wrap && !follow) wrap.scrollTop = oldTop;
   }
 
   const shown = items.length;

@@ -110,7 +110,8 @@ class SessionDAO:
         """
         with self._lock, self._conn() as c:
             rows = c.execute(
-                "SELECT id, key, scene FROM sessions ORDER BY updated_at DESC LIMIT ?",
+                "SELECT id, key, scene FROM sessions "
+                "ORDER BY updated_at DESC, id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [dict(r) for r in rows]

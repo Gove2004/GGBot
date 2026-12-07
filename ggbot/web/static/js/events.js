@@ -254,6 +254,16 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (!qs("#modal-root").classList.contains("hidden")) closeModal(false);
     else closeSidebar();
+    return;
+  }
+  // 日志行是 role=button 的 div：键盘 Enter/Space 要和鼠标点击走同一条动作
+  if ((event.key === "Enter" || event.key === " ") &&
+      !event.target.closest("button, a, input, select, textarea")) {
+    const row = event.target.closest('[role="button"][data-action]');
+    if (row) {
+      event.preventDefault();
+      row.click();
+    }
   }
 });
 

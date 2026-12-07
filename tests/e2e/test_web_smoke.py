@@ -202,8 +202,14 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                 "2026-12-07 12:00:00,000 | INFO  | 系统#0000  | e2e 日志一\n"
                 "2026-12-07 12:00:01,000 | WARNING | 系统#0000 | e2e 日志二\n",
                 encoding="utf-8")
-            check("logs incremental",
-                  wait_for(lambda: page.locator("#log-body .log-line").count() == 2, 6))
+            check("logs incremental", wait_for(
+                lambda: page.locator("#log-body .log-line").count() == 2, 6)
+                and page.locator("#log-body").inner_text().count("e2e 日志一") == 1
+                and "e2e 日志二" in page.locator("#log-body").inner_text())
+            page.locator("#log-body .log-line").last.focus()
+            page.keyboard.press("Enter")
+            check("logs keyboard", wait_for(
+                lambda: "e2e 日志二" in page.locator("#log-detail").inner_text(), 5))
 
             # 成员添加同样在弹窗里：openid + 备注名 + 等级 → 列表出现
             page.click('.nav-item[data-page="permissions"]')

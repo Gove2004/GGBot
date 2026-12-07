@@ -72,7 +72,7 @@ function memRow(m) {
   const expire = m.expires_at
     ? `到期 ${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
     : "不过期";
-  return `<li class="mem-item" data-id="${esc(m.id)}">
+  return `<li class="mem-item" data-id="${esc(m.id)}"${state.memSel === m.id ? ' aria-current="true"' : ""}>
     <div class="mem-stars"><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</div>
     <div class="mem-main">
       <button class="mem-open" data-action="memory-view" data-id="${esc(m.id)}">${esc(m.content)}</button>
@@ -98,7 +98,12 @@ function paintMemories(items, total, isSearch) {
 /* 选中一条记忆：高亮列表行，右栏铺开详情；手机再推到详情层 */
 function openMemoryDetail(id) {
   state.memSel = id;
-  qsa("#mem-body .mem-item").forEach((el) => el.classList.toggle("active", el.dataset.id === id));
+  qsa("#mem-body .mem-item").forEach((el) => {
+    const on = el.dataset.id === id;
+    el.classList.toggle("active", on);
+    if (on) el.setAttribute("aria-current", "true");
+    else el.removeAttribute("aria-current");
+  });
   renderMemoryDetail();
   wsShow("memory");
 }
@@ -146,7 +151,10 @@ function renderMemoryDetail() {
 if (typeof WS_BACK === "object") {
   WS_BACK.memory = () => {
     state.memSel = null;
-    qsa("#mem-body .mem-item").forEach((el) => el.classList.remove("active"));
+    qsa("#mem-body .mem-item").forEach((el) => {
+      el.classList.remove("active");
+      el.removeAttribute("aria-current");
+    });
     renderMemoryDetail();
   };
 }

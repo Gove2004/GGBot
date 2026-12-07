@@ -195,13 +195,13 @@ async def _ds_timeline(p, q: _Q) -> dict:
 
 
 @lru_cache(maxsize=8)
-def _logs_snapshot(log_file, mtime_ns, size, level: str, session: str, needle: str,
+def _logs_snapshot(log_file, mtime_ns, size, inode, level: str, session: str, needle: str,
                    n: int) -> dict:
     """在后台线程里读日志并解析：5MB 文件读 + 正则逐行匹配不能占着事件循环。
 
-    mtime_ns / size 只参与缓存键：文件没长、筛选条件没变时，每秒轮询直接复用上一份
-    解析结果。带会话/关键词筛选时 tail_log 会回溯最多 2MB，缓存把「筛着日志挂机」
-    的重复读放大收掉；文件一追加，签名变了就自然重读。
+    mtime_ns / size / inode 只参与缓存键：文件没长、筛选条件没变时，每秒轮询直接复用
+    上一份解析结果。带会话/关键词筛选时 tail_log 会回溯最多 2MB，缓存把「筛着日志挂机」
+    的重复读放大收掉；文件一追加或轮转（inode 变）就自然重读。
     """
     from ggbot.util.logging_setup import tail_log
 
@@ -232,11 +232,11 @@ async def _ds_logs(p, q: _Q) -> dict:
     n = q.num("lines", LOG_LINES_DEFAULT, 1, LOG_LINES_MAX)
     try:
         st = p.cfg.log_file.stat()
-        sig = (st.st_mtime_ns, st.st_size)
+        sig = (st.st_mtime_ns, st.st_size, getattr(st, "st_ino", 0))
     except OSError:
-        sig = (0, 0)
+        sig = (0, 0, 0)
     snap = await asyncio.to_thread(
-        _logs_snapshot, p.cfg.log_file, sig[0], sig[1], level, session, needle, n)
+        _logs_snapshot, p.cfg.log_file, sig[0], sig[1], sig[2], level, session, needle, n)
     try:
         log_name = p.cfg.log_file.relative_to(
             p.cfg.log_file.parent.parent.parent).as_posix()
