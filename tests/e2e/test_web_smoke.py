@@ -174,6 +174,12 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
             page.click('[data-action="memory-new"]')
             page.wait_for_selector("#mem-add", timeout=5000)
+            # Tab 从最后一个按钮往后应回到弹窗内的第一个可聚焦控件，不能跑到页面后面
+            page.focus('#modal-foot [data-action="memory-add"]')
+            page.keyboard.press("Tab")
+            check("modal focus trap",
+                  page.evaluate("document.activeElement.getAttribute('aria-label')") == "关闭")
+            page.focus("#mem-add")
             mem_text = "e2e 面板弹窗写入的记忆"
             page.fill("#mem-add", mem_text)
             page.click('#modal-foot [data-action="memory-add"]')
