@@ -18,6 +18,7 @@ from ggbot.core.auth import LEVEL_LOCKED, LEVEL_LOCKED_NAME
 from ggbot.core.outbound import Outbound
 from ggbot.core.outbox import note_request
 from ggbot.core.runtime_stats import runtime
+from ggbot.prompts.tools import PLACEHOLDER_HINT
 from ggbot.util.logging_setup import clip
 from ggbot.util.session import oid4, session_label
 from ggbot.util.text import PLACEHOLDER_RE, SILENCE_RE, to_str
@@ -26,12 +27,6 @@ from tool.base import ToolRegistry, ToolRuntime
 logger = logging.getLogger("ggbot.tools")
 
 NO_REPLY = "__NO_REPLY__"
-
-PLACEHOLDER_HINT = (
-    "正文里写媒体占位词是无效的：方括号也好、圆括号也好，写出来只是文字，不会变成图片/语音/表情。"
-    "要发媒体就直接调用对应工具（send_emoji / send_voice / generate_image），"
-    "只说一句人话即可。"
-)
 
 
 def _actor_label(actor: dict) -> str:

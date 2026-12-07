@@ -19,7 +19,9 @@ from ggbot.util.media import media_kind_label
 from ggbot.util.session import SYSTEM_SESSION_ID, oid4, session_label
 
 from ggbot.core.presence import day_script
-from ggbot.core.presence.defaults import SCHEDULE_BLOCK, SYSTEM_TEMPLATE
+from ggbot.prompts.context import NEW_MESSAGE_PREFIX, tail_bridge
+from ggbot.prompts.identity import SYSTEM_TEMPLATE
+from ggbot.prompts.schedule import SCHEDULE_BLOCK
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -184,7 +186,7 @@ class ContextBuilder:
 
     @property
     def system_prompt(self) -> str:
-        """人设整段：现读 `llm.system_prompt`，留空或全空白就用代码里的内置默认。"""
+        """人设整段：现读 `models.chat.system_prompt`，留空或全空白就用代码里的内置默认。"""
         return (self.cfg.llm.get("system_prompt") or "").strip() or SYSTEM_TEMPLATE
 
     @property
@@ -311,16 +313,14 @@ class ContextBuilder:
         if display and display[-1].get("session_id") != sid:
             recent = [h for h in display if h.get("session_id") == sid][-TAIL_REPEAT_LIMIT:]
             if recent:
-                messages.append({"role": "system", "content": (
-                    f"下面是当前会话（{session_label(sid)}）最近的对话，和上面的全局时间线是同一条记录，"
-                    "只是放在这里便于衔接；不要当成新消息。")})
+                messages.append({"role": "system", "content": tail_bridge(session_label(sid))})
                 for h in recent:
                     add_line(h)
         if schedule:
             tail = SCHEDULE_BLOCK + fmt_schedule(schedule)
         else:
             body = fmt_user_messages(msgs, pipe=self.pipe_format, prev_date=prev_date)
-            tail = "你收到了一条新消息（只回应这里的内容）\n" + body
+            tail = NEW_MESSAGE_PREFIX + body
         messages.append({"role": "user", "content": tail})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。
         # 128k 预算装 1024 条历史足够，这里只留一行做观测，不再按它压缩历史。
