@@ -95,7 +95,7 @@ function paintMemories(items, total, isSearch) {
   const body = qs("#mem-body");
   body.innerHTML = state.memItems.length
     ? state.memItems.map(memRow).join("")
-    : '<tr><td colspan="3" class="empty">暂无记忆</td></tr>';
+    : `<tr><td colspan="3" class="empty">${isSearch ? "没有匹配的记忆" : "暂无记忆"}</td></tr>`;
   renderMemoryDetail();
 }
 

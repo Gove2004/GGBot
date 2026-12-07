@@ -377,7 +377,8 @@ PAGES: dict[str, list] = {
     "logs": [_ds_logs],
     "sessions": [_ds_sessions, _ds_timeline],
     "schedule": [_ds_sessions, _ds_schedules],
-    "memory": [_ds_sessions, _ds_memories],
+    # 记忆页没有会话筛选/下拉，不必为了隐藏的会话列表付一次全量 list_sessions
+    "memory": [_ds_memories],
     "emojis": [_ds_emojis],
     "persona": [_ds_system_prompt],
     "settings": [_ds_settings],

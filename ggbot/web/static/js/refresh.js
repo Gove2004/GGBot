@@ -55,14 +55,15 @@ const PAGE_HOLD = {
   persona: () => personaDirty(),
 };
 
-/* 一页一个渲染入口；后端给了哪份数据就画哪块，共用的那份（sessions）由 setSessions 一次喂饱 */
+/* 一页一个渲染入口；后端给了哪份数据就画哪块，共用的那份（sessions）由 setSessions 一次喂饱。
+   日程页只需要会话下拉，不重画隐藏的会话列表，所以走 setSessionOptions。 */
 const PAGE_RENDER = {
   // 仪表盘的实时读数来自 shell；生活块只在进页/刷新时拉一次快照
   dash: (d) => renderDash(d.dash),
   logs: (d) => renderLogs(d.logs),
   sessions: (d) => { setSessions(d.sessions); renderSessionsPage(d.timeline); },
-  schedule: (d) => { setSessions(d.sessions); renderSchedulePage(d.schedules); },
-  memory: (d) => { setSessions(d.sessions); renderMemories(d.memories); },
+  schedule: (d) => { setSessionOptions(d.sessions); renderSchedulePage(d.schedules); },
+  memory: (d) => renderMemories(d.memories),
   emojis: (d) => renderEmojis(d.emojis),
   persona: (d) => applyPersona(d.system_prompt),
   settings: (d) => renderSettings(d.settings),

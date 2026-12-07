@@ -60,9 +60,12 @@ function msgMoreHtml(action, shown, total) {
 
 /* ================= 会话 ================= */
 /* 会话清单是会话、日程等页共用的一份数据：写进 state 后，列表和日程下拉都从它画 */
-function setSessions(rows) {
+function setSessionOptions(rows) {
   state.sessions = Array.isArray(rows) ? rows : [];
   populateSessionSelects();
+}
+function setSessions(rows) {
+  setSessionOptions(rows);
   renderSessions();
 }
 

@@ -180,6 +180,11 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                 lambda: mem_text in page.locator("#mem-body").inner_text(), 10)
             check("memory modal add", mem_added)
 
+            # 日程页只喂会话下拉、不重画隐藏的会话列表；这里确认这条新路径能正常出页
+            page.click('.nav-item[data-page="schedule"]')
+            wait_for(lambda: "加载中" not in page.locator("#schedule-body").inner_text(), 10)
+            check("schedule page", page.locator("#schedule-count").inner_text().startswith("在排"))
+
             # 成员添加同样在弹窗里：openid + 备注名 + 等级 → 列表出现
             page.click('.nav-item[data-page="permissions"]')
             wait_for(lambda: "未登记成员默认" in page.locator("#perm-sub").inner_text(), 10)

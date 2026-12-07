@@ -12,7 +12,7 @@ function renderLogs(d) {
   const sess = qs("#log-session").value.trim();
   const q = qs("#log-q").value.trim();
   if (d.file) {
-    const name = String(d.file).split("/").pop();
+    const name = String(d.file).split(/[\\/]/).pop();
     qs("#log-file").textContent = name;
     qs("#log-file").title = d.file;
   }
@@ -38,8 +38,8 @@ function renderLogs(d) {
   const shown = state.logItems.length;
   const hit = d.total != null ? d.total : shown;
   qs("#log-count").textContent = hit > shown
-    ? ` · 命中 ${hit}，显示 ${shown}`
-    : ` · 最近 ${shown} 条`;
+    ? `命中 ${hit}，显示 ${shown}`
+    : `最近 ${shown} 条`;
   state.logsRendered = true;
   if (follow && wrap) wrap.scrollTop = wrap.scrollHeight;
   renderLogDetail();

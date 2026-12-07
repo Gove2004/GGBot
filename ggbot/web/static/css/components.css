@@ -119,8 +119,6 @@ input[type="number"]:focus::-webkit-outer-spin-button { opacity: 1; }
 }
 .card-head h2 { margin: 0; font-size: var(--fs-5); font-weight: 700; }
 .card-sub { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-2); line-height: 1.55; }
-/* 单卡页的页头已经写了页名，卡里不再重复一遍标题：这一行读数就是它的头 */
-.head-read { margin: 0; font: 600 var(--fs-3)/1.6 var(--sans); color: var(--muted); }
 .head-ops { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .tool-row { display: flex; gap: var(--s-2); margin-bottom: var(--s-3); flex-wrap: wrap; align-items: center; }
 

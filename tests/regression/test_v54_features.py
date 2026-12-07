@@ -31,8 +31,8 @@ def test_prompt_and_tools() -> None:
     # 这里给临时 tool_dir 写一份假配置，别让「工具可见」这条契约取决于跑测的机器。
     audio = root / "tool" / "media" / "audio"
     audio.mkdir(parents=True)
-    shutil.copyfile(ROOT / "tool" / "media" / "audio" / "voice_ref.wav",
-                    audio / "voice_ref.wav")
+    # is_enabled 只检查参考音频是不是文件，不需要真音频；不复制仓库里 1.9MB 的样本
+    (audio / "voice_ref.wav").write_bytes(b"RIFF")
     (audio / "config.json").write_text(json.dumps({
         "enabled": True, "api_key": "test-key", "reference_voice_path": "voice_ref.wav",
     }), encoding="utf-8")
