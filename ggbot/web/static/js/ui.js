@@ -20,15 +20,24 @@ function toast(msg, type) {
   setTimeout(() => el.remove(), 3600);
 }
 
+let _modalReturnFocus = null;
+
 function openModal(title, body, foot) {
+  // 记住触发弹窗的控件，关闭后把焦点还回去；弹窗内优先落到第一个输入控件
+  if (qs("#modal-root").classList.contains("hidden")) _modalReturnFocus = document.activeElement;
   qs("#modal-title").textContent = title;
   qs("#modal-body").innerHTML = body || "";
   qs("#modal-foot").innerHTML = foot || "";
   qs("#modal-root").classList.remove("hidden");
+  const first = qs("#modal-body").querySelector("input, textarea, select");
+  if (first) first.focus();
 }
 
 function closeModal(resolveValue) {
   qs("#modal-root").classList.add("hidden");
+  const back = _modalReturnFocus;
+  _modalReturnFocus = null;
+  if (back && document.contains(back) && typeof back.focus === "function") back.focus();
   const r = state.confirmResolve;
   state.confirmResolve = null;
   if (r && resolveValue !== undefined) r(resolveValue);

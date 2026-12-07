@@ -18,6 +18,7 @@ def main() -> int:
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
     failed = 0
+    skipped = 0
     for test in tests:
         try:
             result = subprocess.run(
@@ -44,9 +45,19 @@ def main() -> int:
             lines = output.rstrip().splitlines()
             for line in lines[-8:]:
                 print(line)
-        else:
-            print(f"PASS {test.name}")
-    print(f"PASS={len(tests) - failed} FAIL={failed}")
+            continue
+        # 人工观察脚本会用 [SKIP] + 退出码 0 表示「本次条件不满足」。
+        # 不能把它悄悄算成 PASS，否则汇总里的数字比实际跑过的多。
+        lines = output.rstrip().splitlines()
+        skip_lines = [line for line in lines if line.strip().startswith("[SKIP]")]
+        if skip_lines:
+            skipped += 1
+            print(f"SKIP {test.name}")
+            for line in skip_lines:
+                print(f"  {line.strip()}")
+            continue
+        print(f"PASS {test.name}")
+    print(f"PASS={len(tests) - failed - skipped} SKIP={skipped} FAIL={failed}")
     return 1 if failed else 0
 
 

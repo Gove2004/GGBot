@@ -46,6 +46,7 @@ def test_prompt_and_tools() -> None:
     for name, tool in visible.items():
         assert len(tool.description) <= 40, (name, tool.description)
     st.close()
+    shutil.rmtree(root, ignore_errors=True)
 
 
 async def _pipe_context() -> None:
@@ -88,6 +89,7 @@ async def _pipe_context() -> None:
     }], overflow=0)
     assert len(st.get_recent_messages(SYSTEM_SESSION_ID, 10)) == 1, "同一块只记一次"
     st.close()
+    shutil.rmtree(root, ignore_errors=True)
 
 
 def test_diary_write_and_query() -> None:
@@ -123,6 +125,7 @@ def test_diary_write_and_query() -> None:
     assert day_script._writes_of(st, day) == 0, "重新生成把当天已写次数归零"
     assert any("Gove" in b["event"] and "…" not in b["event"] for b in stored), stored
     st.close()
+    shutil.rmtree(root, ignore_errors=True)
 
 
 class _SeedStore:
@@ -183,6 +186,7 @@ async def _window() -> None:
     await pm.run_schedule("group:G", {"id": 1, "content": "到点看看"})
     assert pm.inbound.window_online
     storage.close()
+    shutil.rmtree(root, ignore_errors=True)
 
 
 def main() -> None:

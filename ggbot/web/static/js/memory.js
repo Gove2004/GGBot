@@ -59,7 +59,7 @@ function memCap() {
 function memHead(total, isSearch) {
   const l = state.memLimits || {};
   const base = isSearch
-    ? `检索 “${esc(state.memoryQuery)}” · ${state.memItems.length} 条结果`
+    ? `检索 “${state.memoryQuery}” · ${state.memItems.length} 条结果`
     : `共 ${total == null ? state.memItems.length : total} 条`;
   const limits = l.max_memories ? ` · 上限 ${l.max_memories}` : "";
   qs("#mem-total").textContent = base + limits;
@@ -158,8 +158,8 @@ if (typeof WS_BACK === "object") {
 /* 写入收进弹窗：中栏只留检索与列表，不再摆一整排输入框 */
 function openMemoryNew() {
   const lo = state.memImpMin == null ? 1 : state.memImpMin;
-  const hi = state.memImpMax == null ? 5 : state.memImpMax;
-  const picked = Math.min(hi, Math.max(lo, 3));
+  // 旧版中栏表单默认选最低档；这里不另造一个默认值，保持手写记忆的寿命不变
+  const picked = lo;
   openModal(
     "写入记忆",
     `<label class="field"><span>内容</span><textarea id="mem-add" rows="3" placeholder="例如：小明周五前要交稿"></textarea></label>
@@ -169,6 +169,7 @@ function openMemoryNew() {
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn primary" data-action="memory-add">写入</button>`
   );
+  qs("#mem-add")?.focus();
 }
 
 async function addMemory() {
@@ -177,7 +178,7 @@ async function addMemory() {
   if (!content) { toast("内容不能为空", "error"); return; }
   const body = {
     content,
-    importance: Number(qs("#mem-importance")?.value || 3),
+    importance: Number(qs("#mem-importance")?.value || state.memImpMin || 1),
   };
   const expires = qs("#mem-add-expires")?.value;
   if (expires) body.expires_at = expires;

@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
+from ggbot.core.auth import Permissions  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.llm.memory import MemoryStore  # noqa: E402
 from ggbot.web import server  # noqa: E402
@@ -140,7 +141,9 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
         storage.add_message(SID, "user", "u1", f"e2e message {i}", sender_name="小明",
                             attachments=attachments)
     memory = MemoryStore(cfg, storage, None)
-    app = server.create_app(cfg, storage, memory, Presence())
+    presence = Presence()
+    presence.perms = Permissions(cfg, storage)
+    app = server.create_app(cfg, storage, memory, presence)
 
     port = free_port()
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
@@ -164,6 +167,35 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.wait_for_selector("#app:not(.hidden)", timeout=10000)
             check("login", True)
 
+            # 记忆写入已收进弹窗：点新增 → 填内容 → 弹窗内提交 → 列表出现
+            page.click('.nav-item[data-page="memory"]')
+            wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
+            page.click('[data-action="memory-new"]')
+            page.wait_for_selector("#mem-add", timeout=5000)
+            mem_text = "e2e 面板弹窗写入的记忆"
+            page.fill("#mem-add", mem_text)
+            page.click('#modal-foot [data-action="memory-add"]')
+            page.wait_for_selector("#modal-root", state="hidden", timeout=10000)
+            mem_added = wait_for(
+                lambda: mem_text in page.locator("#mem-body").inner_text(), 10)
+            check("memory modal add", mem_added)
+
+            # 成员添加同样在弹窗里：openid + 备注名 + 等级 → 列表出现
+            page.click('.nav-item[data-page="permissions"]')
+            wait_for(lambda: "未登记成员默认" in page.locator("#perm-sub").inner_text(), 10)
+            page.click('[data-action="actor-new"]')
+            page.wait_for_selector("#actor-openid", timeout=5000)
+            actor_openid = "E2E_ACTOR_0001"
+            actor_name = "E2E成员"
+            page.fill("#actor-openid", actor_openid)
+            page.fill("#actor-name", actor_name)
+            page.select_option("#actor-level", "2")
+            page.click('#modal-foot [data-action="actor-add"]')
+            page.wait_for_selector("#modal-root", state="hidden", timeout=10000)
+            actor_added = wait_for(
+                lambda: actor_name in page.locator("#actor-body").inner_text(), 10)
+            check("actor modal add", actor_added)
+
             page.click('.nav-item[data-page="sessions"]')
             page.wait_for_selector("#session-detail .timeline-filter", timeout=10000)
             check("timeline filter visible", True)
@@ -179,7 +211,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             restored = wait_count(page, "#session-detail .timeline-item", lambda n: n == 200)
             check("timeline filter cleared", restored == 200, restored)
             check("timeline image attachment",
-                  images_loaded(page, "#session-detail .attach-image img"))
+                  wait_for(lambda: images_loaded(page, "#session-detail .attach-image img"), 10))
 
             page.click('[data-action="timeline-more"]')
             loaded = wait_count(page, "#session-detail .timeline-item", lambda n: n > 200)
@@ -192,7 +224,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("mobile detail visible", page.is_visible("#session-detail .chat"))
             check("mobile list hidden", not page.is_visible("#page-sessions .list-pane"))
             check("session image attachment",
-                  images_loaded(page, "#session-detail .attach-image img"))
+                  wait_for(lambda: images_loaded(page, "#session-detail .attach-image img"), 10))
 
             # 会话详情每页 100 条：230 条要点两次才能翻完
             for _ in range(3):

@@ -138,9 +138,15 @@
 .pane-head > div:first-child { min-width: 0; }
 .pane-head h2 { margin: 0; font-size: var(--fs-5); font-weight: 700; }
 .pane-head .card-sub { margin-top: 3px; }
-/* 日志抬头只留文件名与条数：路径太长时省略，不把「刷新」挤到下一行 */
+/* 日志抬头只留文件名与条数：文件名额先让位，条数保持单行，不把「刷新」挤到下一行 */
 .log-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.log-meta #log-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-meta #log-file {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.log-meta #log-count { flex: 0 0 auto; white-space: nowrap; }
+/* 自动/刷新在日志页始终并排：窄中栏里宁可让文件名先省略，也不让抬头长高 */
+#page-logs .pane-head .head-ops { flex-wrap: nowrap; }
 .list-pane > .search-input { margin: var(--s-3) var(--s-4) 0; width: auto; }
 .session-list {
   flex: 1; min-height: 0; overflow-y: auto;

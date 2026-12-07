@@ -32,7 +32,6 @@
   .actor-list { max-height: 420px; }
   .perm-tools { overflow: visible; }
   .tool-grid { column-count: 2; }
-  .mem-band { grid-template-columns: 42px minmax(0, 1fr); }
 }
 
 @media (max-width: 900px) {

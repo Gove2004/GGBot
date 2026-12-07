@@ -92,6 +92,8 @@ if (typeof WS_BACK === "object") {
 }
 /* 添加收进弹窗：中栏只留成员列表，不再把四个控件竖着摞在列表上方 */
 function openActorNew() {
+  // 等级下拉的 0..max 来自后端契约；数据还没回来时打开会得到空选项
+  if (state.maxLevel == null) { toast("成员数据还在加载", "error"); return; }
   openModal(
     "添加成员",
     `<label class="field"><span>openid</span><input id="actor-openid" class="input" placeholder="对方的 openid" autocomplete="off"></label>
@@ -101,6 +103,7 @@ function openActorNew() {
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn primary" data-action="actor-add">保存</button>`
   );
+  qs("#actor-openid")?.focus();
 }
 
 async function addActor() {
