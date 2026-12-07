@@ -1,6 +1,6 @@
 # 文档中心
 
-> GGBot 文档总入口。当前版本以 `ggbot/__init__.py` 的 `__version__` 为准（写作时为 **26.12.3**）。
+> GGBot 文档总入口。当前版本以 `ggbot/__init__.py` 的 `__version__` 为准（写作时为 **26.12.7**）。
 > 文档是代码的抄本：两者说法不一致时，以 `db/config.example.json`、`ggbot/core/config.py` 和实际代码为准。
 
 ---
