@@ -57,7 +57,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: pip
+          # Playwright 镜像里没有 lsb_release，setup-python 的 pip 缓存探测会直接报错；
+          # e2e 只有一次 pip install，省掉缓存比为了缓存再装 lsb-release 更干净。
+          cache: ""
 
       - name: 安装依赖
         run: |
