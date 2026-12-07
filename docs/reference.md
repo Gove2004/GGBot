@@ -1,6 +1,7 @@
 # 参考手册
 
-> 返回 [README](../README.md) 索引。配置全字段、行为参数、消息形态、Tool、权限、记忆、架构与目录。
+> 返回 [文档中心](index.md) · [README](../README.md)。配置全字段、行为参数、消息形态、Tool、权限、记忆、架构与目录。
+> 操作步骤看 [快速开始](quickstart.md) / [运维与部署](ops.md)；面板看 [Web 面板](web-panel.md)。
 
 ---
 
@@ -21,7 +22,8 @@
                    "cached_input_per_mtok": 0.04, "output_per_mtok": 8,
                    "peak_hours": ["09:00-12:00", "14:00-18:00"],
                    "peak_weekdays_only": true, "off_peak_multiplier": 0.5 },
-      "context": { "max_history_messages": 1024, "token_budget": 128000,
+      "context": { "max_history_messages": 1024, "history_slide_ratio": 0.5,
+                   "token_budget": 128000, "message_format": "pipe",
                    "archive_overflow_messages": 512, "archive_batch_messages": 64,
                    "archive_enabled": true }
     },
@@ -36,14 +38,21 @@
   },
   "memory": { "max_memories": 1024, "forget_after_days": 30,
               "sweep_every_writes": 50, "reconcile": true },
+  "life": { "enabled": true, "role": "neutral", "max_writes_per_day": 6 },
   "behavior": {
-    "presence": { "start_online": true,
-                  "online_duration_sec": 60, "offline_interval_sec": 600,
+    "presence": { "mode": "window", "start_online": true,
+                  "wake_interval_min": 60,
+                  "online_window_min": 1, "online_extend_per_turn_min": 1,
+                  "online_max_min": 60,
+                  "session_turn_gap_min_sec": 5, "session_turn_gap_max_sec": 10,
+                  "max_unread_per_turn": 8, "wake_on_private": true,
+                  "reply_gate_enabled": true, "stale_min": 120,
                   "wake_on_at_message": true, "wake_on_c2c": true,
                   "renew_on_reply": true, "renew_per_reply_sec": 30,
                   "renew_max_sec": 600,
                   "proactive_enabled": true, "proactive_per_minute": 6,
-                  "proactive_per_day": 1000 },
+                  "proactive_per_day": 1000,
+                  "self_names": "童心然", "wake_on_name": true },
     "backlog": { "max_scan_messages": 256, "online_max_messages": 16 },
     "reply": { "segment_gap_sec": 2, "debounce_sec": 5, "debounce_max_sec": 10 }
   },
@@ -57,7 +66,11 @@
 ```
 
 > 这份就是 `db/config.example.json` 加上注释；两处说法不一致时以模板和代码里的默认值为准。
-> `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）模板与面板「在线作息」卡都已带，默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板已带；旧配置缺这些键时启动自动回填默认值。
+> `behavior.presence` 里以 `mode` 分两套语义：`window`（默认）使用分钟键 `wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min`、轮转键 `session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` 与闸门键 `reply_gate_enabled` / `stale_min` / `wake_on_private`；`legacy` 才使用 `online_duration_sec` / `offline_interval_sec` / `renew_*`。两套键都留在模板里，切换模式不需要删字段。
+>
+> `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板都已带；旧配置缺这些键时启动自动回填默认值。
+>
+> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；`message_format` 决定历史消息格式：`pipe`（默认，`时间|会话|用户|消息`）或 `legacy`（旧三段式）。`life.enabled`（默认开）/ `life.max_writes_per_day`（默认 6）控制预写日记；`life.role` 是预留的角色设定键。
 
 请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking` 是 DeepSeek 扩展（`enabled` / `disabled`，经 `extra_body` 发送），不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
@@ -79,30 +92,36 @@
 
 | 机制 | 配置 | 说明 |
 |---|---|---|
-| 在线/离线作息 | `presence.online_duration_sec`（默认 60）/ `offline_interval_sec`（默认 600） | 每会话独立：定时上线、在线一段时间后下线；时长就是配置里那个数，不做随机浮动（原 ±抖动与首次上线随机错开已删：看不出区别，只让倒计时没法对表） |
-| 启动即在线 | `presence.start_online`（默认 true） | 进程重启后该会话的第一条消息直接上线接话，不再先压满一个离线周期（默认离线要等 10 分钟，重启后看起来像没反应）；配 false 恢复旧的离线积压语义 |
-| @唤醒 | `presence.wake_on_at_message` | 离线被@（本会话）→ 先读入离线积压（不含本条），本会话上线并立即回复该条 |
-| 喊名唤醒 | `presence.wake_on_name`（默认 true）+ `self_names`（默认「童心然」，逗号分隔） | 离线时正文提到她认得的名字（不@也算）→ 与@同一条唤醒路径上线（reason `wake-on-name`）；名字列表留空 = 关掉名字行为，只认@ |
-| 回复续期 | `presence.renew_on_reply` + `renew_per_reply_sec`（默认 30）/ `renew_max_sec`（默认 600） | **每真发出去一条消息**续期一次（默认 30s），本轮累计封顶 600s；一轮里发三条就是三次火热，连聊多轮也不累加（每轮重新计）。只向模型发一次请求不算续期——请求发出去不代表一会儿会说话，那时只把倒计时抬到「至少还有一份在线时长」（`keep_alive`），免得等回复的这几秒被判离线 |
-| 上线带积压 | `backlog.max_scan_messages`（默认 256） | 定时上线把离线待处理（`reply_state=waiting`，最多扫 256 条）读进上下文并置为已读，**只回最后一条**（其余不单独触发 LLM）；超出上限的旧消息同样置已读（不读入），不会永远挂在待处理 |
-| 在线批次 | `backlog.online_max_messages`（默认 16） | 在线抖动窗口最多保留 16 条，超出时最旧的几条只读不回（置已读并结束回复需求），避免一次处理过大批次 |
-| 抖动聚合 | `reply.debounce_sec`（默认 5）/ `debounce_max_sec`（默认 10） | 在线消息自批次首条起算一个 5–10s 随机窗口聚合（窗口内新消息并入同批，不重新计时；热闹群里固定窗口比真·debounce 更稳，不会被持续刷屏无限推迟回复），LLM 选择性回复（非每条必回） |
-| 分段发送 | `reply.segment_gap_sec` |正文通道遇到换行自动拆成多条，按间隔逐条发送（msg_seq 递增） |
+| 调度模式 | `presence.mode`（默认 `window`） | `window`：一个进程只有一个全局在线窗口，会话排队；`legacy`：回到逐会话上下线倒计时 |
+| 立即开窗 | `presence.wake_on_at_message` / `wake_on_private` / `wake_on_name` + `self_names` / 任务到点 | @ 本机器人、私聊消息、正文喊名字（默认「童心然」）、日程到点都会立即开窗；名字列表留空 = 不认名字，只认 @ |
+| 窗口时长 | `presence.online_window_min`（默认 1）/ `online_extend_per_turn_min`（默认 1）/ `online_max_min`（默认 60） | 开窗初始 1 分钟；每完成一次**会话回复**（真发出去一条）延长 1 分钟；单次开窗最长 60 分钟。不是每条消息都续，也不是每次模型请求都续 |
+| 自然唤醒 | `presence.wake_interval_min`（默认 60） | 离线时普通消息只入库；每隔 60 分钟尝试开一次窗。生成/读取预写日记后若处于睡眠时段，这次跳过 |
+| 会话轮转 | `presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec`（默认 5 / 10） | 窗口内每轮只处理一个会话，处理完随机等 5–10 秒再挑下一个；同一会话不并发 |
+| 每轮读几条 | `presence.max_unread_per_turn`（默认 8） | 每次挑中一个会话，最多把这 8 条待处理消息作为本轮输入 |
+| 回复闸门 | `presence.reply_gate_enabled`（默认 true）/ `stale_min`（默认 120） | 纯表情、纯收尾语（「嗯」「好的」「哈哈」等）整批跳过；最新一条已超过 120 分钟的积压也跳过，不白调模型。@ 与私聊不受闸门限制 |
+| 积压上限 | `backlog.max_scan_messages`（默认 256）/ `online_max_messages`（默认 16） | 离线积压读取与在线批次的上限；超出时更旧的消息置已读但不读入，不会永远挂在待处理 |
+| 分段发送 | `reply.segment_gap_sec` | 正文通道遇到换行自动拆成多条，按间隔逐条发送（msg_seq 递增） |
+| legacy 作息 | `presence.online_duration_sec`（默认 60）/ `offline_interval_sec`（默认 600）/ `renew_on_reply` + `renew_per_reply_sec` / `renew_max_sec` | 只在 `mode=legacy` 下生效：每会话独立定时上下线，每真发出一条消息续期 `renew_per_reply_sec`，本轮累计封顶 `renew_max_sec`；`start_online` 仍控制重启后首条消息是否直接上线 |
 
-> **会话隔离**：每个会话（每个群 / 每段私聊）是独立状态机——私聊被@只唤醒私聊会话，不会让群聊上线；A 群唤醒不影响 B 群；群聊积压只在本群上线时读入，不会跨群回复。离线倒计时/在线时长/抖动窗口均按会话独立计时。
+> **一个窗口，多个会话**：window 模式下进程只有一个在线窗口，所有群 / 私聊的待处理消息进同一张队列表。挑会话的顺序是：有 @ 或私聊的会话优先（P0），其次是最近 24 小时有过消息的（P1），最后是更旧的（P2）；同优先级里优先挑最久没被服务的。窗口到期时如果还有 @ / 私聊没轮到，5 秒后再开，不等下一个整点。
+>
+> legacy 模式下每个会话才是独立状态机：私聊被@只唤醒私聊，A 群唤醒不影响 B 群；两套模式共用同一个出站、上下文和记忆层，只是“什么时候处理”的调度不同。
 
-**状态机（每会话）**
+**状态机（window 模式，全局）**
 
 ```mermaid
 stateDiagram-v2
     [*] --> offline
-    offline --> online: 收到@消息 / 喊名字(唤醒) / 离线倒计时到期(默认600s) / 重启后本会话首条消息(启动上线)
-    offline --> offline: 普通消息入库积压(读入≤256条)
-    online --> online: 积压除最后一条置已读读入上下文→最后一条+在线消息5-10s随机抖动聚合→选择性回复<br/>每发出一条消息续期 +30s(本轮累计封顶600s)
-    online --> offline: 在线计时器到期(默认60s, 未续)
+    offline --> offline: 普通消息只入库（按会话挂 waiting）
+    offline --> online: @ / 私聊 / 喊名字 / 任务到点（立即）<br/>或唤醒间隔到期（默认 60min；睡眠时段跳过）
+    online --> online: 每 5–10s 挑一个会话 → 读≤8 条 → 回复闸门 → LLM 决策<br/>真发出回复则窗口 +1min（封顶 60min）
+    online --> offline: 窗口到期
+    offline --> online: 到期时仍有 @ / 私聊积压 → 5s 后再开
 ```
 
-**消息处理路径**：收到消息 → （有图片则先识图，替换为 `[图片]（描述）`）→ 归属会话 → 该会话离线？→ 入库挂待处理（`reply_state=waiting`，不调 LLM）；若本会话是进程重启后的第一条且 `start_online`（默认开）→ 直接上线，本条按在线流程聚合回复；若被@且 `wake_on_at_message`、或正文提到 `self_names` 且 `wake_on_name` → 先把旧积压置为已读读入上下文，再**立即被动回复本条** → 本会话上线。定时上线：把本会话积压（读入上限 256）除**最后一条**外置为已读读入上下文，最后一条投进在线抖动窗口当本轮话头回复（已读的历史会参与生成，所以 AI 知道离线期间聊了什么，回复时能接上语境；上线瞬间又来新消息会和它并成同一批次，不会对同一件事回两遍）。在线：5–10s 随机抖动窗口聚合（最多 16 条）→ 走 LLM 决策是否接话（一律先试被动回复，回满次数或锚点过期才主动发送，见下）→ 每真发出去一条固定续期 30s（本轮累计封顶 600s；只在等模型的那几秒保命，不算续期）。
+**消息处理路径（window 模式）**：收到消息 → （有图片则先识图，替换为 `[图片]（描述）`）→ 归属会话 → 用户消息入库挂 `reply_state=waiting` → 判断是否立即开窗：@ 且 `wake_on_at_message`、私聊且 `wake_on_private`、正文提到 `self_names` 且 `wake_on_name`、日程到点。开窗只是把窗口状态置为 online，不直接调模型；窗口内的 `tick`（2 秒一次）每 5–10 秒挑一个会话，取最多 `max_unread_per_turn` 条待处理消息，过回复闸门后交给 LLM。模型写出的正文由正文通道发出，发送成功给本窗口续期 1 分钟。离线期间普通消息不会唤醒窗口，只在每 `wake_interval_min` 分钟的自然唤醒时被读到。
+
+**legacy 模式**：定时上线把该会话积压（读入上限 256）除最后一条外置为已读读入上下文，最后一条投进在线抖动窗口当本轮话头回复；在线消息按 5–10 秒随机抖动窗口聚合（最多 16 条），每真发出一条消息续期 `renew_per_reply_sec`，本轮封顶 `renew_max_sec`。
 
 > **一条消息的两条时间线**（`messages` 表两列，v3 起表结构只有 `SCHEMA` 这一份，不再就地迁移旧库）：
 > - `read_state`：`unread` / `read` —— 有没有被读进上下文。用户消息进来就是未读，助手消息自己说的话直接算已读。
@@ -173,6 +192,8 @@ stateDiagram-v2
 | media | `generate_image` | Agnes 文生图，生成完直接发（L4 心腹）；带 `refs`（temp/ 或 `tool/emoji/` 里的图片）就是改图或跟风格 | `media/generate/config.json`（Agnes key、`image_size` / `image_ratio` / `max_refs`） |
 | emoji | `send_emoji` | 用一句话说明想表达什么（`query`），向量在素材库里找最贴的一张发出去；低于 `min_score` 就没有贴合的，改用说话 | `emoji/config.json`、`emoji/index.json`、`emoji/vectors.json`、`emoji/` 里的图片本体 |
 | emoji | `list_emoji` / `save_emoji` | 按同一套检索查看可用素材 / 收藏用户投喂的图（收藏时由识图自动写描述） | 与 `send_emoji` 同组（不单独启停） |
+| life | `diary_at` | 查某天某个时间在做什么（读预写日记） | 无默认配置；由 `life.*` 统一控制，`life.enabled=false` 时不下发 |
+| life | `diary_write` | 把刚发生的事写进今天的日记；受 `life.max_writes_per_day` 限制 | 同上（与 `diary_at` 同一开关） |
 | schedule | `schedule_add` | 排日程（L4 心腹）：到点按 `what` **真去做一件事**，不是念一句台词——那一轮会跑完整的模型 + 工具，能 `fetch` / `search` 查网页、`kv_get` / `kv_set` 比上次再决定要不要汇报。`when` 认 `+30m` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`，`repeat` 认 `daily` / `weekdays` / `weekly` / `monthly` / `every:30m`（不填就是一次性），`times` 只在填了 `repeat` 时生效（0 或不填=一直排到被取消）；到点就在排它的那个会话里说话，要知会谁把名字写进 `what` 就行 | `schedule/config.json`（巡检间隔、过期宽限、每会话在飞条数、最远天数、正文长度、`every:` 最短间隔、连着失败几次就停、周期项最多排几场、历史保留） |
 | schedule | `schedule_list` / `schedule_del` | 看本会话挂着哪些日程（默认只列待触发，带编号、「还有多久」，周期项带「每天/每30分…」与已跑几场，连着失败的带上次数与原因）/ 按编号或唯一关键词取消（置 `cancelled`，行仍留在历史里；周期项一取消就是整条停下；只能撤自己设的那条） | 与 `schedule_add` 同组（不单独启停） |
 | kvdb | `kv_set` / `kv_get` | 往全局键值库存一条 / 取一条（L2 普通，重启不丢；v3.7 起所有会话共用一本台账，不再按会话隔离）。键带日期就是时间序（`网站价格:2026-11-06`，日期先调 `time` 拿），`kv_set` 返回里带 `old`（被覆盖前的值），算增量不用再取一次；`found=false` 是没存过，不等于 0 | `kvdb/config.json`（整库键数上限、键/值长度、列表条数与截断） |
@@ -323,11 +344,11 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 | 等级 | 名称 | 默认可调用 |
 |---|---|---|
 | 0 | 禁止 | 消息直接丢弃，不回复、不入库 |
-| 1 | 受限 | `send_emoji`、`list_emoji`、`silence`、`memory_search`、`time` |
+| 1 | 受限 | `send_emoji`、`list_emoji`、`silence`、`memory_search`、`time`、`diary_at`、`diary_write` |
 | 2 | 普通 | 加上 `memory_add`、`save_emoji`、`search`、`fetch`、`send_voice`、`kv_set` / `kv_get` / `kv_list` / `kv_del`（键值库只是在本地表里写几行，不花钱也不越权） |
 | 3 | 特权 | 加上 `send_email`（发邮件）、`send_to`（跨会话主动带话） |
-| 4 | 心腹 | 加上 `generate_image`（生成要等、也真花钱）、`schedule_add` / `schedule_list` / `schedule_del`（到点跑的是完整一轮，会真发请求，也能替你把事做出去——收到心腹一档） |
-| 5 | 归属 | 默认与 4 相同，另加 `admin_manage`（调整他人等级）与 `bash`（在宿主机上跑命令）；可把任意工具门槛下调到 5 以下形成差异 |
+| 4 | 心腹 | 加上 `schedule_add` / `schedule_list` / `schedule_del`（到点跑的是完整一轮，会真发请求，也能替你把事做出去——收到心腹一档）；`generate_image` 的门槛也是 L4，但它不下发给模型（仅面板/运维） |
+| 5 | 归属 | 默认与 4 相同，另加 `admin_manage`（调整他人等级）与 `bash`（在宿主机上跑命令）；这两个也属于 `AI_HIDDEN`，只给运维用；可把任意工具门槛下调到 5 以下形成差异 |
 
 > 名字表与上下限只有 `ggbot/core/auth.py` 一处（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`）：面板的下拉、日志里的 `需要 L4` / `需要 永久锁`、`admin_manage` 的口语映射与它发给模型的等级说明、Web 改门槛的校验提示都从这一份拼出来，面板读的是 `page/tools` 与 `page/permissions` 带回的 `levels`。表里这些数只是文档抄本，代码里没有第二份。
 
@@ -341,7 +362,8 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 
 - **6 = 永久锁**：任何发送者都达不到，该工具不再出现在任何人的 schema 里，执行期也会拒绝——想恢复只能改回 1–5。
 - 门槛为 0 或 7 会被拒绝（`0` 不是封闭语义，封闭请用停用或 6）。
-- **上下文成本**：下发 `门槛 ≤ 5` 的全部启用工具（当前这一版全开是 16 个 schema），排序固定为 `(门槛, 分类, 名称)`，所以每个会话每一轮的 tools 数组逐字节一致——它和静态人设一起构成请求前缀，厂商的 prompt 缓存才复用得上。等级差异只体现在能不能调用，不影响列表内容。发正文的通道不是 Tool，不占 schema、也不参与等级判断——等级 1 照样能正常说话。
+- **上下文成本**：下发 `门槛 ≤ 5` 的全部启用工具（当前这一版全开是 **21 个 schema**：silence / send_to / memory_search / memory_add / send_voice / send_emoji / list_emoji / save_emoji / diary_at / diary_write / schedule_add / schedule_list / schedule_del / kv_set / kv_get / kv_list / kv_del / search / fetch / time / send_email），排序固定为 `(门槛, 分类, 名称)`，所以每个会话每一轮的 tools 数组逐字节一致——它和静态人设一起构成请求前缀，厂商的 prompt 缓存才复用得上。等级差异只体现在能不能调用，不影响列表内容。发正文的通道不是 Tool，不占 schema、也不参与等级判断——等级 1 照样能正常说话。
+- **`AI_HIDDEN`（不下发给模型）**：`generate_image`、`bash`、`admin_manage` 仍在代码与面板里，可以启停、改门槛，但不会进 tools 数组——生图是明显的 AI 能力，bash 与后台管理不是“人”会做的事。面板工具页把它们标成“仅运维”。
 
 ### 执行期授权
 
@@ -350,10 +372,11 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 ### 管理
 
 - **对话里管理（L5）**：归属者直接说“把小明设成特权”“让阿泽能画图”“拉黑小林”即可，`admin_manage` 会把口语映射成等级（0 禁止 / 1 受限 / 2 普通 / 3 特权 / 4 心腹 / 5 归属），并接受昵称、4 位 id 或完整 openid；重名返回候选不猜，不确定时先 `list` 看人、`help` 看六级能力与说法示例。工具内部再次校验 L5，且不能授予高于自己的等级、不能改动同级/更高成员（自己除外）；`revoke` 等同设为 0。等级 6 是永久锁，不在对话里开放。
-- **Web「工具与权限」页**：左栏是成员等级列表（成员从会话发言自动汇总，下拉直接改 0–5，立即生效并写入 `actors` 表；页面不提供手工添加），右栏是瀑布流工具卡片（完整说明 + 启停按钮 + 每张卡内的门槛下拉 1–6，第 6 档显示成契约里的 `locked_name`）；改成员等级与改工具门槛都会记一条 `Web 权限设置` 日志。
-- **`db/config.json → permissions`**：只有 `default_level`（未登记发送者的默认等级，默认 1：陌生人只能聊天，L2 的 search / fetch / emoji / memory 要显式提级）。没有 owners 引导：L5（归属）只能在面板权限页手动设置（`actors` 表），启动不写任何成员。
+- **Web「用户」页**：成员等级列表（成员从会话发言自动汇总，下拉直接改 0–5，立即生效并写入 `actors` 表），上方可按 openid + 备注名新建/更新；页面不提供批量导入。
+- **Web「工具」页**：按分类 chips 过滤的瀑布流工具卡片，每张卡有完整说明、启停按钮与门槛下拉 1–6（第 6 档显示成契约里的 `locked_name`）；`ai_facing=false` 的工具标“仅运维”。改成员等级与改工具门槛都会记 `Web 权限设置` 日志。
+- **`db/config.json → permissions`**：只有 `default_level`（未登记发送者的默认等级，默认 1：陌生人只能聊天，L2 的 search / fetch / emoji / memory 要显式提级）。没有 owners 引导：L5（归属）只能在面板「用户」页手动设置（`actors` 表），启动不写任何成员。
 - 成员等级存在 SQLite `actors` 表（openid / 昵称 / 等级 / 备注）：`--reset-chat` 保留等级；`--reset-db` 删库重建，所有成员等级都会清掉（包括你自己的 L5），需在面板重新设置。
-- 越权调用会打 WARNING 日志：`工具 generate_image 拒绝: 需要 L4，当前 小明/5401(L2)`（会话列同时标出群聊/私聊），便于排查。
+- 越权调用会打 WARNING 日志：`工具 schedule_add 拒绝: 需要 L4，当前 小明/5401(L2)`（会话列同时标出群聊/私聊），便于排查。
 
 ---
 
@@ -412,9 +435,18 @@ flowchart LR
     GW -->|"消息流/响应"| WEB
 ```
 
-数据流：QQ 事件 → 网关归一化 → 入站编排（权限闸门 → 入库 → 按该会话此刻的作息分流 / 在线抖动窗口聚合成一批）→ 发言决策（组装上下文 → LLM 自己决定说或调 `silence`）→ 出站（有还能用的锚点就被动回复，没有才问过主动频控闸门）→ 正文/媒体发送 → 结果与回执各自落库；全链路事件同步推送到 Web 面板。
+数据流：QQ 事件 → 网关归一化 → 入站（权限闸门 → 入库）→ window 模式的全局窗口：立即开窗（@/私聊/喊名/任务）或等唤醒间隔 → 窗口内每 5–10 秒挑一个会话、读最多 8 条 → 发言决策（组装上下文 → LLM 自己决定说或调 `silence`）→ 出站（有还能用的锚点就被动回复，没有才问过主动频控闸门）→ 正文/媒体发送 → 结果与回执各自落库；全链路事件同步推送到 Web 面板。legacy 模式把“全局窗口”换回逐会话作息与抖动聚合，其余不变。
 
-**核心循环**：一次请求 = `tools` 数组 + 首条 system（静态人设）——这两段跨会话逐字节一致，是厂商上下文缓存的前缀；后面才是最近 `max_history_messages`（默认 1024）条历史与本轮消息，每轮都换；长期记忆不自动注入，由模型调 `memory_search` 查。历史做了短期分层：当前会话的完整对话放在最靠近本轮的位置，其它会话只留用户消息当背景（不再把各群助手说的 `[我]` 混进来），中间用一条 system 提示标出「上面只作背景」。Tool 层由 LLM 的 function calling 实现，插件在项目根 `tool/<分类>/` 下自动发现，启用的工具不分等级一律下发。这一轮里四件事各有归属，细节不在这里复述：
+**核心循环**：一次请求 = `tools` 数组 + messages。`tools` 是全部启用的工具（21 个 schema，排序固定），与首条 system（静态人设）一起构成跨会话逐字节一致的前缀，厂商的 prompt 缓存才命中得了。messages 的实际顺序是：
+
+```
+system     人设（models.chat.system_prompt，留空用内置默认）
+system     当前预写日记块（life.enabled 时注入，不写入历史、不占窗口）
+history    全局合并历史（最近 max_history_messages 条，带 [时:分] + 群/用户标签）
+user       本轮新消息（或日程到点指令）
+```
+
+历史做了短期分层：保留时间顺序，去掉**其它会话的助手消息**（它们也标 `[我]`，最容易被误当成本会话说过的话）；如果当前会话已经被后面的别群消息挤到中间，在尾部重复最近一小段做衔接，并加一条 system 提示。长期记忆不自动注入，由模型调 `memory_search` 查。Tool 层由 LLM 的 function calling 实现，插件在项目根 `tool/<分类>/` 下自动发现，启用的工具不分等级一律下发。这一轮里四件事各有归属，细节不在这里复述：
 
 - **说话**：模型只有回复正文一条通道，运行时按行经 `ggbot/core/outbound.py` 代发；不想接话得显式调 `silence`（见「Tool 管理」与「关键行为」）。
 - **记账**：这批消息的 `reply_state`（已回 / 回复失败 / 没接话）+ `sends` 表里每一次发送尝试的回执（见「关键行为」的两条时间线）。
@@ -434,13 +466,14 @@ GGBot/
 │   ├── config.json      # 全局配置（QQ 凭据 / LLM / Embedding / 行为 / 存储 / Web；含密钥，gitignored）
 │   └── ggbot.db         # SQLite 持久化：会话/消息/被动回复锚点/发送回执/记忆/日程（运行时生成，gitignored）
 ├── tool/                # Tool 自包含目录：每个分类 = 代码 + config.json + 持久化数据（整目录可复制迁移）
-│   ├── core/            #   silence（显式收轮）+ bash（L5 归属专属的宿主机命令，config.json 管超时/输出上限/工作目录）
+│   ├── core/            #   silence（显式收轮）+ send_to（跨会话带话，L3）+ bash（L5 宿主机命令，仅运维不下发模型）
 │   ├── memory/          #   memory_add / memory_search（无配置，数据在 db/ggbot.db 的 memories 表）
 │   ├── emoji/           #   表情三件套 send_emoji / list_emoji / save_emoji：代码分三层（emoji.py 编排 + _emoji_store.py 文件 + _emoji_match.py 挑图）+ config.json（三份共用：限流、整库上限、检索阈值）+ index.json（素材清单+描述）+ 图片本体
 │   │                    #     vectors.json（向量缓存）与 usage.json（发过几次）同目录、运行时长出来的，gitignored
 │   ├── media/           #   富媒体两件套，各自一层数据目录
 │   │   ├── audio/       #     send_voice：config.json（MiMo key）+ voice_ref.wav（参考音频）
 │   │   └── generate/    #     generate_image：config.json（Agnes key、默认比例/尺寸/参考图上限）
+│   ├── life/            #   diary_at / diary_write（预写日记读取与改写；由 life.* 统一控制，无独立 config.json）
 │   ├── schedule/        #   schedule_add / schedule_list / schedule_del + _rule.py（when 与周期规则的唯一实现）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
 │   ├── kvdb/            #   kv_set / kv_get / kv_list / kv_del + _kv_store.py + config.json（每会话键数与长度上限、列表截断）+ kv.db（按键值库，gitignored）
 │   ├── web/             #   search / fetch：web.py 只留两个 Tool 壳，实现按域拆 _ssrf / _html / _fetch / _browser / _search / _quota（下划线开头不被工具发现扫到）+ config.json（元宝 api_key / mode / 每日次数 / 抓取上限）+ search_usage.json（当天用了几次，gitignored）
@@ -475,13 +508,15 @@ GGBot/
 │   │   ├── runtime_stats.py  # 本次启动内存统计（会话/收发/工具/LLM/token/费用，不落库）
 │   │   ├── outbox.py     #   出站：被动回复锚点账本 + 主动频控闸门 + 发送回执 + 富媒体来源判定
 │   │   ├── outbound.py   #   正文发送通道（模型的话由这里发出；不是 Tool，面板/统计里也不叫工具）
-│   │   └── presence/     #   消息流主循环，按职责切成七块，各块只依赖自己那一份知识、可单独测
-│   │       ├── manager.py    #     装配 + 生命周期（2s 一次 tick 翻作息）+ 面板状态快照 status()
-│   │       ├── state.py      #     在线作息：单会话上下线倒计时与续期（只有时间，不碰消息）
-│   │       ├── inbound.py    #     入站编排：权限闸门 → 入库 → 按作息分流 → 在线抖动窗口聚合
+│   │   └── presence/     #   消息流主循环，按职责切块，各块只依赖自己那一份知识、可单独测
+│   │       ├── manager.py    #     装配 + 生命周期（2s 一次 tick）+ 按 presence.mode 选 window / legacy + 面板快照
+│   │       ├── window.py     #     window 模式：全局在线窗口、会话排队（P0/P1/P2）、每轮读几条、回复闸门、睡眠判断
+│   │       ├── state.py      #     legacy 模式：单会话上下线倒计时与续期（只有时间，不碰消息）
+│   │       ├── inbound.py    #     legacy 模式：入站分流 → 在线抖动窗口聚合
 │   │       ├── decision.py   #     发言决策：说不说、走哪条通道、结果记回哪几列（回合内与日程共用一条出站）
-│   │       ├── context.py    #     上下文组装：静态人设 + 历史窗口（带时间/群/人标签）+ 本轮消息；记忆走工具
+│   │       ├── context.py    #     上下文组装：静态人设 + 当前预写日记 + 历史窗口 + 本轮消息；记忆走工具
 │   │       ├── archiver.py   #     满窗归档：把窗口最旧一段后台分批提炼进记忆并推进游标
+│   │       ├── day_script.py #     预写日记：生成 / 读取 / 当前块 / 睡眠判断（纯规则 + 日期种子，不调模型）
 │   │       └── defaults.py   #     兼容 shim：再导出 ggbot/prompts 的 SYSTEM_TEMPLATE / SCHEDULE_BLOCK
 │   ├── llm/
 │   │   ├── providers.py  #   模型角色 → OpenAI client（chat / embedding；单次请求，不重试不记账）

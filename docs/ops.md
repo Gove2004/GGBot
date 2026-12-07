@@ -1,6 +1,7 @@
 # 运维与部署
 
-> 返回 [README](../README.md) 索引。云服务器自动部署、日志与 Web 面板、CLI、回归验证与已知限制。
+> 返回 [文档中心](index.md) · [README](../README.md)。云服务器自动部署、日志与 Web 面板、CLI、回归验证与已知限制。
+> 本机开发环境与测试契约见 [开发指南](development.md)；出问题按 [故障排除](troubleshooting.md) 查。
 
 ---
 
@@ -107,17 +108,17 @@ unit 里有 `LimitNOFILE=65535`：systemd 拉起的服务 soft nofile 默认只�
 
 ## 验证
 
-离线回归跑 `python tests/run_regression.py`（自动发现 `tests/regression/test_*.py`，全绿时末尾打 `PASS=<n> FAIL=0`，数字就是脚本数，不用跟文档对表）；每个用例锁住了哪条行为、哪些场景还没覆盖，记在 `MEMORY.md` 的「验证约定」一节。
+离线回归跑 `.\.venv\Scripts\python.exe tests\run_regression.py`（Linux/macOS 用 `.venv/bin/python`；自动发现 `tests/regression/test_*.py`，全绿时末尾打 `PASS=<n> FAIL=0`，数字就是脚本数，不用跟文档对表）。用例契约（单例 120 秒超时、只认退出码与 `[FAIL]`）见 [开发指南](development.md)。
 
 浏览器冒烟需要先装 Playwright 与 Chromium（脚本自己起临时库和本机 uvicorn，不碰线上数据）：
 
-```bash
-python -m pip install playwright
-python -m playwright install chromium
-python tests/e2e/test_web_smoke.py
+```powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe tests\e2e\test_web_smoke.py
 ```
 
-覆盖登录 → 全局时间线「载入更早」→ 会话详情翻页 → 390px 手机断点列表/详情互斥。CI 的 `test.yml` 会单独跑这一项。
+覆盖登录 → 全局时间线首屏与「载入更早」→ 关键词筛选 → 附件图片解码 → 390px 手机断点下侧栏 / 列表 / 详情三级钻取（列表与详情互斥、返回列表）→ 会话详情翻页 → 无页面 JS 报错。CI 的 `test.yml` 会单独跑这一项。
 
 ---
 
@@ -134,3 +135,13 @@ python tests/e2e/test_web_smoke.py
 - 自动部署只在 Linux + systemd 这条路上验证过：unit 模板里写死的 `/root/GGBot` 会在装/部署时换成本机项目根，所以换目录不用改 unit，但 `DEPLOY_SSH_PATH` 得指对（渲染取的就是代码实际落地的那个目录）；`rsync --delete` 只保住在 `deploy/rsync-filter.txt` 里的运行时数据，服务器上手工放的其他文件会被清掉
 - 部署脚本没有真实的服务器可测：`tests/regression/test_deploy_scripts.py` 只验到语法、unit 渲染与比对、探活口径、排除清单和探测一致性这些离线可用的部分；`systemctl`/`journalctl`/`crontab` 的行为要真机跑一次才算
 - Web 面板为单令牌 + HttpOnly Cookie 鉴权，并带登录失败与每 IP API 限流；适合本机/内网。公网暴露请加 HTTPS 反向代理、设 `web.cookie_secure=true`，置 `web.trust_proxy=true` 后才能按 `X-Forwarded-For` 识别真实客户端 IP
+
+---
+
+## 相关文档
+
+- 字段与行为：[参考手册](reference.md)
+- 本机开发与测试契约：[开发指南](development.md)
+- 面板页面与 API：[Web 面板](web-panel.md)
+- 症状排查：[故障排除](troubleshooting.md)
+- 文档总入口：[文档中心](index.md)

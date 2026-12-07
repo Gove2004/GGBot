@@ -1,6 +1,7 @@
 # 快速开始
 
-> 返回 [README](../README.md) 索引。从零安装、填配置、启动，并完成 QQ 平台侧设置。
+> 返回 [文档中心](index.md) · [README](../README.md)。从零安装、填配置、启动，并完成 QQ 平台侧设置。
+> 字段全表看 [参考手册](reference.md)；面板操作看 [Web 面板](web-panel.md)。
 
 ---
 
@@ -43,10 +44,15 @@ Copy-Item db\config.example.json db\config.json
 | `memory.reconcile` | 否 | 写入前的取代判定开关（默认 true）；关掉则退回余弦去重直写 |
 | `models.vision.base_url` / `.api_key` / `.model` | 否 | 任意支持图片输入的 OpenAI 兼容多模态模型；留空沿用 `models.chat` 三项（同厂商直接可用），`enabled=false` 时图片只保留 `[图片]` 占位 |
 | `web.token` | 建议 | 面板登录令牌；公网部署请改成强随机字符串。留空时面板只允许监听 `127.0.0.1`，绑定 `0.0.0.0` 等对外地址会直接拒绝启动 |
-| `permissions.default_level` | 否 | 未登记发送者的默认等级（默认 1：陌生人只能聊天，L2 工具要显式提级）；成员等级只在面板权限页手动设置，没有配置侧引导 |
+| `permissions.default_level` | 否 | 未登记发送者的默认等级（默认 1：陌生人只能聊天，L2 工具要显式提级）；成员等级只在面板「用户」页手动设置，没有配置侧引导 |
 | `storage.public_base_url` | 否 | 仅超过 10MB 的本地媒体回退签名链接时需要 |
 | `storage.message_retention_days` | 否 | 消息保留天数（默认 0=关闭）；只清理**全局游标之前、已归档且非待处理**的消息，未归档与积压永不删除 |
 | `storage.max_messages` | 否 | 消息条数上限（默认 0=关闭）；与天数同时配置时取并集，同样只动已归档、非待处理的消息 |
+| `behavior.presence.mode` | 否 | `window`（默认，全局在线窗口）/ `legacy`（逐会话旧作息）。旧版 `online_duration_sec` / `offline_interval_sec` / `renew_*` 只在 legacy 下使用 |
+| `behavior.presence.wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min` | 否 | window 模式：离线时最多每 60 分钟尝试开窗；初始开窗 1 分钟，每完成一次会话回复 +1 分钟，单次封顶 60 分钟 |
+| `behavior.presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` / `stale_min` / `reply_gate_enabled` / `wake_on_private` | 否 | window 模式：会话之间 5–10 秒轮转、每轮最多读 8 条、超过 120 分钟的旧消息与纯表情/收尾语不打扰模型、私聊立即开窗 |
+| `life.enabled` / `life.max_writes_per_day` | 否 | 预写日记（默认开）与每天最多手写次数（默认 6）；生成时读最近记忆做种子，睡觉时段不主动开窗 |
+| `models.chat.context.history_slide_ratio` / `message_format` | 否 | 历史滑窗比例（模板 0.5，当前窗口按条数截断）与历史格式 `pipe`（时间/会话/用户/消息，默认）/ `legacy`；其余 context 键见参考手册 |
 
 四个模型角色（chat / aux / vision / embedding）都不绑定厂商：DeepSeek、OpenAI、通义、SiliconFlow、自建网关等只要兼容 OpenAI 接口，改对应 `base_url` / `api_key` / `model` 即可。`models.chat.request.thinking` 是 DeepSeek 扩展，不支持的厂商留空（不发该字段）。
 
@@ -56,7 +62,7 @@ Copy-Item db\config.example.json db\config.json
 
 - 各工具的 `config.json`（在工具自己的数据目录下）在首次运行时按代码里的 `default_config` 自动生成，新增字段自动补齐；模板见同目录 `config.example.json`。
 - 含密钥的工具配置（MiMo key、Agnes key、SMTP 授权码、元宝搜索 key）不入库；邮件收件人白名单、语音克隆、表情限流、搜索服务等可在 Web「工具」页或直接改配置文件；生图的比例与尺寸只改 `tool/media/generate/config.json`（面板工具页没有逐工具的参数编辑）。
-- **调用门槛**：每个工具的默认门槛写在代码里（`min_level`），可在该工具数据目录的 `config.json → levels` 单独覆盖（1–6，6 = 永久锁）；数据目录通常是分类目录（表情三件套共用 `tool/emoji/`、日程三件套共用 `tool/schedule/`、键值四件套共用 `tool/kvdb/`），没有共享配置的 tools 各自占一层（`tool/memory_add/`、`tool/memory_search/`）。发送者等级在 Web「工具与权限」页设置。详见「权限与工具门槛」。
+- **调用门槛**：每个工具的默认门槛写在代码里（`min_level`），可在该工具数据目录的 `config.json → levels` 单独覆盖（1–6，6 = 永久锁）；数据目录通常是分类目录（表情三件套共用 `tool/emoji/`、日程三件套共用 `tool/schedule/`、键值四件套共用 `tool/kvdb/`），没有共享配置的 tools 各自占一层（`tool/memory_add/`、`tool/memory_search/`）。发送者等级在 Web「用户」页设置，工具启停与门槛在「工具」页。详见 [参考手册](reference.md) 的「权限与工具门槛」。
 - 可选素材与凭据不入库。**部署时就定好的东西缺失 = 工具未启用**（不进下发列表）：生图要 `tool/media/generate/config.json → api_key`（Agnes AI），语音克隆要 MiMo `api_key` 且 `tool/media/audio/voice_ref.wav` 在位，联网搜索要 `tool/web/config.json → api_key`（元宝搜索控制台的「服务 API KEY」，`sk-` 开头）。**会随聊天长大的素材不做下发条件**：仓库自带 8 张初始表情（在 `tool/emoji/stickers/`，文件名就是描述兜底），`send_emoji` 默认就有图可挑；继续加图直接放 `tool/emoji/`（一个统一库，不分内置/收藏），手动放进去的图只有文件名兜底描述，挑图质量差，在面板「表情包」页点开补一句描述，或用 `save_emoji` 让识图自动写。
 
 ### 5. 启动
@@ -73,7 +79,16 @@ bash start_mac.command
 
 三个脚本行为一致：缺 `.venv` 就建（macOS/Linux 还在基础解释器被升级掉、venv 软链接失效时重建），都用 `import botpy, aiohttp, openai, fastapi, uvicorn, numpy, pysilk` 探测依赖，缺了才 `pip install -r requirements.txt`，都带 `--log-level DEBUG`。加依赖时这行探测要同步补模块名，否则环境缺包也会被判定"依赖齐全"，直到跑到对应工具才报错（`requirements.txt` 顶部有同样的提醒；探测模块名与 `requirements.txt` 一一对应，由 `tests/regression/test_deploy_scripts.py` 盯着）。只有 `start_linux.sh` 是后台：`nohup` 起进程、PID 打屏、`kill <PID>` 停止，控制台输出**每次启动覆盖**写入 `temp/logs/stdout.log`（只当启动失败的兜底，留档的一直是 `ggbot.log`）。`start_linux.sh` / `start_mac.command` 在版本库里带可执行位（Linux 上直接 `./start_linux.sh` 就能起），`deploy/` 下的脚本按 `bash deploy/xxx.sh` 调用、不需要可执行位；shell 脚本与 rsync 排除清单都钉成 LF 检出（`core.autocrlf=true` 的机器上也不会变成 CRLF——这两份文件都是给服务器上的 bash / rsync 读的）。
 
-启动后：QQ gateway 连接成功 → 群@消息触发 → 消息流（离线积压 / @唤醒 / 在线抖动聚合 / 选择性回复）。Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。
+启动后：QQ gateway 连接成功 → 消息只入库 → @ / 私聊 / 任务到点 / 唤醒间隔到了才开在线窗口（默认初始 1 分钟，每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5–10 秒挑一个会话处理，每轮最多读 8 条）→ 模型决定接不接话。
+
+Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。桌面是「侧栏 | 列表 | 详情」三栏，手机是侧栏 → 列表 → 详情三级钻取，详见 [Web 面板](web-panel.md)。
+
+跑测试与运维 CLI 也统一用项目 venv：
+
+```powershell
+.\.venv\Scripts\python.exe tests\run_regression.py
+.\.venv\Scripts\python.exe -m ggbot.cli stats
+```
 
 ---
 
