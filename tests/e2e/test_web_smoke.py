@@ -191,6 +191,22 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             mem_added = wait_for(
                 lambda: mem_text in page.locator("#mem-body").inner_text(), 10)
             check("memory modal add", mem_added)
+            # 选中态要挂在真正可聚焦的按钮上，读屏才会把当前项念出来
+            page.locator("#mem-body .mem-open").first.click()
+            check("memory aria-current", page.evaluate(
+                "document.activeElement"
+                " && document.activeElement.classList.contains('mem-open')"
+                " && document.activeElement.getAttribute('aria-current') === 'true'"))
+            check("memory no row aria-current",
+                  page.locator("#mem-body .mem-item[aria-current]").count() == 0)
+            check("memory detail", wait_for(
+                lambda: mem_text in page.locator("#memory-detail").inner_text(), 5))
+            # 编辑按钮也走 data-id：SQLite 主键是整数，不能被字符串比较挡住
+            page.click('#memory-detail [data-action="memory-edit"]')
+            page.wait_for_selector("#mem-edit-content", timeout=5000)
+            check("memory edit opens", mem_text in page.input_value("#mem-edit-content"))
+            page.click('#modal-foot [data-action="modal-close"]')
+            page.wait_for_selector("#modal-root", state="hidden", timeout=5000)
 
             # 日程页只喂会话下拉、不重画隐藏的会话列表；这里确认这条新路径能正常出页
             page.click('.nav-item[data-page="schedule"]')
@@ -243,6 +259,11 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.keyboard.press("Enter")
             check("logs keyboard", wait_for(
                 lambda: "e2e 日志二" in page.locator("#log-detail").inner_text(), 5))
+            # 筛选后 0 条命中也要说「命中 0」，不能退回成「最近 0 条」
+            page.fill("#log-q", "e2e 没有这条")
+            check("logs empty filter count", wait_for(
+                lambda: page.locator("#log-count").inner_text().startswith("命中 0"), 6))
+            page.fill("#log-q", "")
 
             # 成员添加同样在弹窗里：openid + 备注名 + 等级 → 列表出现
             page.click('.nav-item[data-page="permissions"]')

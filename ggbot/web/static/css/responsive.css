@@ -241,7 +241,7 @@
 }
 
 @media (hover: none) {
-  .row-actions, .schedule-ops { opacity: 1; }
+  .row-actions { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

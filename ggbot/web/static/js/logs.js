@@ -76,7 +76,8 @@ function renderLogs(d) {
 
   const shown = items.length;
   const hit = d.total != null ? d.total : shown;
-  qs("#log-count").textContent = hit > shown
+  // 带筛选时「最近 N 条」会误导：0 条命中不是最近 0 条，读数要说清楚是筛出来的
+  qs("#log-count").textContent = sess || q
     ? `命中 ${hit}，显示 ${shown}`
     : `最近 ${shown} 条`;
   state.logScope = scope;

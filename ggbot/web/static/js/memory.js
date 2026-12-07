@@ -72,10 +72,12 @@ function memRow(m) {
   const expire = m.expires_at
     ? `到期 ${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
     : "不过期";
-  return `<li class="mem-item" data-id="${esc(m.id)}"${state.memSel === m.id ? ' aria-current="true"' : ""}>
+  const current = state.memSel != null && String(m.id) === String(state.memSel)
+    ? ' aria-current="true"' : "";
+  return `<li class="mem-item" data-id="${esc(m.id)}">
     <div class="mem-stars"><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</div>
     <div class="mem-main">
-      <button class="mem-open" data-action="memory-view" data-id="${esc(m.id)}">${esc(m.content)}</button>
+      <button class="mem-open" data-action="memory-view" data-id="${esc(m.id)}"${current}>${esc(m.content)}</button>
       <div class="mem-meta muted small">命中 ${Number(m.hit_count) || 0} 次 · 安静 ${Number(m.quiet_days) || 0} 天 · ${expire}</div>
     </div>
   </li>`;
@@ -86,6 +88,10 @@ function paintMemories(items, total, isSearch) {
   state.memItems = items || [];
   state.memTotal = total;
   state.memIsSearch = !!isSearch;
+  // 筛选后原来选中的条目可能已经不在这批结果里：清掉选中，别让详情和列表各说各的
+  if (state.memSel && !state.memItems.some((x) => String(x.id) === String(state.memSel))) {
+    state.memSel = null;
+  }
   memHead(total, isSearch);
   memCap();
   const body = qs("#mem-body");
@@ -97,12 +103,17 @@ function paintMemories(items, total, isSearch) {
 
 /* 选中一条记忆：高亮列表行，右栏铺开详情；手机再推到详情层 */
 function openMemoryDetail(id) {
+  // 列表 data-id 和 SQLite 主键不一定是同一种类型：统一成字符串再比，否则详情永远找不到
+  id = String(id);
   state.memSel = id;
   qsa("#mem-body .mem-item").forEach((el) => {
     const on = el.dataset.id === id;
     el.classList.toggle("active", on);
-    if (on) el.setAttribute("aria-current", "true");
-    else el.removeAttribute("aria-current");
+    const btn = el.querySelector(".mem-open");
+    if (btn) {
+      if (on) btn.setAttribute("aria-current", "true");
+      else btn.removeAttribute("aria-current");
+    }
   });
   renderMemoryDetail();
   wsShow("memory");
@@ -111,7 +122,7 @@ function openMemoryDetail(id) {
 function renderMemoryDetail() {
   const pane = qs("#memory-detail");
   if (!pane) return;
-  const m = (state.memItems || []).find((x) => x.id === state.memSel);
+  const m = (state.memItems || []).find((x) => String(x.id) === String(state.memSel));
   if (!m) {
     pane.innerHTML = '<div class="detail-empty"><p>选择一条记忆查看详情</p></div>';
     return;
@@ -153,7 +164,8 @@ if (typeof WS_BACK === "object") {
     state.memSel = null;
     qsa("#mem-body .mem-item").forEach((el) => {
       el.classList.remove("active");
-      el.removeAttribute("aria-current");
+      const btn = el.querySelector(".mem-open");
+      if (btn) btn.removeAttribute("aria-current");
     });
     renderMemoryDetail();
   };
@@ -207,7 +219,7 @@ async function searchMemories() {
 }
 
 function openMemoryEdit(id) {
-  const item = state.memItems.find((x) => x.id === id);
+  const item = state.memItems.find((x) => String(x.id) === String(id));
   if (!item) return;
   openModal(
     "编辑记忆",

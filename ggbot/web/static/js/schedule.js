@@ -188,7 +188,7 @@ function patchScheduleRows(groups, now) {
     });
   });
   // 行内容变化（倒计时跨分钟、选中态）会换掉被聚焦的节点；把键盘焦点还回同一条。
-  if (focusId && !window.matchMedia("(max-width: 900px)").matches) {
+  if (focusId && !isMobile()) {
     const next = Array.from(body.querySelectorAll(".schedule-item"))
       .find((el) => el.dataset.id === focusId);
     if (next) next.focus();

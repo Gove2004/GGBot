@@ -103,13 +103,13 @@ function renderSessions() {
         ? '<span class="badge gray">记录</span>'
         : stateBadge(l.state);
     return `<button class="session-item${active ? " active" : ""}" data-action="session-view" data-sid="${esc(s.id)}">
-      <div class="session-top">${sessChip(s.id)}${badge}</div>
-      <div class="session-preview">${esc(preview)}</div>
-      <div class="session-meta">
+      <span class="session-top">${sessChip(s.id)}${badge}</span>
+      <span class="session-preview">${esc(preview)}</span>
+      <span class="session-meta">
         <span>${s.message_count || 0} 条</span>
         <span class="${s.waiting_count ? "warn" : ""}">${s.waiting_count || 0} 待处理</span>
         <span>${esc(fmtTs(s.last_ts || s.updated_at))}</span>
-      </div>
+      </span>
     </button>`;
   }).join("");
   if (!rows.length) list.innerHTML = '<div class="empty">暂无会话</div>';

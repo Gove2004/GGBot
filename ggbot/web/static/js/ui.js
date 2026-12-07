@@ -69,14 +69,14 @@ function openModal(title, body, foot) {
   if (first) first.focus();
 }
 
-function closeModal(resolveValue) {
+function closeModal(resolveValue = false) {
   qs("#modal-root").classList.add("hidden");
   const back = _modalReturnFocus;
   _modalReturnFocus = null;
   if (back && document.contains(back) && typeof back.focus === "function") back.focus();
   const r = state.confirmResolve;
   state.confirmResolve = null;
-  if (r && resolveValue !== undefined) r(resolveValue);
+  if (r) r(resolveValue);
 }
 
 function confirmAction(title, text, okLabel) {
