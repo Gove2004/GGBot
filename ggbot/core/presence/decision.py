@@ -36,6 +36,16 @@ class TurnDecider:
         self.archiver = archiver  # 满窗时交给它的归档
         self.executor = executor  # 工具执行器：agent 循环与正文通道都在这里
         self.outbox = outbox
+        # 同一会话同时只允许一个回合：窗口批次、@唤醒、日程三路可能并发，
+        # 交错会让锚点 msg_seq 被抢、回复乱序。锁只按会话隔离，不阻塞别的群。
+        self._session_locks: dict[str, asyncio.Lock] = {}
+
+    def _lock_for(self, sid: str) -> asyncio.Lock:
+        lock = self._session_locks.get(sid)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._session_locks[sid] = lock
+        return lock
 
     # ---------- 三条发言路径 ----------
 
@@ -47,21 +57,23 @@ class TurnDecider:
         与本地 proactive_per_minute/proactive_per_day 约束，被闸门拦下则本轮不回复。
         """
         sid = msgs[-1].get("session_id") or ""
-        ctx, blocked = self._open_turn(sid, msgs, st)
-        if ctx is None:
-            label = st.label if st else session_label(sid)
-            logger.debug("在线普通消息批次跳过回复（%s）%d 条", blocked, len(msgs),
-                         extra={"session": label})
-            return False
-        return await self._run_turn(msgs, ctx)
+        async with self._lock_for(sid):
+            ctx, blocked = self._open_turn(sid, msgs, st)
+            if ctx is None:
+                label = st.label if st else session_label(sid)
+                logger.debug("在线普通消息批次跳过回复（%s）%d 条", blocked, len(msgs),
+                             extra={"session": label})
+                return False
+            return await self._run_turn(msgs, ctx)
 
     async def reply_now(self, inbound: dict, st: SessionState | None = None) -> bool:
         """唤醒即时回复：单条消息直接走一个回合。"""
         sid = inbound.get("session_id") or ""
-        ctx, _blocked = self._open_turn(sid, [inbound], st)
-        if ctx is None:
-            return False
-        return await self._run_turn([inbound], ctx)
+        async with self._lock_for(sid):
+            ctx, _blocked = self._open_turn(sid, [inbound], st)
+            if ctx is None:
+                return False
+            return await self._run_turn([inbound], ctx)
 
     async def run_schedule(self, sid: str, schedule: dict,
                            st: SessionState | None = None) -> str:
@@ -82,23 +94,27 @@ class TurnDecider:
         if actor["level"] <= 0:
             logger.warning("日程 #%d 跑不了：创建者权限为禁止", rid, extra={"session": label})
             return "denied"
-        ctx, blocked = self._open_turn(sid, [], st)
-        if ctx is None:
-            logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
-            return "blocked"
-        try:
-            await self._agent_loop(sid, [], ctx, schedule=schedule)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("日程 #%d 执行失败: %s", rid, e, extra={"session": label})
-            return "error"
-        if ctx.get("sent_any"):
-            await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
-            return "sent"
-        if ctx.get("tool_error"):
-            logger.warning("日程 #%d 工具执行失败: %s", rid, ctx["tool_error"],
-                           extra={"session": label})
-            return "error"
-        return "silence"
+        async with self._lock_for(sid):
+            ctx, blocked = self._open_turn(sid, [], st)
+            if ctx is None:
+                logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked,
+                             extra={"session": label})
+                return "blocked"
+            try:
+                await self._agent_loop(sid, [], ctx, schedule=schedule)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("日程 #%d 执行失败: %s", rid, e, extra={"session": label})
+                # 已经发出去的那几段仍要推进锚点，否则下一轮从旧 seq 重发撞平台
+                await asyncio.to_thread(self.outbox.commit_anchor, sid, ctx)
+                return "error"
+            if ctx.get("sent_any"):
+                await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
+                return "sent"
+            if ctx.get("tool_error"):
+                logger.warning("日程 #%d 工具执行失败: %s", rid, ctx["tool_error"],
+                               extra={"session": label})
+                return "error"
+            return "silence"
 
     # ---------- 出站与回合 ----------
     def _open_turn(self, sid: str, msgs: list[dict],
@@ -134,6 +150,8 @@ class TurnDecider:
             await self._agent_loop(sid, msgs, ctx)
         except Exception as e:  # noqa: BLE001
             logger.warning("回复生成失败 n=%d: %s", len(msgs), e, extra={"session": label})
+            # 失败前已成功发出的段落要落锚点进度，避免下一轮复用同一个 msg_seq
+            await asyncio.to_thread(self.outbox.commit_anchor, sid, ctx)
             await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
             return False
         if ctx.get("sent_any"):

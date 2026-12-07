@@ -189,10 +189,31 @@ class Outbox:
         return ({"session_id": sid, "target": target, "scene": scene, "passive": passive,
                  "msg_id": anchor.get("msg_id") if passive else None,
                  "event_id": anchor.get("event_id") if passive else None,
+                 # 锚点进度单独记：降级主动时 msg_id 会被清掉，但这之前成功发过的
+                 # 被动序号仍要落账，否则下一轮会从同一个 seq 重发、被平台拒。
+                 "anchor_msg_id": anchor.get("msg_id") if passive else None,
+                 "anchor_next_seq": seq, "anchor_sent": False,
                  "msg_seq": seq}, None)
+
+    def commit_anchor(self, sid: str, ctx: dict) -> None:
+        """只提交已有的被动发送进度；本轮一条被动都没发成功时什么都不做。"""
+        if not ctx.get("anchor_sent"):
+            return
+        mid = ctx.get("anchor_msg_id") or ctx.get("msg_id")
+        if not mid:
+            return
+        scene = ctx.get("scene") or "group"
+        window, _cap = PASSIVE_WINDOWS.get(scene, PASSIVE_WINDOWS["group"])
+        self.storage.save_reply_anchor(
+            sid, str(mid), event_id=ctx.get("event_id"), scene=scene,
+            next_seq=int(ctx.get("anchor_next_seq") or ctx.get("msg_seq") or 1),
+            expires_at=_ts(window),
+        )
 
     def commit_turn(self, sid: str, ctx: dict) -> None:
         """这一轮发完了：锚点序号落账、主动计数落账、回执流水按上限瘦身。"""
+        # 先补记降级前已经用掉的被动序号，再走原来的整轮落账（兼容手动构造 ctx 的调用方）
+        self.commit_anchor(sid, ctx)
         self.anchors.commit(sid, ctx)
         if not ctx.get("passive"):
             self.gate.note(sid)

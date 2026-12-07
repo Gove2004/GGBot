@@ -17,6 +17,7 @@ status() 是 Web 面板要的那份快照（每秒一次的 GET /api/shell）。
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 from ggbot.core.auth import Permissions
@@ -30,6 +31,10 @@ from ggbot.core.presence.window import WindowOrchestrator
 
 TICK_SEC = 2.0
 """作息扫描间隔：上下线倒计时最粗的粒度，也让面板改完配置很快生效。"""
+MAX_TICK_BACKOFF_SEC = 30.0
+"""连续失败时的最大退避：存储短暂不可用时别把日志刷爆，也别永远不重试。"""
+
+logger = logging.getLogger("ggbot.presence")
 
 
 class PresenceManager:
@@ -77,9 +82,24 @@ class PresenceManager:
         await self.archiver.cancel_all()
 
     async def _loop(self) -> None:
+        """作息主循环：任何一次 tick 失败都不能让后台任务退出。
+
+        存储偶发 sqlite3.OperationalError / 锁超时只影响这一拍，记日志后继续；
+        连续失败按 2s→4s→8s… 退避，最多 30s，恢复后立刻回到正常节奏。
+        """
+        failures = 0
         while True:
-            await self.inbound.tick()
-            await asyncio.sleep(TICK_SEC)
+            try:
+                await self.inbound.tick()
+                failures = 0
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - 后台循环必须自愈
+                failures += 1
+                logger.exception("作息扫描失败（连续 %d 次）: %s", failures, e)
+            delay = TICK_SEC if not failures else min(
+                MAX_TICK_BACKOFF_SEC, TICK_SEC * (2 ** min(failures - 1, 4)))
+            await asyncio.sleep(delay)
 
     # ---------- 对外入口 ----------
 

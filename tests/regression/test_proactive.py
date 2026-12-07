@@ -258,12 +258,33 @@ def test_turn_sends_multiple_segments():
     print("OK: 一轮多条正文逐条续号，回执与锚点一起落账")
 
 
+def test_failure_commits_anchor_progress():
+    """第一条被动成功、第二条失败：降级清掉 msg_id 后，失败分支仍要推进锚点序号。"""
+    storage, ob = outbox()
+    user_msg(storage, "g7")
+    ctx, _ = ob.open_turn(SID, target="g_test", scene="group", msgs=[batch("g7", passive=True)])
+    # 模拟 outbound 成功发出一条被动后写下的进度，随后降级把发送参数清空
+    ctx["msg_seq"] = 2
+    ctx["anchor_sent"] = True
+    ctx["anchor_next_seq"] = 2
+    ctx["passive"] = False
+    ctx["msg_id"] = None
+    ctx["event_id"] = None
+    ctx["msg_seq"] = 1
+    ob.commit_anchor(SID, ctx)
+    row = storage.get_reply_anchor(SID, "g7")
+    assert row["next_seq"] == 2, row
+    storage.close()
+    print("OK: 失败分支推进已用到的锚点序号")
+
+
 def main():
     test_anchor_source()
     test_anchor_exhausted_and_expired()
     test_seq_survives_restart()
     test_proactive_gate()
     test_fallback_respects_gate()
+    test_failure_commits_anchor_progress()
     test_schedule_turn_uses_the_same_channel()
     test_turn_sends_multiple_segments()
     print("[PASS] proactive  锚点选择 / 回满与过期 / 跨重启续号 / 频控闸门 / 回合内外同一条出站")

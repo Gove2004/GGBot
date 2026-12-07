@@ -86,8 +86,12 @@ class Outbound:
         gap = max(0.0, float(reply_cfg.get("segment_gap_sec", 2) or 0))
         for i, seg in enumerate(segments):
             wire = self._apply_mentions(seg, ctx) if is_group else seg
-            await self._send_one(ctx, seg, wire, reference, extra)
+            via = await self._send_one(ctx, seg, wire, reference, extra)
             ctx["msg_seq"] = int(ctx.get("msg_seq") or 1) + 1
+            if via == "passive":
+                # 这一条确实走被动发出去了：把锚点进度同步到 ctx，失败分支也能落账
+                ctx["anchor_sent"] = True
+                ctx["anchor_next_seq"] = ctx["msg_seq"]
             note_sent(ctx)
             logger.info("发送: %s", clip(seg, 200), extra=extra)
             if sid:
@@ -98,7 +102,7 @@ class Outbound:
         return {"ok": True, "sent": display}
 
     async def _send_one(self, ctx: dict, seg: str, wire: str,
-                        reference: dict | None, extra: dict) -> None:
+                        reference: dict | None, extra: dict) -> str:
         """发一条正文：先按这一轮的身份发，被动被平台拒了就降级主动重发一次。
 
         每次尝试都在 sends 里落一行（含被拒的原因），「被动回复是不是过期了」查表即可，
@@ -110,8 +114,9 @@ class Outbound:
         try:
             await self.bot.send_text(ctx["target"], wire, ctx["scene"], ctx.get("msg_id"), seq,
                                      ctx.get("event_id"), display=seg, **kwargs)
-            await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=True,
-                                    via="passive" if passive else "proactive")
+            via = "passive" if passive else "proactive"
+            await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=True, via=via)
+            return via
         except Exception as e:  # noqa: BLE001
             if not passive:
                 await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=False,
@@ -145,6 +150,7 @@ class Outbound:
                                         via="fallback", detail=str(e2))
                 raise
             await asyncio.to_thread(self.outbox.record, ctx, kind="正文", ok=True, via="fallback")
+            return "fallback"
 
     def _parse_quote(self, content: str, ctx: dict) -> tuple[str, dict | None]:
         """解析开头的 [引用 关键词]：回查本会话消息并生成 QQ message_reference。"""
