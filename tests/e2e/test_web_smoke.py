@@ -103,6 +103,16 @@ def wait_count(page, selector, predicate, timeout=10.0):
     return page.locator(selector).count()
 
 
+def images_loaded(page, selector) -> bool:
+    """图片真的解码出来了：仅数 <img> 会把 404 / CSP 拦截 / 签名失效也算通过。"""
+    try:
+        return bool(page.locator(selector).evaluate_all(
+            "els => els.length > 0 && els.every(e => e.complete && e.naturalWidth > 0)"))
+    except Exception as exc:  # noqa: BLE001
+        print("  image eval failed:", exc)
+        return False
+
+
 failures = []
 
 
@@ -169,7 +179,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             restored = wait_count(page, "#session-detail .timeline-item", lambda n: n == 200)
             check("timeline filter cleared", restored == 200, restored)
             check("timeline image attachment",
-                  page.locator("#session-detail .attach-image img").count() == 1)
+                  images_loaded(page, "#session-detail .attach-image img"))
 
             page.click('[data-action="timeline-more"]')
             loaded = wait_count(page, "#session-detail .timeline-item", lambda n: n > 200)
@@ -182,14 +192,17 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("mobile detail visible", page.is_visible("#session-detail .chat"))
             check("mobile list hidden", not page.is_visible("#page-sessions .list-pane"))
             check("session image attachment",
-                  page.locator("#session-detail .attach-image img").count() == 1)
+                  images_loaded(page, "#session-detail .attach-image img"))
 
             # 会话详情每页 100 条：230 条要点两次才能翻完
             for _ in range(3):
-                if page.locator("#session-detail .chat").count() >= TOTAL:
+                prev = page.locator("#session-detail .chat").count()
+                if prev >= TOTAL:
                     break
                 page.click('[data-action="session-more"]')
-                page.wait_for_timeout(500)
+                # 条件等待新一页真正渲染出来，不用固定睡眠赌时间
+                wait_count(page, "#session-detail .chat",
+                           lambda n, t=min(prev + 100, TOTAL): n >= t, timeout=5)
             chats = wait_count(page, "#session-detail .chat", lambda n: n >= TOTAL)
             check("mobile session load older", chats == TOTAL, chats)
             check("no page errors", not errors, errors[:2])
