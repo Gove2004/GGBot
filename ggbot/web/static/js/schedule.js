@@ -73,11 +73,11 @@ function scheduleItem(r, now) {
   const left = r.status === "pending"
     ? (gap >= 0 ? `${scheduleSpan(gap)}后` : `过点 ${scheduleSpan(gap)}`)
     : `${scheduleSpan(gap)}${gap >= 0 ? "后" : "前"}`;
-  const ops = [
-    `<button class="btn ghost small" data-action="schedule-delete" data-id="${esc(r.id)}">删除</button>`,
-  ];
   const active = String(r.id) === String(state.scheduleSel) ? " active" : "";
-  return `<div class="schedule-item ${scheduleBucket(r, now)}${active}" data-action="schedule-view" data-id="${esc(r.id)}">
+  const current = active ? ' aria-current="true"' : "";
+  // 行本身只负责选中：role=button + tabindex，Enter/Space 走 events.js 的同一套键盘激活。
+  // 删除收在右栏详情里，行内不再嵌按钮，避免 role=button 里面再套一个可聚焦控件。
+  return `<div class="schedule-item ${scheduleBucket(r, now)}${active}" role="button" tabindex="0"${current} data-action="schedule-view" data-id="${esc(r.id)}">
     <div class="schedule-when">
       <div class="schedule-clock mono">${esc(scheduleDue(r.due_ts))}</div>
       <div class="schedule-gap muted">${esc(left)}</div>
@@ -86,7 +86,6 @@ function scheduleItem(r, now) {
       <div class="schedule-text">${esc(r.content)}</div>
       <div class="schedule-meta">${scheduleMeta(r)}</div>
     </div>
-    <div class="schedule-ops">${ops.join("")}</div>
   </div>`;
 }
 
@@ -112,7 +111,7 @@ function scheduleTimelineHtml() {
         <span class="badge gray">${esc(SCHEDULE_ORIGIN[b.origin] || b.origin || "计划")}</span>
       </span>
     </div>`).join("");
-  return `<div class="schedule-group">
+  return `<div class="schedule-group" data-schedule-timeline="1">
     <div class="schedule-group-head"><span class="badge gray">今天 · ${esc(state.scheduleDay || "")}</span>
       <span class="muted">${rows.length} 块 · 只记录不唤醒</span></div>
     <div class="plan-timeline">${items}</div>
@@ -130,10 +129,7 @@ function renderSchedulePage(d) {
   paintSchedules();
 }
 
-function paintSchedules() {
-  const now = Date.now() / 1000;
-  const items = state.scheduleItems;
-  const body = qs("#schedule-body");
+function scheduleGroups(items, now) {
   const groups = {};
   items.forEach((r) => {
     const k = scheduleBucket(r, now);
@@ -142,25 +138,83 @@ function paintSchedules() {
   // 「全部」视图里后端是按落定时间排历史的，混进待触发的行就没有方向了——每一堆自己按到期时间排
   ["overdue", "today", "week", "later"].forEach((k) =>
     groups[k] && groups[k].sort((a, b) => a.due_ts - b.due_ts));
-  const order = ["overdue", "today", "week", "later", "history"].filter((k) => groups[k] && groups[k].length);
-  const html = order.map((k) => {
-    const [label, tone] = SCHEDULE_GROUP_LABEL[k];
-    return `<div class="schedule-group">
-      <div class="schedule-group-head"><span class="badge ${tone}">${label}</span>
-        <span class="muted">${groups[k].length} 条</span></div>
-      ${groups[k].map((r) => scheduleItem(r, now)).join("")}
-    </div>`;
-  }).join("");
+  return ["overdue", "today", "week", "later", "history"]
+    .filter((k) => groups[k] && groups[k].length)
+    .map((k) => ({ key: k, label: SCHEDULE_GROUP_LABEL[k][0], tone: SCHEDULE_GROUP_LABEL[k][1],
+                   rows: groups[k] }));
+}
+
+function scheduleGroupHtml(g, now) {
+  return `<div class="schedule-group" data-bucket="${g.key}">
+    <div class="schedule-group-head"><span class="badge ${g.tone}">${g.label}</span>
+      <span class="muted">${g.rows.length} 条</span></div>
+    ${g.rows.map((r) => scheduleItem(r, now)).join("")}
+  </div>`;
+}
+
+function scheduleRenderedGroups(body) {
+  return Array.from(body.children).filter((el) =>
+    el.classList.contains("schedule-group") && el.dataset.bucket);
+}
+
+/* 轮询时结构没变就只换单行：分组、顺序、ID 全对齐才走增量，
+   新增/删除/跨堆移动仍然整块重建，避免把已经换组的数据拼错。 */
+function canPatchSchedule(groups, timeline) {
+  const body = qs("#schedule-body");
+  if (!body || !groups.length) return false;
+  const timelineEl = body.querySelector("[data-schedule-timeline]");
+  if ((timelineEl ? timelineEl.outerHTML : "") !== timeline) return false;
+  const rendered = scheduleRenderedGroups(body);
+  if (rendered.length !== groups.length) return false;
+  return groups.every((g, i) => {
+    const el = rendered[i];
+    if (el.dataset.bucket !== g.key) return false;
+    const rows = Array.from(el.children).filter((x) => x.classList.contains("schedule-item"));
+    return rows.length === g.rows.length
+      && rows.every((row, j) => String(row.dataset.id) === String(g.rows[j].id));
+  });
+}
+
+function patchScheduleRows(groups, now) {
+  const body = qs("#schedule-body");
+  const focusRow = document.activeElement && document.activeElement.closest(".schedule-item");
+  const focusId = focusRow ? focusRow.dataset.id : "";
+  const rendered = scheduleRenderedGroups(body);
+  groups.forEach((g, i) => {
+    const rows = Array.from(rendered[i].children).filter((x) => x.classList.contains("schedule-item"));
+    g.rows.forEach((r, j) => {
+      const html = scheduleItem(r, now);
+      if (rows[j].outerHTML !== html) rows[j].outerHTML = html;
+    });
+  });
+  // 行内容变化（倒计时跨分钟、选中态）会换掉被聚焦的节点；把键盘焦点还回同一条。
+  if (focusId && !window.matchMedia("(max-width: 900px)").matches) {
+    const next = Array.from(body.querySelectorAll(".schedule-item"))
+      .find((el) => el.dataset.id === focusId);
+    if (next) next.focus();
+  }
+}
+
+function paintSchedules() {
+  const now = Date.now() / 1000;
+  const items = state.scheduleItems;
+  const body = qs("#schedule-body");
+  const groups = scheduleGroups(items, now);
   const timeline = scheduleTimelineHtml();
-  const bodyHtml = timeline + (html || (timeline ? "" : `<div class="empty">${
-    qs("#schedule-session").value || qs("#schedule-q").value.trim()
-      ? "这个筛选下没有日程"
-      : "还没有日程（对机器人说「五分钟后提醒我…」或「每天 18 点看看这个网站有没有变化」就会挂上）"
-  }</div>`));
-  // 每秒轮询都会重画这张列表：不记一下滚动位置，读到一半就被弹回顶部
-  const top = body.scrollTop;
-  body.innerHTML = bodyHtml;
-  body.scrollTop = top;
+  // 每 5 秒轮询都会走这里：结构不变就只补变化的行，翻历史时不会被整棵 DOM 打断
+  if (canPatchSchedule(groups, timeline)) {
+    patchScheduleRows(groups, now);
+  } else {
+    const html = groups.map((g) => scheduleGroupHtml(g, now)).join("");
+    const bodyHtml = timeline + (html || (timeline ? "" : `<div class="empty">${
+      qs("#schedule-session").value || qs("#schedule-q").value.trim()
+        ? "这个筛选下没有日程"
+        : "还没有日程（对机器人说「五分钟后提醒我…」或「每天 18 点看看这个网站有没有变化」就会挂上）"
+    }</div>`));
+    const top = body.scrollTop;
+    body.innerHTML = bodyHtml;
+    body.scrollTop = top;
+  }
   renderScheduleDetail();
 
   const s = state.scheduleStats;
@@ -190,7 +244,10 @@ function renderScheduleDetail() {
   if (!pane) return;
   const r = (state.scheduleItems || []).find((x) => String(x.id) === String(state.scheduleSel));
   if (!r) {
-    pane.innerHTML = '<div class="detail-empty"><p>选择一条日程查看详情</p></div>';
+    const html = '<div class="detail-empty"><p>选择一条日程查看详情</p></div>';
+    if (state.scheduleDetailHtml === html) return;
+    state.scheduleDetailHtml = html;
+    pane.innerHTML = html;
     return;
   }
   const now = Date.now() / 1000;
@@ -203,7 +260,7 @@ function renderScheduleDetail() {
     : "不重复";
   const fail = Number(r.fail_count) > 0
     ? `<p class="badge fail">失败 ${esc(r.fail_count)} 次${r.last_error ? ` · ${esc(r.last_error)}` : ""}</p>` : "";
-  pane.innerHTML = `<div class="detail-inner">
+  const html = `<div class="detail-inner">
     <div class="detail-head">
       <div>
         <div class="detail-title">日程 #${esc(r.id)}</div>
@@ -226,6 +283,20 @@ function renderScheduleDetail() {
       ${fail}
     </div>
   </div>`;
+  if (state.scheduleDetailHtml === html) return;
+  state.scheduleDetailHtml = html;
+  // 轮询只改倒计时那一小段时，别把正在读的详情滚动位置和删除按钮焦点重置掉
+  const oldScroll = pane.querySelector(".detail-scroll");
+  const scrollTop = oldScroll ? oldScroll.scrollTop : 0;
+  const focusAction = pane.contains(document.activeElement) && document.activeElement.dataset
+    ? (document.activeElement.dataset.action || "") : "";
+  pane.innerHTML = html;
+  const nextScroll = pane.querySelector(".detail-scroll");
+  if (nextScroll) nextScroll.scrollTop = scrollTop;
+  if (focusAction) {
+    const next = pane.querySelector(`[data-action="${focusAction}"]`);
+    if (next) next.focus();
+  }
 }
 
 if (typeof WS_BACK === "object") {

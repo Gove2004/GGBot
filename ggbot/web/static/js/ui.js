@@ -54,13 +54,18 @@ function trapModalFocus(event) {
 }
 
 function openModal(title, body, foot) {
-  // 记住触发弹窗的控件，关闭后把焦点还回去；弹窗内优先落到第一个输入控件
+  // 记住触发弹窗的控件，关闭后把焦点还回去；弹窗内优先落到第一个输入控件。
+  // 没有输入控件时，确认弹窗先落「取消」——初始焦点不该落在右上角关闭按钮或危险操作上。
   if (qs("#modal-root").classList.contains("hidden")) _modalReturnFocus = document.activeElement;
   qs("#modal-title").textContent = title;
   qs("#modal-body").innerHTML = body || "";
   qs("#modal-foot").innerHTML = foot || "";
   qs("#modal-root").classList.remove("hidden");
-  const first = qs("#modal-body").querySelector("input, textarea, select") || _modalFocusables()[0];
+  const fields = qs("#modal-body").querySelector("input, textarea, select");
+  const footEl = qs("#modal-foot");
+  const safe = footEl.querySelector('[data-action="confirm-no"]');
+  const primary = footEl.querySelector(".btn:not(.ghost)") || footEl.querySelector(".btn");
+  const first = fields || safe || primary || _modalFocusables()[0];
   if (first) first.focus();
 }
 

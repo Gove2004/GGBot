@@ -155,9 +155,9 @@
   .table td.msg { max-width: 220px; }
   .table td .badge { white-space: nowrap; }
   #page-dash .table th:nth-child(5), #page-dash .table td:nth-child(5) { display: none; }
-  /* 日程行：钟点那一格挤不进三列布局，改成整行占满、正文与按钮再并排 */
+  /* 日程行：钟点那一格挤不进两列布局，改成整行占满；行内只有选中，删除在右栏 */
   #page-schedule .schedule-body { max-height: none; }
-  #page-schedule .schedule-item { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
+  #page-schedule .schedule-item { grid-template-columns: minmax(0, 1fr); gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
   #page-schedule .schedule-when { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s-2); }
   #page-schedule .schedule-gap { margin-top: 0; }
   #page-schedule .schedule-meta { gap: 6px; }

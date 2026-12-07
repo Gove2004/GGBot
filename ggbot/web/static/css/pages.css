@@ -354,7 +354,7 @@ tr:hover .row-actions { opacity: 1; }
 }
 .schedule-item {
   position: relative;
-  display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center;
+  display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--s-3); align-items: center;
   padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); margin-bottom: var(--s-1);
   border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
   background: var(--panel-solid);
@@ -376,8 +376,6 @@ tr:hover .row-actions { opacity: 1; }
 .schedule-main { min-width: 0; }
 .schedule-text { overflow-wrap: anywhere; line-height: 1.5; }
 .schedule-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
-.schedule-ops { display: flex; align-items: center; gap: 6px; justify-content: flex-end; opacity: .78; transition: opacity .15s; }
-.schedule-item:hover .schedule-ops { opacity: 1; }
 .schedule-foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
 .schedule-foot .muted { font-variant-numeric: tabular-nums; }
 
@@ -803,10 +801,9 @@ tr:hover .row-actions { opacity: 1; }
 #page-logs .log-scope { padding: 0 var(--s-4) var(--s-3); }
 .log-detail-pre { margin: 0; font-family: var(--mono); font-size: var(--fs-3); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 
-/* 日程：中栏行点击看详情；删除统一收进右栏 */
+/* 日程：中栏行只负责选中，删除统一收进右栏 */
 #page-schedule .schedule-body { flex: 1; min-height: 0; max-height: none; }
 #page-schedule .schedule-item { grid-template-columns: 82px minmax(0, 1fr); cursor: pointer; }
-#page-schedule .schedule-ops { display: none; }
 #page-schedule .schedule-item.active { border-color: var(--border-hover); background: var(--panel-2); }
 #page-schedule .schedule-foot { padding: 0 var(--s-4); }
 #page-schedule #schedule-tip { padding: 0 var(--s-4) var(--s-3); }

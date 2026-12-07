@@ -128,6 +128,10 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
     cfg = Cfg(work)
     storage = Storage(cfg.db_path)
     storage.get_or_create_session(SID, "group")
+    due = int(time.time()) + 7200
+    schedule_id = storage.add_schedule(
+        "task", "user", "e2e 日程键盘", due, due, None, "session", SID,
+        "u1", "小明", "e2e 日程键盘", "", 1, True, "public", "user")
     cfg.log_file.write_text(
         "2026-12-07 12:00:00,000 | INFO  | 系统#0000  | e2e 日志一\n", encoding="utf-8")
     png = work / "emoji" / "pixel.png"
@@ -194,6 +198,35 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("schedule page", page.locator("#schedule-count").inner_text().startswith("在排"))
             check("schedule session options",
                   page.locator("#schedule-session option").count() >= 2)
+
+            # 日程行本身负责选中：role=button + Enter 可开详情；删除只在右栏，行内不再嵌按钮
+            row = page.locator("#schedule-body .schedule-item").first
+            check("schedule row semantics",
+                  row.get_attribute("role") == "button"
+                  and row.get_attribute("tabindex") == "0"
+                  and page.locator("#schedule-body .schedule-item button").count() == 0)
+            row.focus()
+            page.keyboard.press("Enter")
+            check("schedule keyboard", wait_for(
+                lambda: "e2e 日程键盘" in page.locator("#schedule-detail").inner_text(), 5))
+            check("schedule aria-current",
+                  page.locator("#schedule-body .schedule-item[aria-current='true']").count() == 1)
+
+            # 轮询只换变化的那一行：正文更新后焦点仍在同一条，不整块重画
+            page.locator("#schedule-body .schedule-item").first.focus()
+            storage.update_schedule(schedule_id, content="e2e 日程键盘（已改）")
+            check("schedule incremental", wait_for(
+                lambda: "已改" in page.locator("#schedule-body").inner_text(), 10))
+            check("schedule poll keeps focus",
+                  page.evaluate("document.activeElement && document.activeElement.dataset.id")
+                  == str(schedule_id))
+
+            # 确认弹窗没有输入框时，初始焦点应在「取消」，而不是右上角关闭或危险按钮
+            page.click('#schedule-detail [data-action="schedule-delete"]')
+            page.wait_for_selector("#modal-root:not(.hidden)", timeout=5000)
+            check("confirm initial focus",
+                  page.evaluate("document.activeElement.getAttribute('data-action')") == "confirm-no")
+            page.click('#modal-foot [data-action="confirm-no"]')
 
             # 日志页：追加一行后轮询只补尾部，旧行不重复画
             page.click('.nav-item[data-page="logs"]')
