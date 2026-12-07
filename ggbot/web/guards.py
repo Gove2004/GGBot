@@ -36,7 +36,8 @@ RATE_MAP_MAX = 2048
 # 安全响应头（无内联脚本/样式，前端全部走 /static）
 CSP = (
     "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; "
-    "form-action 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+    # img-src 额外放行 https：temp 过期后附件视图会退回 QQ 平台外链图
+    "form-action 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; "
     "connect-src 'self'; font-src 'self'"
 )
 

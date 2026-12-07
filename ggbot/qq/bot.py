@@ -31,6 +31,9 @@ from ggbot.util.logging_setup import clip
 from ggbot.util.media import attach_marker, human_size, media_id, media_kind_label
 from ggbot.util.session import oid4, session_label
 
+MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
+"""单个附件下载硬上限：异常大文件或恶意 URL 不能把内存/磁盘拖垮。"""
+
 logger = logging.getLogger("ggbot.bot")
 
 # QQ 群消息 @ 人/机器人：content 内嵌 <@openid>（openid 为 32 位十六进制）
@@ -484,14 +487,14 @@ class QQBot(botpy.Client):
                     # 落地名 = 毫秒 + 附件短标识：与正文占位符 [图片 xxxx] 同一段，肉眼可对齐
                     stem = media_id(a.filename) or Path(a.filename or "file").stem or "file"
                     fname = f"{int(time.time() * 1000)}_{stem}{Path(a.filename or 'file').suffix}"
-                    data = await self._http_get(a.url)
                     p = self.cfg.media_dir(sub) / fname
-                    p.write_bytes(data)
+                    # 流式落盘：不再先 r.read() 整包进内存，写盘也不阻塞事件循环
+                    total = await self._download_to(a.url, p, MAX_ATTACHMENT_BYTES)
                     rec["local_path"] = str(p)
                     note = ""
                     if sub == "voice" and not rec["asr_text"]:
                         note = "（平台未给转写，正文只保留标记）"
-                    logger.info("富媒体落地 %s/%s %s%s", sub, p.name, human_size(len(data)), note,
+                    logger.info("富媒体落地 %s/%s %s%s", sub, p.name, human_size(total), note,
                                 extra={"session": sid})
                 except Exception as e:  # noqa: BLE001
                     logger.warning("富媒体下载失败 %s: %s", a.filename, e, extra={"session": sid})
@@ -536,11 +539,32 @@ class QQBot(botpy.Client):
         return removed
 
     @staticmethod
-    async def _http_get(url: str) -> bytes:
+    async def _download_to(url: str, path: Path, max_bytes: int) -> int:
+        """流式下载到 path，超过 max_bytes 直接中止并清理半截文件。"""
+        total = 0
         async with aiohttp.ClientSession() as s:
             async with s.get(url, timeout=aiohttp.ClientTimeout(total=60)) as r:
                 r.raise_for_status()
-                return await r.read()
+                try:
+                    declared = int(r.headers.get("Content-Length") or 0)
+                except ValueError:
+                    declared = 0
+                if declared and declared > max_bytes:
+                    raise RuntimeError(
+                        f"附件超过 {max_bytes // 1048576}MB 上限（{declared} bytes）")
+                f = await asyncio.to_thread(path.open, "wb")
+                try:
+                    async for chunk in r.content.iter_chunked(64 * 1024):
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise RuntimeError(f"附件超过 {max_bytes // 1048576}MB 上限")
+                        await asyncio.to_thread(f.write, chunk)
+                except Exception:
+                    await asyncio.to_thread(f.close)
+                    await asyncio.to_thread(path.unlink, True)
+                    raise
+                await asyncio.to_thread(f.close)
+        return total
 
     # ---------- 发送 ----------
 

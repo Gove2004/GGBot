@@ -131,18 +131,43 @@ class ToolRuntime:
     # ---------- 发送 ----------
 
     async def send_media(self, ctx: dict, file_type: int, source: str, label: str) -> dict:
-        seq = ctx.get("msg_seq") or 1
-        ok, detail = await self.bot.upload_and_send_media(
-            ctx["target"], ctx["scene"], file_type, source, ctx.get("msg_id"), seq
-        )
         sid = ctx.get("session_id")
         extra = {"session": session_label(sid)}
+        seq = int(ctx.get("msg_seq") or 1)
+        passive = bool(ctx.get("msg_id"))
+        ok, detail = await self.bot.upload_and_send_media(
+            ctx["target"], ctx["scene"], file_type, source,
+            ctx.get("msg_id") if passive else None, seq
+        )
+        via = "passive" if passive else "proactive"
+        if not ok and passive:
+            # 表情/语音和正文一样：被动失败先降级主动，别出现「文字发了、表情没发」
+            await asyncio.to_thread(self.outbox.record, ctx, kind=label, ok=False,
+                                    via="passive", detail=detail)
+            blocked = self.outbox.gate.block_reason(sid)
+            ctx["passive"] = False
+            ctx["msg_id"] = None
+            ctx["event_id"] = None
+            ctx["msg_seq"] = 1
+            if blocked:
+                await asyncio.to_thread(self.outbox.record, ctx, kind=label, ok=False,
+                                        via="fallback", detail=blocked)
+                logger.warning("被动发送%s失败且主动被拦（%s），本条放弃", label, blocked,
+                               extra=extra)
+                return {"ok": False, "error": f"被动发送{label}失败，降级主动被拦：{blocked}"}
+            logger.warning("被动发送%s失败，降级主动发送: %s", label, detail, extra=extra)
+            ok, detail = await self.bot.upload_and_send_media(
+                ctx["target"], ctx["scene"], file_type, source, None, 1)
+            via = "fallback"
         await asyncio.to_thread(self.outbox.record, ctx, kind=label, ok=ok,
-                                detail="" if ok else detail)
+                                via=via, detail="" if ok else detail)
         if not ok:
             logger.warning("发送%s失败: %s", label, detail, extra=extra)
             return {"ok": False, "error": detail}
-        ctx["msg_seq"] = seq + 1
+        ctx["msg_seq"] = (1 if via == "fallback" else seq) + 1
+        if via == "passive":
+            ctx["anchor_sent"] = True
+            ctx["anchor_next_seq"] = ctx["msg_seq"]
         note_sent(ctx)
         if sid:
             # 发送在事件循环里，入库走线程：SQLite 写不能卡住收发
