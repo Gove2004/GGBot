@@ -775,6 +775,7 @@ tr:hover .row-actions { opacity: 1; }
   list-style: none; margin: 0; padding: var(--s-2) 0;
   display: flex; flex-direction: column;
 }
+.mem-list .empty { padding: 34px 0; text-align: center; color: var(--faint); font-size: var(--fs-2); }
 .mem-item {
   display: flex; align-items: flex-start; gap: var(--s-2);
   padding: 8px var(--s-3); border-radius: var(--radius-sm);
