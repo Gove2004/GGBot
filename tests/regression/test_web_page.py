@@ -258,6 +258,8 @@ poll = read_js("poll.js")
 assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一次"
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
 assert "tick % 5 !== 0" in poll, "日志页带筛选时没有降频，仍在每秒回溯 2MB"
+assert 'qs("#log-level").value !== "DEBUG"' in poll, \
+    "等级门槛也是筛选，没算进日志页降频条件"
 print(f"[PASS] 轮询：shell 1s + {live}")
 
 # ---- 8) memory.js：记忆平铺，不显示类别/归属；超限提示只看整库这一条上限 ----
