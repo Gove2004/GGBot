@@ -168,6 +168,9 @@ class ToolRuntime:
         if via == "passive":
             ctx["anchor_sent"] = True
             ctx["anchor_next_seq"] = ctx["msg_seq"]
+        elif sid:
+            # 与正文同口径：主动媒体也是一条主动消息，按条计入频控
+            self.outbox.gate.note(sid)
         note_sent(ctx)
         if sid:
             # 发送在事件循环里，入库走线程：SQLite 写不能卡住收发

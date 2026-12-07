@@ -139,7 +139,8 @@ def test_proactive_gate():
     # 没真发出去的轮次不落账：连着开turn也不会撞额度
     for _ in range(3):
         assert ob2.open_turn(SID, target="g_test", scene="group", msgs=[])[1] is None
-    ob2.commit_turn(SID, ctx_a)  # 落账 = 这一轮确实主动发过
+    # 落账口径是「真发出去的条数」：outbound / send_media 每成功一条主动消息调一次 gate.note
+    ob2.gate.note(SID)
     ctx_b, blocked_b = ob2.open_turn(SID, target="g_test", scene="group", msgs=[])
     assert (ctx_b, blocked_b) == (None, "主动消息每分钟上限"), (ctx_b, blocked_b)
     # 计数按会话走，别的会话不受牵连
@@ -147,6 +148,27 @@ def test_proactive_gate():
     storage.close()
     storage2.close()
     print("OK: 主动开关 + 每分钟上限")
+
+
+def test_gate_counts_each_proactive_segment():
+    """一轮拆三段 = 三条主动消息：频控按条记，不能按轮只记一次。"""
+    storage, ob = outbox(proactive_per_minute=2)
+    storage.get_or_create_session(SID, "group")
+    bot = FakeBot()
+    out = Outbound(ob.cfg, storage, bot, outbox=ob)
+    ctx = {"session_id": SID, "target": "g_test", "scene": "group",
+           "passive": False, "msg_id": None, "event_id": None, "msg_seq": 1}
+
+    async def inner():
+        return await out.send(ctx, "第一句\n第二句\n第三句")
+
+    res = asyncio.run(inner())
+    assert res["ok"], res
+    assert len(bot.sent) == 3, bot.sent
+    assert len(ob.gate._turns.get(SID) or []) == 3, ob.gate._turns
+    assert ob.gate.block_reason(SID) == "主动消息每分钟上限", "三条已经超过上限 2"
+    storage.close()
+    print("OK: 主动消息按条计数，多段回复不再低估")
 
 
 def test_fallback_respects_gate():
@@ -283,6 +305,7 @@ def main():
     test_anchor_exhausted_and_expired()
     test_seq_survives_restart()
     test_proactive_gate()
+    test_gate_counts_each_proactive_segment()
     test_fallback_respects_gate()
     test_failure_commits_anchor_progress()
     test_schedule_turn_uses_the_same_channel()

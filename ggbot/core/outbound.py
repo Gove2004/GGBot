@@ -92,6 +92,10 @@ class Outbound:
                 # 这一条确实走被动发出去了：把锚点进度同步到 ctx，失败分支也能落账
                 ctx["anchor_sent"] = True
                 ctx["anchor_next_seq"] = ctx["msg_seq"]
+            elif sid:
+                # 主动消息按「条」记账：一轮拆成几段就是几条，按轮记会低估、
+                # 连发几轮就撞平台每分钟上限
+                self.outbox.gate.note(sid)
             note_sent(ctx)
             logger.info("发送: %s", clip(seg, 200), extra=extra)
             if sid:

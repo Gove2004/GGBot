@@ -151,6 +151,7 @@ class ProactiveGate:
         return None
 
     def note(self, sid: str) -> None:
+        """记一条真正发出去的主动消息（正文/媒体都要叫，一轮拆几段就算几条）。"""
         self._turns.setdefault(sid, []).append(time.monotonic())
         day = time.strftime("%Y-%m-%d")
         d, n = self._day.get(sid, (day, 0))
@@ -211,12 +212,14 @@ class Outbox:
         )
 
     def commit_turn(self, sid: str, ctx: dict) -> None:
-        """这一轮发完了：锚点序号落账、主动计数落账、回执流水按上限瘦身。"""
+        """这一轮发完了：锚点序号落账、回执流水按上限瘦身。
+
+        主动消息的计数不在这里补：一轮拆成几段就是几条，发送成功时由
+        outbound / send_media 各自 `gate.note`，按轮记会把多段回复算成一条。
+        """
         # 先补记降级前已经用掉的被动序号，再走原来的整轮落账（兼容手动构造 ctx 的调用方）
         self.commit_anchor(sid, ctx)
         self.anchors.commit(sid, ctx)
-        if not ctx.get("passive"):
-            self.gate.note(sid)
         self.storage.prune_sends(SENDS_KEEP)
 
     def record(self, ctx: dict, *, kind: str, ok: bool, via: str | None = None,
