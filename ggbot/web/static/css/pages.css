@@ -695,7 +695,9 @@ tr:hover .row-actions { opacity: 1; }
 
 /* ================= 统一三栏工作区 =================
  * 桌面：左侧导航 | 中栏列表 | 右栏详情。每页的 .master-detail 就是工作区，
- * 列表项统一 .ws-item + data-id，详情面板统一 data-panel。 */
+ * 列表项统一 .ws-item + data-id，详情面板统一 data-panel。
+ * 默认沿用「列表窄、详情宽」给仪表盘/设置/人设这类详情才是主体的页；
+ * 数据页在下面反过来：列表吃剩余宽度，详情只做固定宽的检视栏。 */
 .master-detail {
   display: grid;
   grid-template-columns: var(--list-w) minmax(0, 1fr);
@@ -703,13 +705,26 @@ tr:hover .row-actions { opacity: 1; }
   height: calc(100vh - 132px);
   min-height: 440px;
 }
-#page-sessions .master-detail { --list-w: clamp(300px, 26vw, 360px); }
+@media (min-width: 901px) {
+  #page-sessions .master-detail,
+  #page-memory .master-detail,
+  #page-schedule .master-detail,
+  #page-logs .master-detail,
+  #page-emojis .master-detail,
+  #page-permissions .master-detail,
+  #page-tools .master-detail {
+    /* 中间列表是主视图，右栏是选中项的检视器：列表拿 1fr，详情只占一列固定宽。
+       1440 宽下列表约 700px、详情约 430px，扫列表不再被一块空白详情抢走视觉中心。 */
+    grid-template-columns: minmax(0, 1fr) var(--detail-w);
+  }
+}
+#page-sessions .master-detail { --detail-w: clamp(300px, 28vw, 440px); }
 #page-memory .master-detail,
-#page-schedule .master-detail { --list-w: clamp(380px, 33vw, 470px); }
-#page-logs .master-detail { --list-w: clamp(380px, 34vw, 500px); }
-#page-emojis .master-detail { --list-w: clamp(320px, 26vw, 380px); }
-#page-permissions .master-detail { --list-w: clamp(330px, 28vw, 400px); }
-#page-tools .master-detail { --list-w: clamp(310px, 26vw, 360px); }
+#page-schedule .master-detail { --detail-w: clamp(300px, 30vw, 460px); }
+#page-logs .master-detail { --detail-w: clamp(300px, 28vw, 440px); }
+#page-emojis .master-detail { --detail-w: clamp(280px, 24vw, 380px); }
+#page-permissions .master-detail { --detail-w: clamp(300px, 26vw, 400px); }
+#page-tools .master-detail { --detail-w: clamp(300px, 26vw, 400px); }
 
 /* 中栏的筛选行：一行放完，输入框吃剩余宽度，下拉不撑满。
    之前的写法让每个 small-input 都 flex:1 1 100%，于是 400px 宽的中栏里

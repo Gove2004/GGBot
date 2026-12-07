@@ -288,6 +288,12 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.click('.nav-item[data-page="sessions"]')
             page.wait_for_selector("#session-detail .timeline-filter", timeout=10000)
             check("timeline filter visible", True)
+            widths = page.evaluate("""() => {
+                const root = document.querySelector('#page-sessions .master-detail');
+                return [root.querySelector('.list-pane').getBoundingClientRect().width,
+                        root.querySelector('.detail-pane').getBoundingClientRect().width];
+            }""")
+            check("desktop list leads", widths[0] > widths[1] + 80, widths)
 
             first = page.locator("#session-detail .timeline-item").count()
             check("timeline first page", first == 200, first)
@@ -312,6 +318,9 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.wait_for_selector("#session-detail .chat", timeout=10000)
             check("mobile detail visible", page.is_visible("#session-detail .chat"))
             check("mobile list hidden", not page.is_visible("#page-sessions .list-pane"))
+            cols = page.evaluate(
+                "getComputedStyle(document.querySelector('#page-sessions .master-detail')).display")
+            check("mobile drilldown", cols == "block", cols)
             check("session image attachment",
                   wait_for(lambda: images_loaded(page, "#session-detail .attach-image img"), 10))
 
