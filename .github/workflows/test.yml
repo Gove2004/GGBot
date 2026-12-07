@@ -53,19 +53,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-          # Playwright 镜像里没有 lsb_release，setup-python 的 pip 缓存探测会直接报错；
-          # e2e 只有一次 pip install，省掉缓存比为了缓存再装 lsb-release 更干净。
-          cache: ""
-
       - name: 安装依赖
         run: |
+          # 不再套 actions/setup-python：容器里的 /__t Python 缺 ssl，且用户级安装
+          # 会落到另一个解释器的 site-packages。直接用镜像自带的 Python 3.12。
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install playwright==1.65.3
+          python -m pip install -r requirements.txt
+          python -m pip install playwright==1.65.3
 
       - name: 浏览器冒烟（登录 / 翻页 / 手机断点）
         env:
