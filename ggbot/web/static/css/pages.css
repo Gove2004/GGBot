@@ -706,7 +706,6 @@ tr:hover .row-actions { opacity: 1; }
  * 桌面：左侧导航 | 中栏列表 | 右栏详情。每页的 .master-detail 就是工作区，
  * 列表项统一 .ws-item + data-id，详情面板统一 data-panel。 */
 .master-detail {
-  --list-w: 300px;
   display: grid;
   grid-template-columns: var(--list-w) minmax(0, 1fr);
   gap: var(--s-3);
