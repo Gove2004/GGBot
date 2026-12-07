@@ -76,7 +76,8 @@ function scheduleItem(r, now) {
   const ops = [
     `<button class="btn ghost small" data-action="schedule-delete" data-id="${esc(r.id)}">删除</button>`,
   ];
-  return `<div class="schedule-item ${scheduleBucket(r, now)}">
+  const active = String(r.id) === String(state.scheduleSel) ? " active" : "";
+  return `<div class="schedule-item ${scheduleBucket(r, now)}${active}" data-action="schedule-view" data-id="${esc(r.id)}">
     <div class="schedule-when">
       <div class="schedule-clock mono">${esc(scheduleDue(r.due_ts))}</div>
       <div class="schedule-gap muted">${esc(left)}</div>
@@ -160,6 +161,7 @@ function paintSchedules() {
   const top = body.scrollTop;
   body.innerHTML = bodyHtml;
   body.scrollTop = top;
+  renderScheduleDetail();
 
   const s = state.scheduleStats;
   const more = state.scheduleTotal > items.length;
@@ -175,6 +177,63 @@ function paintSchedules() {
   qs("#schedule-tip").textContent = (keep || cap)
     ? `已完成/已取消/已过期/已失败的行保留 ${keep || "—"} 天，整表上限 ${cap || "—"} 行，超了从最旧的删起；在排的不参与清理，不想要了就逐条删除。`
     : "日程工具未挂载，历史清理入口暂时不可用。";
+}
+
+/* 选中一条日程：列表高亮 + 右栏详情 */
+function openScheduleDetail(id) {
+  state.scheduleSel = id;
+  paintSchedules();
+  wsShow("schedule");
+}
+
+function renderScheduleDetail() {
+  const pane = qs("#schedule-detail");
+  if (!pane) return;
+  const r = (state.scheduleItems || []).find((x) => String(x.id) === String(state.scheduleSel));
+  if (!r) {
+    pane.innerHTML = '<div class="detail-empty"><p>选择一条日程查看详情</p></div>';
+    return;
+  }
+  const now = Date.now() / 1000;
+  const gap = Number(r.due_ts) - now;
+  const left = r.status === "pending"
+    ? (gap >= 0 ? `${scheduleSpan(gap)}后` : `过点 ${scheduleSpan(gap)}`)
+    : `${scheduleSpan(gap)}${gap >= 0 ? "后" : "前"}`;
+  const repeat = r.repeat
+    ? `${esc(r.rule_label || "周期")} · 已触发 ${Number(r.fired_count) || 0}${Number(r.times) > 0 ? ` / ${Number(r.times)}` : ""}`
+    : "不重复";
+  const fail = Number(r.fail_count) > 0
+    ? `<p class="badge fail">失败 ${esc(r.fail_count)} 次${r.last_error ? ` · ${esc(r.last_error)}` : ""}</p>` : "";
+  pane.innerHTML = `<div class="detail-inner">
+    <div class="detail-head">
+      <div>
+        <div class="detail-title">日程 #${esc(r.id)}</div>
+        <div class="sid-line">${esc(scheduleDue(r.due_ts))} · ${esc(left)}</div>
+      </div>
+      <div class="row-actions">
+        <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
+        <button class="btn danger small" data-action="schedule-delete" data-id="${esc(r.id)}">删除</button>
+      </div>
+    </div>
+    <div class="detail-stats">
+      <span class="stat-chip">状态 ${scheduleBadge(r.status)}</span>
+      <span class="stat-chip">会话 ${sessChip(r.session_id, "tiny")}</span>
+      ${r.owner_name ? `<span class="stat-chip">发起 <b>${esc(r.owner_name)}</b></span>` : ""}
+    </div>
+    <div class="detail-scroll">
+      <div class="summary-box">${esc(r.content)}</div>
+      <div class="modal-section"><h3>节奏</h3><p>${repeat}</p></div>
+      <div class="modal-section"><h3>到期</h3><p>${esc(scheduleDue(r.due_ts))} · ${esc(left)}</p></div>
+      ${fail}
+    </div>
+  </div>`;
+}
+
+if (typeof WS_BACK === "object") {
+  WS_BACK.schedule = () => {
+    state.scheduleSel = null;
+    renderScheduleDetail();
+  };
 }
 
 function loadMoreSchedules() {

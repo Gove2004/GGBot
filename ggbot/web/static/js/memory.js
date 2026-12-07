@@ -77,10 +77,10 @@ function memRow(m) {
   const expire = m.expires_at
     ? `到期 ${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
     : "不过期";
-  return `<tr>
+  return `<tr data-id="${esc(m.id)}">
     <td><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</td>
     <td>
-      <div class="mem-content">${esc(m.content)}</div>
+      <button class="mem-open" data-action="memory-view" data-id="${esc(m.id)}">${esc(m.content)}</button>
       <div class="mem-meta muted small">命中 ${Number(m.hit_count) || 0} 次 · 安静 ${Number(m.quiet_days) || 0} 天 · ${expire}</div>
     </td>
     <td class="col-actions"><div class="row-actions">
@@ -98,11 +98,66 @@ function paintMemories(items, total, isSearch) {
   memHead(total, isSearch);
   memCap();
   const body = qs("#mem-body");
-  if (!state.memItems.length) {
-    body.innerHTML = '<tr><td colspan="3" class="empty">暂无记忆</td></tr>';
+  body.innerHTML = state.memItems.length
+    ? state.memItems.map(memRow).join("")
+    : '<tr><td colspan="3" class="empty">暂无记忆</td></tr>';
+  renderMemoryDetail();
+}
+
+/* 选中一条记忆：高亮列表行，右栏铺开详情；手机再推到详情层 */
+function openMemoryDetail(id) {
+  state.memSel = id;
+  qsa("#mem-body tr").forEach((tr) => tr.classList.toggle("active", tr.dataset.id === id));
+  renderMemoryDetail();
+  wsShow("memory");
+}
+
+function renderMemoryDetail() {
+  const pane = qs("#memory-detail");
+  if (!pane) return;
+  const m = (state.memItems || []).find((x) => x.id === state.memSel);
+  if (!m) {
+    pane.innerHTML = '<div class="detail-empty"><p>选择一条记忆查看详情</p></div>';
     return;
   }
-  body.innerHTML = state.memItems.map(memRow).join("");
+  const imp = clampImportance(m.importance);
+  const ret = Number(m.retention || 0).toFixed(2);
+  const rel = m.score != null ? `<span class="stat-chip">相关 <b>${Number(m.score).toFixed(3)}</b></span>` : "";
+  const expire = m.expires_at
+    ? `到期 ${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
+    : "不过期";
+  pane.innerHTML = `<div class="detail-inner">
+    <div class="detail-head">
+      <div>
+        <div class="detail-title">记忆详情</div>
+        <div class="sid-line">${esc(m.id || "")}</div>
+      </div>
+      <div class="row-actions">
+        <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
+        <button class="btn ghost small" data-action="memory-edit" data-id="${esc(m.id)}">编辑</button>
+        <button class="btn danger small" data-action="memory-delete" data-id="${esc(m.id)}">删除</button>
+      </div>
+    </div>
+    <div class="detail-stats">
+      <span class="stat-chip">重要度 <b>${"★".repeat(imp)}</b></span>
+      <span class="stat-chip">保留分 <b>${ret}</b></span>
+      <span class="stat-chip">命中 <b>${Number(m.hit_count) || 0}</b></span>
+      <span class="stat-chip">安静 <b>${Number(m.quiet_days) || 0}</b> 天</span>
+      ${rel}
+    </div>
+    <div class="detail-scroll">
+      <div class="summary-box mem-content">${esc(m.content)}</div>
+      <p class="muted small">${expire}</p>
+    </div>
+  </div>`;
+}
+
+if (typeof WS_BACK === "object") {
+  WS_BACK.memory = () => {
+    state.memSel = null;
+    qsa("#mem-body tr").forEach((tr) => tr.classList.remove("active"));
+    renderMemoryDetail();
+  };
 }
 
 async function addMemory() {

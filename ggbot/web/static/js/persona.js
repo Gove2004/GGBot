@@ -30,6 +30,8 @@ function applyPersona(d) {
   personaBaseline = d.effective || "";
   state.personaMax = d.max_chars;
   personaBox().value = personaBaseline;
+  const def = qs("#persona-default");
+  if (def) def.textContent = personaDefault;
   const scope = qs("#persona-scope");
   scope.textContent = d.is_custom ? "自定义" : "内置默认";
   scope.classList.toggle("gray", !d.is_custom);

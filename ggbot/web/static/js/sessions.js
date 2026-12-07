@@ -48,6 +48,7 @@ function sessionsPane() {
 function showSessionDetail(on) {
   const pane = sessionsPane();
   if (pane) pane.classList.toggle("show-detail", !!on);
+  if (on) setMobileLevel("detail");
 }
 
 function msgMoreHtml(action, shown, total) {
@@ -374,7 +375,10 @@ function backToTimeline(show) {
   renderSessions();
   renderGlobalTimeline();
   showSessionDetail(!!show);
+  if (!show) setMobileLevel("list");
 }
+
+if (typeof WS_BACK === "object") WS_BACK.sessions = () => backToTimeline();
 
 /* 清空单个会话的消息：全局时间线里的其它会话不受影响，长期记忆也不动。 */
 async function clearSession(sid) {

@@ -73,6 +73,8 @@ function renderStatus(s) {
   qs("#dash-caption").textContent = windowMode
     ? `${reasonLabel(live ? live.reason : "idle")} · 窗口模式 · ${waiting} 条积压`
     : `${reasonLabel(live ? live.reason : "idle")} · ${s.online_sessions || 0} 个会话在线 · ${waiting} 条积压`;
+  const idxState = qs("#dash-idx-state");
+  if (idxState) idxState.textContent = `${online ? "在线" : "离线"} · ${s.next_event || "等待上线"}`;
 
   qs("#m-online").textContent = s.online_sessions != null ? s.online_sessions : "—";
   qs("#m-pending").textContent = s.waiting_count != null ? s.waiting_count : "—";

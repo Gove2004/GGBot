@@ -116,6 +116,9 @@
 
   <div class="main">
     <header class="topbar">
+      <button class="icon-btn m-back hidden" id="m-back" data-action="mobile-back" aria-label="返回">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
       <button class="icon-btn menu-btn" data-action="toggle-sidebar" aria-label="打开导航">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
@@ -147,7 +150,30 @@
 
       <!-- 仪表盘 -->
       <section id="page-dash" class="page">
-        <div id="dash-hero" class="hero card">
+        <div class="master-detail" data-ws="dash">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2>概览</h2><p class="card-sub">选一块查看详情</p></div>
+            </div>
+            <div class="ws-list" id="dash-index">
+              <button class="ws-item active" data-action="ws-select" data-id="status">
+                <span class="ws-item-title">在场状态</span>
+                <span class="ws-item-sub" id="dash-idx-state">—</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="runtime">
+                <span class="ws-item-title">本次启动</span>
+                <span class="ws-item-sub">调用次数与开销估算</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="env">
+                <span class="ws-item-title">运行环境</span>
+                <span class="ws-item-sub">实际生效的模型与路径</span>
+              </button>
+            </div>
+          </aside>
+          <div class="card detail-pane" id="dash-detail">
+            <div class="detail-inner" data-panel="status">
+              <div class="detail-scroll">
+                <div id="dash-hero" class="hero card">
           <div class="hero-main">
             <div class="hero-title">
               <span id="dash-dot" class="state-dot off"></span>
@@ -181,10 +207,13 @@
           <div class="metric"><span class="metric-label">记忆条目</span><strong id="m-memories">—</strong></div>
           <div class="metric"><span class="metric-label">会话总数</span><strong id="m-sessions">—</strong></div>
           <div class="metric"><span class="metric-label">今日消息</span><strong id="m-today">—</strong></div>
-        </div>
+                </div>
+              </div>
+            </div>
 
-        <div class="grid-2">
-          <div class="card runtime-card">
+            <div class="detail-inner hidden" data-panel="runtime">
+              <div class="detail-scroll">
+                <div class="card runtime-card">
             <div class="card-head">
               <div><h2>本次启动</h2><p class="card-sub" id="rt-uptime">运行时长 —</p></div>
             </div>
@@ -207,9 +236,13 @@
                 <div class="rt-item"><span>费用</span><strong id="rt-cost">—</strong></div>
               </div>
             </div>
-          </div>
+                </div>
+              </div>
+            </div>
 
-          <div class="card env-card">
+            <div class="detail-inner hidden" data-panel="env">
+              <div class="detail-scroll">
+                <div class="card env-card">
             <div class="card-head">
               <div><h2>运行环境</h2><p class="card-sub">实际生效的模型与路径</p></div>
             </div>
@@ -225,26 +258,26 @@
             </div>
           </div>
         </div>
-
-      </section>
+      </div>
+    </div>
+  </div>
+</section>
 
       <!-- 会话 -->
       <section id="page-sessions" class="page hidden">
-        <div class="stack">
-          <div class="master-detail">
-            <aside class="card list-pane">
-              <div class="pane-head">
-                <div><h2>会话</h2></div>
-                <button class="btn ghost small" data-action="refresh-sessions">刷新</button>
-              </div>
-              <input id="sess-q" class="input search-input" placeholder="筛选会话 / 摘要…">
-              <div id="sessions-list" class="session-list"><div class="empty">加载中…</div></div>
-            </aside>
-            <div id="session-detail" class="card detail-pane">
-              <div class="detail-empty">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
-                <p>选择左侧会话查看上下文</p>
-              </div>
+        <div class="master-detail" data-ws="sessions">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2>会话</h2></div>
+              <button class="btn ghost small" data-action="refresh-sessions">刷新</button>
+            </div>
+            <input id="sess-q" class="input search-input" placeholder="筛选会话 / 摘要…">
+            <div id="sessions-list" class="session-list"><div class="empty">加载中…</div></div>
+          </aside>
+          <div id="session-detail" class="card detail-pane">
+            <div class="detail-empty">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
+              <p>选择左侧会话查看上下文</p>
             </div>
           </div>
         </div>
@@ -252,74 +285,128 @@
 
       <!-- 记忆 -->
       <section id="page-memory" class="page hidden">
-        <div class="card">
-          <div class="card-head">
-            <div><h2 class="head-read" id="mem-total">长期记忆 · 加载中…</h2></div>
-            <div class="head-ops">
-              <button class="btn ghost small" id="mem-merge" data-action="memory-merge-similar">合并相似</button>
-              <button class="btn ghost small" data-action="memory-sweep">立即遗忘扫描</button>
-            </div>
-          </div>
-
-          <!-- 只在接近/超出上限时出现，平时不占位（口径见 memory.js 的 memCap） -->
-          <p class="mem-cap hidden" id="mem-cap"></p>
-
-          <div class="memory-tools">
-            <div class="mem-band">
-              <div class="eyebrow">查</div>
-              <div class="tool-row">
-                <input id="mem-q" class="input grow search-input" placeholder="语义检索，例如：谁喜欢喝咖啡？">
-                <button class="btn" data-action="memory-search">检索</button>
-                <button class="btn ghost" data-action="memory-all">全部</button>
+        <div class="master-detail" data-ws="memory">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2 class="head-read" id="mem-total">长期记忆 · 加载中…</h2></div>
+              <div class="head-ops">
+                <button class="btn ghost small" id="mem-merge" data-action="memory-merge-similar">合并相似</button>
+                <button class="btn ghost small" data-action="memory-sweep">遗忘扫描</button>
               </div>
             </div>
-            <div class="mem-band">
-              <div class="eyebrow">写</div>
-              <div class="tool-row">
-                <input id="mem-add" class="input grow" placeholder="写入一条记忆，例如：小明周五前要交稿">
-                <input id="mem-add-expires" class="input" type="date" title="到期日（可留空）">
-                <select id="mem-importance" class="sel" title="重要度"></select>
-                <button class="btn primary" data-action="memory-add">写入</button>
+
+            <!-- 只在接近/超出上限时出现，平时不占位（口径见 memory.js 的 memCap） -->
+            <p class="mem-cap hidden" id="mem-cap"></p>
+
+            <div class="memory-tools">
+              <div class="mem-band">
+                <div class="eyebrow">查</div>
+                <div class="tool-row">
+                  <input id="mem-q" class="input grow search-input" placeholder="语义检索，例如：谁喜欢喝咖啡？">
+                  <button class="btn" data-action="memory-search">检索</button>
+                  <button class="btn ghost" data-action="memory-all">全部</button>
+                </div>
+              </div>
+              <div class="mem-band">
+                <div class="eyebrow">写</div>
+                <div class="tool-row">
+                  <input id="mem-add" class="input grow" placeholder="写入一条记忆，例如：小明周五前要交稿">
+                  <input id="mem-add-expires" class="input" type="date" title="到期日（可留空）">
+                  <select id="mem-importance" class="sel" title="重要度"></select>
+                  <button class="btn primary" data-action="memory-add">写入</button>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div class="table-wrap tall">
-            <table class="table">
-              <thead><tr>
-                <th class="col-narrow">保留</th><th>内容</th>
-                <th class="col-actions"></th>
-              </tr></thead>
-              <tbody id="mem-body"><tr><td colspan="3" class="empty">加载中…</td></tr></tbody>
-            </table>
+            <div class="table-wrap tall">
+              <table class="table">
+                <thead><tr>
+                  <th class="col-narrow">保留</th><th>内容</th>
+                  <th class="col-actions"></th>
+                </tr></thead>
+                <tbody id="mem-body"><tr><td colspan="3" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </aside>
+          <div class="card detail-pane" id="memory-detail">
+            <div class="detail-empty">
+              <p>选择一条记忆查看详情</p>
+            </div>
           </div>
         </div>
       </section>
 
       <!-- 表情包 -->
       <section id="page-emojis" class="page hidden">
-        <div class="card">
-          <div class="card-head">
-            <div><h2 class="head-read" id="emoji-total">本地素材库 · 加载中…</h2></div>
-            <div class="head-ops">
-              <input id="emoji-q" class="input small-input search-input" placeholder="按描述 / 文件名…">
-              <button class="btn ghost small" id="emoji-pick" data-action="emoji-pick">上传图</button>
-              <input type="file" id="emoji-file" class="hidden" accept="image/gif,image/jpeg,image/png,image/webp,image/bmp">
-              <button class="btn ghost small" data-action="refresh-emojis">刷新</button>
+        <div class="master-detail" data-ws="emojis">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2 class="head-read" id="emoji-total">本地素材库 · 加载中…</h2></div>
+              <div class="head-ops">
+                <button class="btn ghost small" id="emoji-pick" data-action="emoji-pick">上传图</button>
+                <input type="file" id="emoji-file" class="hidden" accept="image/gif,image/jpeg,image/png,image/webp,image/bmp">
+                <button class="btn ghost small" data-action="refresh-emojis">刷新</button>
+              </div>
+            </div>
+            <input id="emoji-q" class="input small-input search-input" placeholder="按描述 / 文件名…">
+            <div class="emoji-wrap">
+              <div id="emoji-body" class="emoji-grid"><div class="empty">加载中…</div></div>
+            </div>
+            <p class="card-sub">图片丢进 <span class="mono">tool/emoji</span> 或用「上传图」；模型按 <span class="mono">desc</span> 语义匹配。</p>
+          </aside>
+          <div class="card detail-pane" id="emoji-detail">
+            <div class="detail-empty">
+              <p>选择一张表情查看详情</p>
             </div>
           </div>
-          <div class="emoji-wrap">
-            <div id="emoji-body" class="emoji-grid"><div class="empty">加载中…</div></div>
-          </div>
-          <p class="card-sub">图片丢进 <span class="mono">tool/emoji</span> 或用「上传图」；模型按 <span class="mono">desc</span> 语义匹配。点图改描述或删文件，删了就真没了。</p>
         </div>
       </section>
 
       <!-- 设置 -->
       <section id="page-settings" class="page hidden">
-        <div class="settings-grid">
-          <div class="card">
-            <div class="card-head"><div><h2>LLM 请求</h2><p class="card-sub">按所用 OpenAI 兼容服务支持的参数调整</p></div></div>
+        <div class="master-detail" data-ws="settings">
+          <aside class="card list-pane">
+            <div class="pane-head"><div><h2>设置分组</h2><p class="card-sub">选一组去改</p></div></div>
+            <div class="ws-list" id="settings-index">
+              <button class="ws-item active" data-action="ws-select" data-id="llm">
+                <span class="ws-item-title">LLM 请求</span>
+                <span class="ws-item-sub">temperature · top_p · thinking</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="models">
+                <span class="ws-item-title">模型接入</span>
+                <span class="ws-item-sub">四个角色的服务商与 key</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="vision">
+                <span class="ws-item-title">识图</span>
+                <span class="ws-item-sub">描述、字数与超时</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="pricing">
+                <span class="ws-item-title">费用单价</span>
+                <span class="ws-item-sub">用于仪表盘费用估算</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="presence">
+                <span class="ws-item-title">在场与窗口</span>
+                <span class="ws-item-sub">上线驱动、唤醒与积压</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="reply">
+                <span class="ws-item-title">回复节奏</span>
+                <span class="ws-item-sub">分段发送与抖动窗口</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="context">
+                <span class="ws-item-title">上下文与积压</span>
+                <span class="ws-item-sub">历史窗口与归档</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="life">
+                <span class="ws-item-title">生活日记</span>
+                <span class="ws-item-sub">预写时间线</span>
+              </button>
+            </div>
+          </aside>
+          <div class="card detail-pane" id="settings-detail">
+            <div class="detail-scroll">
+              <div class="settings-grid">
+                <div class="card" data-panel="llm">
+                  <div class="card-head"><div><h2>LLM 请求</h2><p class="card-sub">按所用 OpenAI 兼容服务支持的参数调整</p></div></div>
             <div class="form-grid">
               <label class="field"><span>temperature</span><input class="input" data-path="models.chat.request.temperature" data-kind="float" type="number" step="0.1"></label>
               <label class="field"><span>top_p</span><input class="input" data-path="models.chat.request.top_p" data-kind="float" type="number" step="0.05"></label>
@@ -332,7 +419,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card hidden" data-panel="models">
             <div class="card-head"><div><h2>模型接入</h2><p class="card-sub">四个角色可分别换服务商与模型 · api_key 只写不读 · 连接参数保存后需重启进程</p></div></div>
             <div class="model-role">
               <div class="eyebrow">主聊天（对话与工具）</div>
@@ -399,7 +486,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card hidden" data-panel="vision">
             <div class="card-head"><div><h2>识图</h2><p class="card-sub">收图即描述 · 空白项沿用对话服务 · 标「需重启」的改动要重启进程</p></div></div>
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="models.vision.enabled" data-kind="bool"><span>启用识图</span></label>
@@ -415,7 +502,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card hidden" data-panel="pricing">
             <div class="card-head"><div><h2>费用单价</h2><p class="card-sub">每百万 tokens 计价，用于仪表盘费用估算（闲时倍率仅影响之后的调用）</p></div></div>
             <div class="form-grid">
               <label class="field"><span>货币符号</span><input class="input" data-path="models.chat.pricing.currency" data-kind="str"></label>
@@ -427,7 +514,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card hidden" data-panel="presence">
             <div class="card-head"><div><h2>在场与窗口</h2><p class="card-sub">上线驱动：平时只收消息，@/私聊/日程到点或唤醒间隔到了才开窗</p></div></div>
             <div class="form-grid">
               <label class="field"><span>调度模式</span>
@@ -452,7 +539,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card hidden" data-panel="reply">
             <div class="card-head"><div><h2>回复节奏</h2><p class="card-sub">分段发送与在线抖动窗口</p></div></div>
             <div class="form-grid">
               <label class="field"><span>换行分条间隔 (s)</span><input class="input" data-path="behavior.reply.segment_gap_sec" data-kind="float" type="number" step="0.5"></label>
@@ -461,7 +548,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card hidden" data-panel="context">
             <div class="card-head"><div><h2>上下文与积压</h2><p class="card-sub">全局时间线窗口、满窗归档、上线只读积压与日志</p></div></div>
             <div class="form-grid">
               <label class="field"><span>全局历史窗口（条）</span><input class="input" data-path="models.chat.context.max_history_messages" data-kind="int" type="number" step="1" min="1"></label>
@@ -485,7 +572,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card hidden" data-panel="life">
             <div class="card-head"><div><h2>生活日记</h2><p class="card-sub">每天零点后生成预写时间线；生成时读最近记忆，像做梦一样带进白天</p></div></div>
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="life.enabled" data-kind="bool"><span>启用预写日记</span></label>
@@ -493,118 +580,171 @@
             </div>
           </div>
         </div>
-
-        <div class="save-bar">
-          <span id="cfg-msg" class="muted small">修改后点击保存，写回 config.json 并热生效</span>
-          <button class="btn primary" data-action="save-config">保存设置</button>
-        </div>
-      </section>
+      </div>
+      <div class="save-bar">
+        <span id="cfg-msg" class="muted small">修改后点击保存，写回 config.json 并热生效</span>
+        <button class="btn primary" data-action="save-config">保存设置</button>
+      </div>
+    </div>
+  </div>
+</section>
 
       <!-- 人设（系统提示词） -->
       <section id="page-persona" class="page hidden">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>系统提示词<span id="persona-scope" class="badge gray">加载中…</span></h2>
-              <p class="card-sub">所有会话共用的那一段人设，和全量工具列表一起构成上下文缓存前缀</p>
+        <div class="master-detail" data-ws="persona">
+          <aside class="card list-pane">
+            <div class="pane-head"><div><h2>人设</h2><p class="card-sub">所有会话共用</p></div></div>
+            <div class="ws-list" id="persona-index">
+              <button class="ws-item active" data-action="ws-select" data-id="edit">
+                <span class="ws-item-title">编辑人设 <span id="persona-scope" class="badge gray">加载中…</span></span>
+                <span class="ws-item-sub">系统提示词正文</span>
+              </button>
+              <button class="ws-item" data-action="ws-select" data-id="default">
+                <span class="ws-item-title">内置默认</span>
+                <span class="ws-item-sub">只读参考</span>
+              </button>
             </div>
-            <div class="head-ops">
-              <button class="btn ghost small" data-action="persona-default">填入内置默认</button>
-              <button class="btn ghost small" data-action="refresh-persona">重载</button>
-              <button class="btn primary small" data-action="persona-save">保存</button>
+          </aside>
+          <div class="card detail-pane" id="persona-detail">
+            <div class="detail-inner" data-panel="edit">
+              <div class="detail-head">
+                <div>
+                  <div class="detail-title">系统提示词</div>
+                  <div class="sid-line">所有会话共用的那一段人设，和全量工具列表一起构成上下文缓存前缀</div>
+                </div>
+                <div class="row-actions">
+                  <button class="btn ghost small" data-action="persona-default">填入内置默认</button>
+                  <button class="btn ghost small" data-action="refresh-persona">重载</button>
+                  <button class="btn primary small" data-action="persona-save">保存</button>
+                </div>
+              </div>
+              <textarea id="persona-text" class="persona-text" spellcheck="false" placeholder="加载中…"></textarea>
+              <p class="card-sub persona-foot" id="persona-meta">加载中…</p>
+            </div>
+            <div class="detail-inner hidden" data-panel="default">
+              <div class="detail-head">
+                <div>
+                  <div class="detail-title">内置默认</div>
+                  <div class="sid-line">代码里的兜底人设，清空编辑器后生效</div>
+                </div>
+              </div>
+              <div class="detail-scroll">
+                <pre id="persona-default" class="summary-box persona-default"></pre>
+              </div>
             </div>
           </div>
-          <textarea id="persona-text" class="persona-text" spellcheck="false" placeholder="加载中…"></textarea>
-          <p class="card-sub persona-foot" id="persona-meta">加载中…</p>
         </div>
       </section>
 
       <!-- 用户 -->
       <section id="page-permissions" class="page hidden">
-        <div class="card perm-card page-fill">
-          <div class="card-head">
-            <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
-            <div class="head-ops"><button class="btn ghost small" data-action="refresh-permissions">刷新</button></div>
+        <div class="master-detail" data-ws="permissions">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
+              <div class="head-ops"><button class="btn ghost small" data-action="refresh-permissions">刷新</button></div>
+            </div>
+            <div class="perm-toolbar">
+              <input id="actor-openid" class="input grow" placeholder="openid（必填）" autocomplete="off">
+              <input id="actor-name" class="input small-input" placeholder="备注名（可选）" autocomplete="off">
+              <select id="actor-level" class="sel small-input" title="设置等级"></select>
+              <button class="btn primary small" data-action="actor-add">保存</button>
+            </div>
+            <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
+          </aside>
+          <div class="card detail-pane" id="actor-detail">
+            <div class="detail-empty"><p>选择一位成员查看详情</p></div>
           </div>
-          <div class="perm-toolbar">
-            <input id="actor-openid" class="input grow" placeholder="openid（必填）" autocomplete="off">
-            <input id="actor-name" class="input small-input" placeholder="备注名（可选）" autocomplete="off">
-            <select id="actor-level" class="sel small-input" title="设置等级"></select>
-            <button class="btn primary small" data-action="actor-add">保存</button>
-          </div>
-          <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
         </div>
       </section>
 
       <!-- 工具 -->
       <section id="page-tools" class="page hidden">
-        <div class="card perm-card page-fill">
-          <div class="card-head">
-            <div><h2>工具</h2><p class="card-sub">目录名即分类 · 「仅运维」的保留在后台，不下发给模型</p></div>
-            <div class="head-ops"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
-          </div>
-          <div class="perm-tools">
-            <div id="tool-cats" class="chip-row"></div>
-            <div id="tool-list" class="tool-grid"></div>
+        <div class="master-detail" data-ws="tools">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2>工具</h2><p class="card-sub">目录名即分类</p></div>
+              <div class="head-ops"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
+            </div>
+            <div class="perm-tools">
+              <div id="tool-cats" class="chip-row"></div>
+              <div id="tool-list" class="tool-grid"></div>
+            </div>
+          </aside>
+          <div class="card detail-pane" id="tool-detail">
+            <div class="detail-empty"><p>选择一个工具查看详情</p></div>
           </div>
         </div>
       </section>
 
       <!-- 日志 -->
       <section id="page-logs" class="page hidden">
-        <div class="card">
-          <div class="card-head">
-            <div><h2 class="head-read"><span id="log-file">temp/logs/ggbot.log</span><span id="log-count"></span><span class="log-scope"> · 只读最近 2MB</span></h2></div>
-            <div class="head-ops">
+        <div class="master-detail" data-ws="logs">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2 class="head-read"><span id="log-file">temp/logs/ggbot.log</span><span id="log-count"></span></h2></div>
+              <div class="head-ops">
+                <label class="check-field"><input id="log-auto" type="checkbox" class="chk" checked><span>自动</span></label>
+                <button class="btn ghost small" data-action="refresh-logs">刷新</button>
+              </div>
+            </div>
+            <div class="tool-row log-filter-row">
               <select id="log-level" class="sel small-input" title="只显示该等级及以上的日志">
                 <option value="DEBUG" selected>DEBUG ·全部</option><option value="INFO">INFO 及以上</option>
                 <option value="WARNING">WARNING 及以上</option><option value="ERROR">ERROR 及以上</option>
               </select>
               <input id="log-session" class="input small-input search-input" placeholder="会话筛选" autocomplete="off">
               <input id="log-q" class="input small-input search-input" placeholder="内容搜索" autocomplete="off">
-              <label class="check-field"><input id="log-auto" type="checkbox" class="chk" checked><span>自动</span></label>
-              <button class="btn ghost small" data-action="refresh-logs">刷新</button>
             </div>
-          </div>
-          <div class="log-wrap">
-            <div class="log-head"><span>时间</span><span>等级</span><span>会话</span><span>内容</span></div>
-            <div id="log-body" class="log-console"><div class="empty">加载中…</div></div>
+            <div class="log-wrap">
+              <div class="log-head"><span>时间</span><span>等级</span><span>会话</span><span>内容</span></div>
+              <div id="log-body" class="log-console"><div class="empty">加载中…</div></div>
+            </div>
+            <p class="card-sub log-scope">只读最近 2MB</p>
+          </aside>
+          <div class="card detail-pane" id="log-detail">
+            <div class="detail-empty"><p>选择一条日志查看详情</p></div>
           </div>
         </div>
       </section>
 
       <!-- 日程：今天的时间线 + 待触发日程/历史 -->
       <section id="page-schedule" class="page hidden">
-        <div class="card">
-          <div class="card-head">
-            <div><h2 class="head-read">今天的时间线 · 到点先记录，再决定是否唤醒<span id="schedule-count"></span></h2></div>
-            <div class="head-ops">
-              <button class="btn ghost small" data-action="schedule-purge">清理历史</button>
-              <button class="btn ghost small" data-action="schedule-sweep">按保留期清理</button>
-              <button class="btn ghost small" data-action="refresh-schedule">刷新</button>
+        <div class="master-detail" data-ws="schedule">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2 class="head-read">今天的时间线<span id="schedule-count"></span></h2></div>
+              <div class="head-ops">
+                <button class="btn ghost small" data-action="schedule-purge">清理历史</button>
+                <button class="btn ghost small" data-action="schedule-sweep">按保留期</button>
+                <button class="btn ghost small" data-action="refresh-schedule">刷新</button>
+              </div>
             </div>
-          </div>
 
-          <div class="tool-row">
-            <select id="schedule-status" class="sel small-input" title="按状态筛选日程">
-              <option value="all" selected>全部（含历史）</option>
-              <option value="pending">在排</option>
-              <option value="done">已完成</option>
-              <option value="cancelled">已取消</option>
-              <option value="expired">已过期</option>
-              <option value="failed">已失败</option>
-            </select>
-            <select id="schedule-session" class="sel small-input" title="按会话筛选日程"></select>
-            <input id="schedule-q" class="input grow search-input" placeholder="搜日程 / 谁排的…">
-          </div>
+            <div class="tool-row schedule-filter-row">
+              <select id="schedule-status" class="sel small-input" title="按状态筛选日程">
+                <option value="all" selected>全部（含历史）</option>
+                <option value="pending">在排</option>
+                <option value="done">已完成</option>
+                <option value="cancelled">已取消</option>
+                <option value="expired">已过期</option>
+                <option value="failed">已失败</option>
+              </select>
+              <select id="schedule-session" class="sel small-input" title="按会话筛选日程"></select>
+              <input id="schedule-q" class="input grow search-input" placeholder="搜日程 / 谁排的…">
+            </div>
 
-          <div id="schedule-body" class="schedule-body"><div class="empty">加载中…</div></div>
+            <div id="schedule-body" class="schedule-body"><div class="empty">加载中…</div></div>
 
-          <div class="schedule-foot">
-            <button class="btn ghost small hidden" id="schedule-more" data-action="schedule-more">载入更多</button>
-            <span id="schedule-more-note" class="muted small"></span>
+            <div class="schedule-foot">
+              <button class="btn ghost small hidden" id="schedule-more" data-action="schedule-more">载入更多</button>
+              <span id="schedule-more-note" class="muted small"></span>
+            </div>
+            <p class="card-sub" id="schedule-tip"></p>
+          </aside>
+          <div class="card detail-pane" id="schedule-detail">
+            <div class="detail-empty"><p>选择一条日程查看详情</p></div>
           </div>
-          <p class="card-sub" id="schedule-tip"></p>
         </div>
       </section>
 
