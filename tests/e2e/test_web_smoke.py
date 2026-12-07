@@ -128,6 +128,8 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
     cfg = Cfg(work)
     storage = Storage(cfg.db_path)
     storage.get_or_create_session(SID, "group")
+    cfg.log_file.write_text(
+        "2026-12-07 12:00:00,000 | INFO  | 系统#0000  | e2e 日志一\n", encoding="utf-8")
     png = work / "emoji" / "pixel.png"
     png.parent.mkdir(parents=True, exist_ok=True)
     png.write_bytes(base64.b64decode(
@@ -184,6 +186,18 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.click('.nav-item[data-page="schedule"]')
             wait_for(lambda: "加载中" not in page.locator("#schedule-body").inner_text(), 10)
             check("schedule page", page.locator("#schedule-count").inner_text().startswith("在排"))
+            check("schedule session options",
+                  page.locator("#schedule-session option").count() >= 2)
+
+            # 日志页：追加一行后轮询只补尾部，旧行不重复画
+            page.click('.nav-item[data-page="logs"]')
+            check("logs page", wait_for(lambda: page.locator("#log-body .log-line").count() == 1, 10))
+            cfg.log_file.write_text(
+                "2026-12-07 12:00:00,000 | INFO  | 系统#0000  | e2e 日志一\n"
+                "2026-12-07 12:00:01,000 | WARNING | 系统#0000 | e2e 日志二\n",
+                encoding="utf-8")
+            check("logs incremental",
+                  wait_for(lambda: page.locator("#log-body .log-line").count() == 2, 6))
 
             # 成员添加同样在弹窗里：openid + 备注名 + 等级 → 列表出现
             page.click('.nav-item[data-page="permissions"]')

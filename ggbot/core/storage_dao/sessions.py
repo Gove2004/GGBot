@@ -102,6 +102,19 @@ class SessionDAO:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def list_session_options(self, limit: int = 500) -> list[dict]:
+        """只给面板下拉用的轻量会话清单：id / key / scene，不算消息计数与最后一条。
+
+        日程页每 5 秒轮询一次，下拉只需要 label/id；list_sessions 的每会话多条
+        相关子查询在这个场景里纯属白付。
+        """
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT id, key, scene FROM sessions ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def get_session(self, session_id: str) -> dict | None:
         with self._lock, self._conn() as c:
             row = c.execute(

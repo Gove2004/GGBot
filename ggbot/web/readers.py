@@ -14,6 +14,7 @@ import asyncio
 import re
 import time
 from datetime import datetime
+from functools import lru_cache
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request
@@ -95,6 +96,11 @@ async def _ds_sessions(p, q: _Q) -> dict:
     return {"sessions": await asyncio.to_thread(_live_sessions, p, SESSIONS_LIMIT)}
 
 
+async def _ds_session_options(p, q: _Q) -> dict:
+    """日程页只要下拉：不付 list_sessions 的会话计数与最后一条。"""
+    return {"sessions": await asyncio.to_thread(_live_session_options, p, SESSIONS_LIMIT)}
+
+
 def _global_session_row(p) -> dict:
     """全局会话是聚合视图，不是 sessions 表里的行；计数和最后一条直接读全局时间线。"""
     last = p.storage.recent_messages_global(1)
@@ -137,6 +143,18 @@ def _live_sessions(p, limit: int) -> list[dict]:
     return out
 
 
+def _live_session_options(p, limit: int) -> list[dict]:
+    """下拉只需要 label/id；系统与全局不是可筛选的会话，直接不进载荷。"""
+    out = []
+    for row in p.storage.list_session_options(limit):
+        sid = row.get("id")
+        if sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
+            continue
+        row["label"] = session_label(sid)
+        out.append(row)
+    return out
+
+
 def _timeline_snapshot(p, limit: int, before_id: int = 0, session_id: str | None = None,
                        role: str | None = None, q: str | None = None) -> dict:
     """全局时间线快照：跨会话最新 limit 条 + 全局游标读数。
@@ -176,8 +194,15 @@ async def _ds_timeline(p, q: _Q) -> dict:
         q.text("q") or None)}
 
 
-def _logs_snapshot(log_file, level: str, session: str, needle: str, n: int) -> dict:
-    """在后台线程里读日志并解析：5MB 文件读 + 正则逐行匹配不能占着事件循环。"""
+@lru_cache(maxsize=8)
+def _logs_snapshot(log_file, mtime_ns, size, level: str, session: str, needle: str,
+                   n: int) -> dict:
+    """在后台线程里读日志并解析：5MB 文件读 + 正则逐行匹配不能占着事件循环。
+
+    mtime_ns / size 只参与缓存键：文件没长、筛选条件没变时，每秒轮询直接复用上一份
+    解析结果。带会话/关键词筛选时 tail_log 会回溯最多 2MB，缓存把「筛着日志挂机」
+    的重复读放大收掉；文件一追加，签名变了就自然重读。
+    """
     from ggbot.util.logging_setup import tail_log
 
     # 会话/内容筛选要先筛后截：先取最近 n 行再筛，等于只能在这么宽的窗口里搜，
@@ -205,7 +230,13 @@ async def _ds_logs(p, q: _Q) -> dict:
     level = q.text("level") or "DEBUG"
     session, needle = q.text("session"), q.text("q")
     n = q.num("lines", LOG_LINES_DEFAULT, 1, LOG_LINES_MAX)
-    snap = await asyncio.to_thread(_logs_snapshot, p.cfg.log_file, level, session, needle, n)
+    try:
+        st = p.cfg.log_file.stat()
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        sig = (0, 0)
+    snap = await asyncio.to_thread(
+        _logs_snapshot, p.cfg.log_file, sig[0], sig[1], level, session, needle, n)
     try:
         log_name = p.cfg.log_file.relative_to(
             p.cfg.log_file.parent.parent.parent).as_posix()
@@ -376,7 +407,7 @@ PAGES: dict[str, list] = {
     "dash": [_ds_dash],
     "logs": [_ds_logs],
     "sessions": [_ds_sessions, _ds_timeline],
-    "schedule": [_ds_sessions, _ds_schedules],
+    "schedule": [_ds_session_options, _ds_schedules],
     # 记忆页没有会话筛选/下拉，不必为了隐藏的会话列表付一次全量 list_sessions
     "memory": [_ds_memories],
     "emojis": [_ds_emojis],

@@ -305,13 +305,9 @@
             </div>
 
             <div class="table-wrap tall">
-              <table class="table">
-                <thead><tr>
-                  <th class="col-narrow">保留</th><th>内容</th>
-                  <th class="col-actions"></th>
-                </tr></thead>
-                <tbody id="mem-body"><tr><td colspan="3" class="empty">加载中…</td></tr></tbody>
-              </table>
+              <ul id="mem-body" class="mem-list" aria-label="长期记忆">
+                <li class="empty">加载中…</li>
+              </ul>
             </div>
           </aside>
           <div class="card detail-pane" id="memory-detail">
@@ -327,7 +323,7 @@
         <div class="master-detail" data-ws="emojis">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2 class="head-read" id="emoji-total">本地素材库 · 加载中…</h2></div>
+              <div><h2 id="emoji-total">本地素材库 · 加载中…</h2></div>
               <div class="head-ops">
                 <button class="btn ghost small" id="emoji-pick" data-action="emoji-pick">上传图</button>
                 <input type="file" id="emoji-file" class="hidden" accept="image/gif,image/jpeg,image/png,image/webp,image/bmp">
@@ -666,7 +662,7 @@
             <div class="pane-head">
               <div><h2>日志</h2><p class="card-sub log-meta"><span id="log-file" class="mono">ggbot.log</span><span id="log-count"></span></p></div>
               <div class="head-ops">
-                <label class="check-field"><input id="log-auto" type="checkbox" class="chk" checked><span>自动</span></label>
+                <label class="check-field" title="筛选时每 5 秒刷新"><input id="log-auto" type="checkbox" class="chk" checked><span>自动</span></label>
                 <button class="btn ghost small" data-action="refresh-logs">刷新</button>
               </div>
             </div>

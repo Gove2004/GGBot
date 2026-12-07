@@ -72,17 +72,13 @@ function memRow(m) {
   const expire = m.expires_at
     ? `到期 ${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
     : "不过期";
-  return `<tr data-id="${esc(m.id)}">
-    <td><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</td>
-    <td>
+  return `<li class="mem-item" data-id="${esc(m.id)}">
+    <div class="mem-stars"><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</div>
+    <div class="mem-main">
       <button class="mem-open" data-action="memory-view" data-id="${esc(m.id)}">${esc(m.content)}</button>
       <div class="mem-meta muted small">命中 ${Number(m.hit_count) || 0} 次 · 安静 ${Number(m.quiet_days) || 0} 天 · ${expire}</div>
-    </td>
-    <td class="col-actions"><div class="row-actions">
-      <button class="btn ghost small" data-action="memory-edit" data-id="${esc(m.id)}">编辑</button>
-      <button class="btn danger small" data-action="memory-delete" data-id="${esc(m.id)}">删除</button>
-    </div></td>
-  </tr>`;
+    </div>
+  </li>`;
 }
 
 /* 一律平铺：检索结果保持相关度顺序，普通列表保持写入时间倒序。 */
@@ -95,14 +91,14 @@ function paintMemories(items, total, isSearch) {
   const body = qs("#mem-body");
   body.innerHTML = state.memItems.length
     ? state.memItems.map(memRow).join("")
-    : `<tr><td colspan="3" class="empty">${isSearch ? "没有匹配的记忆" : "暂无记忆"}</td></tr>`;
+    : `<li class="empty">${isSearch ? "没有匹配的记忆" : "暂无记忆"}</li>`;
   renderMemoryDetail();
 }
 
 /* 选中一条记忆：高亮列表行，右栏铺开详情；手机再推到详情层 */
 function openMemoryDetail(id) {
   state.memSel = id;
-  qsa("#mem-body tr").forEach((tr) => tr.classList.toggle("active", tr.dataset.id === id));
+  qsa("#mem-body .mem-item").forEach((el) => el.classList.toggle("active", el.dataset.id === id));
   renderMemoryDetail();
   wsShow("memory");
 }
@@ -150,7 +146,7 @@ function renderMemoryDetail() {
 if (typeof WS_BACK === "object") {
   WS_BACK.memory = () => {
     state.memSel = null;
-    qsa("#mem-body tr").forEach((tr) => tr.classList.remove("active"));
+    qsa("#mem-body .mem-item").forEach((el) => el.classList.remove("active"));
     renderMemoryDetail();
   };
 }

@@ -8,6 +8,24 @@ function logKey(l) {
   return `${l.ts}|${l.level}|${l.session || ""}|${l.content || ""}`;
 }
 
+function logRowHtml(l) {
+  // 行的类名是 log-<级别>，徽章才是 lv-<级别>：两者同名时徽章的半透明底色会涂满整行
+  const key = String(l.level || "").toLowerCase();
+  const lv = LOG_BADGE[l.level] || "";
+  return `<div class="log-line${key ? ` log-${key}` : ""}${logKey(l) === state.logSelKey ? " active" : ""}" data-action="log-view" data-key="${esc(logKey(l))}">
+      <span class="log-ts">${esc(fmtLogTs(l.ts))}</span>
+      <span class="log-lv"><span class="lv ${lv}">${esc(l.level)}</span></span>
+      <span class="log-sess">${logSessChip(l.session)}</span>
+      <span class="log-msg">${esc(l.content)}</span>
+    </div>`;
+}
+
+function logEmptyHtml(sess, q) {
+  return `<div class="empty">${
+    sess || q ? "筛选后没有匹配（换个关键词，或清掉筛选条件）" : "（无日志）"
+  }</div>`;
+}
+
 function renderLogs(d) {
   const sess = qs("#log-session").value.trim();
   const q = qs("#log-q").value.trim();
@@ -16,30 +34,50 @@ function renderLogs(d) {
     qs("#log-file").textContent = name;
     qs("#log-file").title = d.file;
   }
-  state.logItems = d.logs || [];
-  // 行的类名是 log-<级别>，徽章才是 lv-<级别>：两者同名时徽章的半透明底色会涂满整行
-  const rows = state.logItems.map((l) => {
-    const key = String(l.level || "").toLowerCase();
-    const lv = LOG_BADGE[l.level] || "";
-    return `<div class="log-line${key ? ` log-${key}` : ""}${logKey(l) === state.logSelKey ? " active" : ""}" data-action="log-view" data-key="${esc(logKey(l))}">
-      <span class="log-ts">${esc(fmtLogTs(l.ts))}</span>
-      <span class="log-lv"><span class="lv ${lv}">${esc(l.level)}</span></span>
-      <span class="log-sess">${logSessChip(l.session)}</span>
-      <span class="log-msg">${esc(l.content)}</span>
-    </div>`;
-  }).join("");
+  const items = d.logs || [];
+  const prev = state.logItems || [];
+  const scope = `${d.level || ""}|${sess}|${q}`;
+  const body = qs("#log-body");
   const wrap = qs(".log-wrap");
   const follow = qs("#log-auto").checked && (
     !state.logsRendered || !wrap || wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 48
   );
-  qs("#log-body").innerHTML = rows || `<div class="empty">${
-    sess || q ? "筛选后没有匹配（换个关键词，或清掉筛选条件）" : "（无日志）"
-  }</div>`;
-  const shown = state.logItems.length;
+
+  // 轮询回来的仍是同一筛选、同一批行往后追加：只补尾部、只删头部，不重建整棵 DOM。
+  // 日志是追加写的，尾部外的内容不变；筛到窗口上限时头部会掉行，按行高补回滚动位置。
+  let overlap = 0;
+  if (state.logsRendered && state.logScope === scope && prev.length && items.length
+      && body && !body.querySelector(".empty")) {
+    while (overlap < prev.length && overlap < items.length
+           && logKey(prev[prev.length - 1 - overlap]) === logKey(items[items.length - 1 - overlap])) {
+      overlap += 1;
+    }
+  }
+  let removedHeight = 0;
+  state.logItems = items;
+  if (overlap) {
+    const remove = prev.length - overlap;
+    if (remove > 0) {
+      Array.from(body.querySelectorAll(".log-line")).slice(0, remove).forEach((el) => {
+        removedHeight += el.offsetHeight;
+        el.remove();
+      });
+    }
+    const add = items.length - overlap;
+    if (add > 0) body.insertAdjacentHTML("beforeend", items.slice(-add).map(logRowHtml).join(""));
+    if (!follow && wrap && removedHeight) {
+      wrap.scrollTop = Math.max(0, wrap.scrollTop - removedHeight);
+    }
+  } else {
+    body.innerHTML = items.length ? items.map(logRowHtml).join("") : logEmptyHtml(sess, q);
+  }
+
+  const shown = items.length;
   const hit = d.total != null ? d.total : shown;
   qs("#log-count").textContent = hit > shown
     ? `命中 ${hit}，显示 ${shown}`
     : `最近 ${shown} 条`;
+  state.logScope = scope;
   state.logsRendered = true;
   if (follow && wrap) wrap.scrollTop = wrap.scrollHeight;
   renderLogDetail();

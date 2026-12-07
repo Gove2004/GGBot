@@ -250,6 +250,7 @@ document.addEventListener("change", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (trapModalFocus(event)) return;
   if (event.key === "Escape") {
     if (!qs("#modal-root").classList.contains("hidden")) closeModal(false);
     else closeSidebar();

@@ -20,9 +20,17 @@ function armPageTimer() {
   pageTimer = null;
   const every = PAGE_LIVE[state.page];
   if (!every) return;
+  let tick = 0;
   pageTimer = setInterval(() => {
     if (document.hidden) return;
-    if (state.page === "logs" && !qs("#log-auto").checked) return;
+    tick += 1;
+    if (state.page === "logs") {
+      if (!qs("#log-auto").checked) return;
+      // 带会话/关键词筛选时，后端要回溯最多 2MB 才能先筛后截；降到 5 秒一轮，
+      // 不把「挂着看历史」变成每秒扫一遍日志。清掉筛选就回到 1 秒。
+      const filtered = qs("#log-session").value.trim() || qs("#log-q").value.trim();
+      if (filtered && tick % 5 !== 0) return;
+    }
     reloadPage(state.page);
   }, every);
 }

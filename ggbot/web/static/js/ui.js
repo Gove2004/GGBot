@@ -22,6 +22,37 @@ function toast(msg, type) {
 
 let _modalReturnFocus = null;
 
+function _modalFocusables() {
+  const root = qs("#modal-root");
+  if (!root || root.classList.contains("hidden")) return [];
+  return Array.from(root.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+    'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter((el) => el.getClientRects().length > 0);
+}
+
+/* Tab 只在弹窗内循环；关闭后仍由 closeModal 把焦点还给触发控件 */
+function trapModalFocus(event) {
+  if (event.key !== "Tab") return false;
+  const items = _modalFocusables();
+  if (!items.length) return false;
+  const root = qs("#modal-root");
+  const active = document.activeElement;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && (active === first || !root.contains(active))) {
+    event.preventDefault();
+    last.focus();
+    return true;
+  }
+  if (!event.shiftKey && (active === last || !root.contains(active))) {
+    event.preventDefault();
+    first.focus();
+    return true;
+  }
+  return false;
+}
+
 function openModal(title, body, foot) {
   // 记住触发弹窗的控件，关闭后把焦点还回去；弹窗内优先落到第一个输入控件
   if (qs("#modal-root").classList.contains("hidden")) _modalReturnFocus = document.activeElement;
@@ -29,7 +60,7 @@ function openModal(title, body, foot) {
   qs("#modal-body").innerHTML = body || "";
   qs("#modal-foot").innerHTML = foot || "";
   qs("#modal-root").classList.remove("hidden");
-  const first = qs("#modal-body").querySelector("input, textarea, select");
+  const first = qs("#modal-body").querySelector("input, textarea, select") || _modalFocusables()[0];
   if (first) first.focus();
 }
 

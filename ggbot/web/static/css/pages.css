@@ -768,25 +768,21 @@ tr:hover .row-actions { opacity: 1; }
 #persona-detail .persona-foot { padding: 0 var(--s-5) var(--s-3); }
 .persona-default { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
 
-/* 记忆：中栏只读列表，编辑/删除收进右栏详情 */
+/* 记忆：中栏是列表语义的平铺台账，行不是表格，读屏按列表念 */
 #page-memory .mem-cap { margin: var(--s-2) var(--s-3); }
 #page-memory .table-wrap.tall { flex: 1; min-height: 0; max-height: none; margin: 0 var(--s-2) var(--s-3); }
-/* 表头不画，行摊成「星级 | 正文 + 元信息」两列——中栏是列表，不是数据表 */
-#page-memory .table thead { display: none; }
-#page-memory .table,
-#page-memory .table tbody { display: block; }
-#page-memory .table tr {
+.mem-list {
+  list-style: none; margin: 0; padding: var(--s-2) 0;
+  display: flex; flex-direction: column;
+}
+.mem-item {
   display: flex; align-items: flex-start; gap: var(--s-2);
   padding: 8px var(--s-3); border-radius: var(--radius-sm);
 }
-#page-memory .table tbody tr:hover { background: var(--wash-hover); }
-#page-memory .table tbody tr.active { background: var(--panel-2); }
-#page-memory .table td {
-  display: block; padding: 0; border: 0; background: transparent !important;
-}
-#page-memory .table td:first-child { flex: 0 0 44px; padding-top: 1px; }
-#page-memory .table td:nth-child(2) { flex: 1 1 auto; min-width: 0; }
-#page-memory .table td.col-actions { display: none; }
+.mem-item:hover { background: var(--wash-hover); }
+.mem-item.active { background: var(--panel-2); }
+.mem-stars { flex: 0 0 44px; padding-top: 1px; }
+.mem-main { flex: 1 1 auto; min-width: 0; }
 .mem-open {
   display: block; width: 100%; padding: 0; border: 0; background: transparent;
   color: inherit; font: inherit; line-height: 1.5; text-align: left; cursor: pointer;
