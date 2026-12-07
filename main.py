@@ -40,18 +40,50 @@ def _rel(p: Path | str) -> str:
 
 
 def _pid_alive(pid: int) -> bool:
-    """Windows 下探测进程是否存活（不借用 psutil）。"""
-    try:
-        import ctypes
+    """跨平台探测进程是否存活（不借用 psutil）。
 
-        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-        h = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-        if not h:
-            return False
-        ctypes.windll.kernel32.CloseHandle(h)
-        return True
-    except Exception:  # noqa: BLE001
+    Windows 走 OpenProcess；其余平台用 `os.kill(pid, 0)`。
+    注意不能把 `os.kill(pid, 0)` 用到 Windows：那里的 os.kill 对非控制信号是
+    TerminateProcess，探测会直接把目标进程杀掉。
+    """
+    if pid <= 0:
         return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            k32 = ctypes.windll.kernel32
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not h:
+                return False
+            try:
+                code = wintypes.DWORD(0)
+                # 进程退出后对象还在（别的进程仍持有句柄），OpenProcess 照样成功；
+                # 必须看退出码才知道它是不是真的还在跑。
+                if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                    return False
+                return code.value == STILL_ACTIVE
+            finally:
+                k32.CloseHandle(h)
+        except Exception:  # noqa: BLE001
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # 进程存在，只是不属于当前用户
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def _acquire_singleton(lock_path: Path) -> None:
