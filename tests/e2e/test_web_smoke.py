@@ -264,6 +264,10 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("logs empty filter count", wait_for(
                 lambda: page.locator("#log-count").inner_text().startswith("命中 0"), 6))
             page.fill("#log-q", "")
+            page.select_option("#log-level", "ERROR")
+            check("logs empty level count", wait_for(
+                lambda: page.locator("#log-count").inner_text().startswith("命中 0"), 6))
+            page.select_option("#log-level", "DEBUG")
 
             # 成员添加同样在弹窗里：openid + 备注名 + 等级 → 列表出现
             page.click('.nav-item[data-page="permissions"]')

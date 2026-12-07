@@ -76,8 +76,10 @@ function renderLogs(d) {
 
   const shown = items.length;
   const hit = d.total != null ? d.total : shown;
-  // 带筛选时「最近 N 条」会误导：0 条命中不是最近 0 条，读数要说清楚是筛出来的
-  qs("#log-count").textContent = sess || q
+  const level = String(d.level || "").toUpperCase();
+  // 等级门槛也是筛选：选了 INFO 及以上却 0 条时，同样不能显示成「最近 0 条」
+  const filtered = !!sess || !!q || (level && level !== "DEBUG");
+  qs("#log-count").textContent = filtered
     ? `命中 ${hit}，显示 ${shown}`
     : `最近 ${shown} 条`;
   state.logScope = scope;
