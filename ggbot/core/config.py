@@ -343,7 +343,7 @@ class Config:
 
         if "memory" not in self.data:
             self.data["memory"] = {
-                "max_memories": 4096,
+                "max_memories": 1024,
                 "forget_after_days": 30,
                 "sweep_every_writes": 50,
                 "reconcile": True,
@@ -474,7 +474,7 @@ class Config:
         既难解释也会把某个人的档案整组削掉，已去掉（旧配置里的 max_per_subject 直接忽略）。"""
         m = self.data.get("memory", {}) or {}
         return {
-            "max_memories": max(50, int(m.get("max_memories", 4096))),
+            "max_memories": max(50, int(m.get("max_memories", 1024))),
             "forget_after_days": max(7, int(m.get("forget_after_days", 30))),
             "sweep_every_writes": max(10, int(m.get("sweep_every_writes", 50))),
             "reconcile": bool(m.get("reconcile", True)),
