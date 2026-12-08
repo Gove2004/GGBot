@@ -3,6 +3,7 @@
 跑法：python tests/run_regression.py 或 PYTHONPATH=. .venv/Scripts/python.exe tests/regression/test_deploy_scripts.py
 """
 import ast
+import json
 import re
 import shutil
 import subprocess
@@ -247,5 +248,66 @@ m = re.search(r"else\n(.*?)tail -40 temp/logs/stdout\.log", deploy_sh, re.S)
 check("nohup 分支才 tail stdout.log", m is not None)
 check("探活按配置决定端口", "web_probe db/config.json" in deploy_sh)
 check("新机器没有 .venv 也能部署", "python3 -m venv .venv" in deploy_sh)
+
+# ---------- 9. 上限配置迁移：只换「仍停在旧默认」的键，主人调过的一律不动 ----------
+# 线上配置文件不在 rsync 范围内，代码默认值改不到它们，靠这个脚本在部署收尾时对齐。
+MIGR = ROOT / "deploy" / "apply_config_limits.py"
+
+
+def run_migrate(root_dir, *flags):
+    return subprocess.run([sys.executable, str(MIGR), str(root_dir), *flags],
+                          capture_output=True, text=True, encoding="utf-8")
+
+
+with tempfile.TemporaryDirectory() as td:
+    proj = Path(td)
+    (proj / "db").mkdir()
+    (proj / "tool" / "schedule").mkdir(parents=True)
+    cfg_path = proj / "db" / "config.json"
+    cfg_path.write_text(json.dumps({
+        "behavior": {"presence": {"proactive_per_minute": 6, "proactive_per_day": 1000,
+                                  "max_unread_per_turn": 8},
+                     "backlog": {"online_max_messages": 16}},
+        "life": {"max_writes_per_day": 6},
+        "memory": {"max_memories": 1024, "max_per_subject": 12},
+        "web": {"token": "本机令牌"},  # 非 ASCII 必须原样写回
+    }, ensure_ascii=False), encoding="utf-8")
+    sched_path = proj / "tool" / "schedule" / "config.json"
+    sched_path.write_text(json.dumps({"max_pending": 20, "min_interval_sec": 300,
+                                      "max_self_per_day": 5, "max_wake_per_day": 50},
+                                     ensure_ascii=False), encoding="utf-8")
+
+    # 表情配置不存在：跳过这个文件，不能因为少一份就失败
+    r = run_migrate(proj, "--dry-run")
+    check("迁移 --dry-run 退出码", r.returncode == 0, r.stderr.strip())
+    check("迁移 --dry-run 列出改动", "proactive_per_minute 6 -> 20" in r.stdout, r.stdout)
+    check("迁移 --dry-run 不落盘", json.loads(cfg_path.read_text(encoding="utf-8"))
+          ["behavior"]["presence"]["proactive_per_minute"] == 6)
+
+    r = run_migrate(proj)
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    sched = json.loads(sched_path.read_text(encoding="utf-8"))
+    check("迁移实跑退出码", r.returncode == 0, r.stderr.strip())
+    check("迁移主动频控与读条数", (cfg["behavior"]["presence"]["proactive_per_minute"] == 20
+                                  and cfg["behavior"]["presence"]["proactive_per_day"] == 0
+                                  and cfg["behavior"]["presence"]["max_unread_per_turn"] == 30),
+          cfg["behavior"]["presence"])
+    check("迁移在线积压与日记次数", cfg["behavior"]["backlog"]["online_max_messages"] == 50
+          and cfg["life"]["max_writes_per_day"] == 0)
+    check("迁移日程间隔与在飞条数", sched["min_interval_sec"] == 60 and sched["max_pending"] == 50)
+    check("迁移清掉废弃键", "max_self_per_day" not in sched and "max_wake_per_day" not in sched
+          and "max_per_subject" not in cfg["memory"])
+    check("迁移不碰记忆整库（成本控制，保持 1024）", cfg["memory"]["max_memories"] == 1024)
+    check("迁移保留非 ASCII 原值", cfg["web"]["token"] == "本机令牌", cfg["web"])
+
+    # 主人自己收紧了主动频控：再部署一次不能把它改回 20
+    cfg["behavior"]["presence"]["proactive_per_minute"] = 3
+    cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    r = run_migrate(proj)
+    again = json.loads(cfg_path.read_text(encoding="utf-8"))
+    check("迁移跳过已调过的值", r.returncode == 0 and "无改动" in r.stdout
+          and again["behavior"]["presence"]["proactive_per_minute"] == 3, r.stdout)
+
+check("deploy_server.sh 部署时执行迁移", "apply_config_limits.py" in deploy_sh)
 
 print("[PASS] deploy_scripts")

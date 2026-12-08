@@ -27,6 +27,12 @@ if [ ! -f .venv/requirements.sha ] || [ "$(cat .venv/requirements.sha)" != "$NEW
   echo "$NEW" > .venv/requirements.sha
 fi
 
+# 上限类配置的收尾迁移：db/config.json 与 tool/*/config.json 不在同步范围内（装着密钥与主人
+# 调过的数），代码里的新默认值改不到它们。只把「仍等于旧默认」的键换掉，重复跑无副作用。
+if [ -f deploy/apply_config_limits.py ]; then
+  "$PY" deploy/apply_config_limits.py || echo "[deploy] 配置上限迁移失败，按旧值继续（不影响启动）" >&2
+fi
+
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
   # unit 归仓库管（按本机目录渲染后比对，见 deploy/service.sh），改完 push 即生效，不用重跑 install_service.sh
   if [ "$(id -u)" -ne 0 ]; then
