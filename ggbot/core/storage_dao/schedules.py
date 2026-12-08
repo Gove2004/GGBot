@@ -237,44 +237,6 @@ class ScheduleDAO:
                     c.execute("DELETE FROM schedules WHERE id=? AND status='pending'",
                               (int(row["id"]),))
 
-    # ---------- 每日额度 ----------
-
-    @staticmethod
-    def _quota_key(name: str, day: str) -> str:
-        return f"quota:{name}:{day}"
-
-    def bump_quota(self, name: str, day: str, cap: int) -> tuple[bool, int]:
-        """原子占用一个当日额度；cap<=0 表示不限。返回（是否占到, 占用后已用数）。
-
-        计数落在 meta 表里，跨重启一样有效；键带日期，第二天天然从零开始。
-        这里不做「先读再写」，读与写在同一个事务里，两台进程也不会互相超发。
-        """
-        key = self._quota_key(name, day)
-        with self._lock, self._conn() as c:
-            c.execute("BEGIN IMMEDIATE")
-            row = c.execute("SELECT v FROM meta WHERE k=?", (key,)).fetchone()
-            used = int(row["v"]) if row else 0
-            cap = int(cap or 0)
-            if cap > 0 and used >= cap:
-                return False, used
-            c.execute("INSERT INTO meta(k,v) VALUES(?,?) "
-                      "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, str(used + 1)))
-        return True, used + 1
-
-    def quota_used(self, name: str, day: str) -> int:
-        key = self._quota_key(name, day)
-        with self._lock, self._conn() as c:
-            row = c.execute("SELECT v FROM meta WHERE k=?", (key,)).fetchone()
-        return int(row["v"]) if row else 0
-
-    def prune_quotas(self, keep_day: str) -> int:
-        """清掉除今天以外的额度计数（每天一个键，不清理会一直攒）。"""
-        with self._lock, self._conn() as c:
-            cur = c.execute(
-                "DELETE FROM meta WHERE k LIKE 'quota:%' AND k NOT LIKE ?",
-                (f"%:{keep_day}",))
-            return int(cur.rowcount)
-
     def claim_due(self, now_ts: int, limit: int = 20, lease_sec: int = 120,
                   exclude_ids=None) -> list[dict]:
         """事务领取到点日程：置 running + 租约，返回本次领到的行。
@@ -381,16 +343,12 @@ class ScheduleDAO:
             return int(c.execute(sql, params).rowcount)
 
     def finish_schedule(self, rid: int, status: str, fired_at: str | None = None,
-                        lease_token: str | None = None, error: str | None = None) -> int:
-        """把 pending/running 的日程置为指定终态（cancelled/expired/failed）。
-
-        error 只用来记「为什么没跑成」（如当天唤醒额度用满），不覆盖已有的 last_error。
-        """
+                        lease_token: str | None = None) -> int:
+        """把 pending/running 的日程置为指定终态（cancelled/expired/failed）。"""
         sql = ("UPDATE schedules SET status=?, last_fired_at=COALESCE(?, last_fired_at), "
-               "last_error=COALESCE(?, last_error), "
                "lease_token=NULL, lease_until=NULL, updated_at=? "
                "WHERE id=? AND status IN ('pending','running')")
-        params: list = [status, fired_at, error, _now(), int(rid)]
+        params: list = [status, fired_at, _now(), int(rid)]
         if lease_token:
             sql += " AND lease_token=?"
             params.append(lease_token)

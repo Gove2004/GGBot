@@ -385,10 +385,9 @@ AI 临时自排走内部接口或 `schedule_self_add`；夜间编撰整日 plan 
 
 ### 8.3 防失控
 
-- 每天 AI 临时自排 `max_self_per_day` 条（默认 5）：`schedule_self` 写库前原子占一个当天名额，占不到直接拒绝，并提示「把这次的事记进记忆」。
+- 不设「每天最多唤醒多少次」「每天最多自排几条」这类额度：日程是机器人自己的作息，按真人来，不该有每天次数上限。
+- 防失控靠结构而不是计数上限：单场有 `max_runtime_sec`（默认 900s）超时中止、`max_failures` 连着失败就停、`min_interval_sec` 卡 `every:` 最短间隔（默认 300s）、`max_pending` 卡每个会话的在飞条数（默认 20）。
 - 每天夜间编撰最多一次；单日 plan 块数设上限（建议 24）。
-- 每天开回合的总数 `max_wake_per_day`（默认 50）：每场真正开回合前原子占额度，超了这场就不跑——一次性的作废（`expired`，`last_error` 写明「当天唤醒额度已满」），周期的顺延到下一场、不记失败。
-- 两个额度都按自然日切，计数在 `meta` 表（键 `quota:wake:<日期>` / `quota:self:<日期>`），跨重启有效；历史清理时顺带删掉非今天的额度键。
 - `plan` 永不主动 wake；只有显式改成 `wake=1` 的条目才会唤醒。
 - 同一天同 kind + 同 start_ts 去重。
 - 自排日程只能取消/修改自己创建的；别人的日程需要等级 5。
@@ -477,8 +476,6 @@ GET    /api/schedules/day?day=YYYY-MM-DD
   "max_pending": 20,
   "max_days": 30,
   "min_interval_sec": 300,
-  "max_self_per_day": 5,
-  "max_wake_per_day": 50,
   "max_concurrent": 2,
   "max_runtime_sec": 900,
   "max_failures": 5,
