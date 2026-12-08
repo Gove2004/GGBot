@@ -382,6 +382,13 @@ async def _ds_schedules(p, q: _Q) -> dict:
         r["rule_label"] = _rule_label(r.get("repeat") or "")
     schedules = p.schedules_or_none()
     tool_cfg = schedules.config if schedules else {}
+    today = datetime.now().strftime("%Y-%m-%d")
+    budget = {
+        "wake": {"used": await asyncio.to_thread(p.storage.quota_used, "wake", today),
+                 "cap": tool_cfg.get("max_wake_per_day")},
+        "self": {"used": await asyncio.to_thread(p.storage.quota_used, "self", today),
+                 "cap": tool_cfg.get("max_self_per_day")},
+    }
 
     # 日程页顶部：今天的时间线（plan 块），和下面的 task 列表共用这一页
     day = q.text("day") or day_script.today()
@@ -409,11 +416,12 @@ async def _ds_schedules(p, q: _Q) -> dict:
         })
     return {"schedules": {
         "items": rows, "total": total, "offset": offset, "stats": stats,
-        "day": day, "timeline": timeline,
+        "day": day, "timeline": timeline, "budget": budget,
         "limits": {k: tool_cfg.get(k) for k in
                    ("max_pending", "max_days", "max_content_chars",
                     "min_interval_sec", "max_failures", "keep_history_days",
-                    "max_rows", "miss_grace_sec")}}}
+                    "max_rows", "miss_grace_sec", "max_wake_per_day",
+                    "max_self_per_day")}}}
 
 
 async def _ds_memories(p, q: _Q) -> dict:

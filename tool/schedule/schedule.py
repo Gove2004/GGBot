@@ -53,6 +53,11 @@ _REPEAT_MAX_SCAN = 5000
 _TICK_LIMIT = 20
 """一次巡检最多结算这么多场：跑完一批接着领下一批，但不把整库积压一口气吞掉。"""
 
+_QUOTA_WAKE = "wake"
+"""每天开模型回合的总数（`max_wake_per_day`）。"""
+_QUOTA_SELF = "self"
+"""每天 AI 自己临时排的条数（`max_self_per_day`）。"""
+
 _FAIL_REASONS = {
     "error": "模型请求或工具报错（详情见日志）",
     "denied": "创建者权限已降为禁止",
@@ -61,6 +66,11 @@ _FAIL_REASONS = {
 
 def _now_text() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _today() -> str:
+    """额度计数按自然日切：跨零点自然从零开始。"""
+    return datetime.now().strftime("%Y-%m-%d")
 
 
 class Schedules:
@@ -104,6 +114,18 @@ class Schedules:
     # ---------- 增删查（工具侧） ----------
 
     async def add(self, args: dict, ctx: dict) -> dict:
+        return await self._create(args, ctx, source="user", origin="user", quota=None)
+
+    async def self_add(self, args: dict, ctx: dict) -> dict:
+        """AI 给自己排一条稍后要处理的事：同样写 schedules 表，但记 source=ai。
+
+        和数据里 user 排的区分开，既好认「这是我自己想起的事」，也用来卡每天的自排条数。
+        """
+        return await self._create(args, ctx, source="ai", origin="ai_inline",
+                                  quota=_QUOTA_SELF)
+
+    async def _create(self, args: dict, ctx: dict, *, source: str, origin: str,
+                      quota: str | None) -> dict:
         cfg = self.config
         sid = str(ctx.get("session_id") or "").strip()
         if not sid:
@@ -154,12 +176,21 @@ class Schedules:
         if pending >= max_pending:
             return {"ok": False, "error": f"这个会话已挂着 {pending} 条日程，先用 schedule_del 取消一些"}
 
+        # 自排额度：先占一个当天名额，占不到就别写了（每天最多 max_self_per_day 条）
+        if quota:
+            cap = max(0, int(cfg.get("max_self_per_day", 0) or 0))
+            ok, used = await asyncio.to_thread(
+                self.rt.storage.bump_quota, quota, _today(), cap)
+            if not ok:
+                return {"ok": False,
+                        "error": f"今天已经自排 {used} 条（上限 {cap}），明天再来，"
+                                 "或者把这次的事直接记进记忆里"}
         wake = args.get("wake")
         wake = True if wake is None else bool(wake)
         rid = await asyncio.to_thread(
             self.rt.storage.add_schedule,
-            "task", "user", what[:80], ts, ts, None, "session", sid,
-            owner, actor.get("name") or "", what, rule, times, wake, "public", "user",
+            "task", source, what[:80], ts, ts, None, "session", sid,
+            owner, actor.get("name") or "", what, rule, times, wake, "public", origin,
         )
         out = {
             "ok": True,
@@ -366,11 +397,21 @@ class Schedules:
             except Exception as e:  # noqa: BLE001 - 记录失败不挡住后面的唤醒
                 logger.warning("日程 #%d 记录失败: %s", row["id"], clip(str(e), 80), extra=extra)
             wake = bool(int(row.get("wake") or 0))
-            if not wake and not str(row.get("action") or "").strip():
+            opens_turn = wake or bool(str(row.get("action") or "").strip())
+            if not opens_turn:
                 nxt, _ = await self._settle(row)
                 logger.info("日程到点只记录 #%d（%s）", row["id"],
                             clip(row.get("content") or "", 40), extra=extra)
                 return True
+            # 每天开回合的总数上限：一堆日程同时到点时，别把模型调用打爆。
+            # 超了这场就不跑：一次性的作废，周期的顺延到下一场（当天剩下的会一路推到明天）。
+            cap = max(0, int(self.config.get("max_wake_per_day", 0) or 0))
+            ok, used = await asyncio.to_thread(
+                self.rt.storage.bump_quota, _QUOTA_WAKE, _today(), cap)
+            if not ok:
+                await self._spill(row, token, rule, now,
+                                  f"当天唤醒额度已满（{used}/{cap}）", extra)
+                return False
             try:
                 state = await asyncio.wait_for(
                     self.run_schedule(row.get("session_id") or "", row), timeout=timeout)
@@ -408,6 +449,28 @@ class Schedules:
             logger.warning("日程 #%d 失败 %d/%d 次（%s），下一轮再试", row["id"], res["count"],
                            cap, reason, extra=extra)
 
+    async def _spill(self, row: dict, token: str | None, rule: str, now: int,
+                     reason: str, extra: dict) -> None:
+        """这一场没跑（额度满了）：一次性的作废并留下原因，周期的推到下一场。
+
+        周期项不记失败：额度满不是这条日程的错，记失败会提前把它耗成 failed。
+        """
+        if rule:
+            nxt, _skipped, ok = self._catch_up(int(row["due_ts"]), rule, now)
+            if ok:
+                await asyncio.to_thread(
+                    self.rt.storage.skip_schedule, row["id"], nxt, token)
+            else:
+                await asyncio.to_thread(
+                    self.rt.storage.finish_schedule, row["id"], "failed", None, token, reason)
+            logger.warning("日程 #%d 顺延（%s）: %s", row["id"], reason,
+                           clip(row.get("content") or "", 40), extra=extra)
+            return
+        await asyncio.to_thread(
+            self.rt.storage.finish_schedule, row["id"], "expired", None, token, reason)
+        logger.warning("日程 #%d 作废（%s）: %s", row["id"], reason,
+                       clip(row.get("content") or "", 40), extra=extra)
+
     async def _settle(self, row: dict) -> tuple[int, bool]:
         """一场跑完：周期项推进到下一场，一次性/排满的置 done。"""
         token = row.get("lease_token")
@@ -439,8 +502,9 @@ class Schedules:
         over = max(0, total - max_rows)
         culled = self.rt.storage.delete_oldest_schedule_history(over) if over else 0
         left = total - culled
-        logger.info("日程清理 保留 %d 天 · 到期删 %d · 超限删 %d（共 %d 条）",
-                    keep_days, aged, culled, left)
+        quotas = self.rt.storage.prune_quotas(_today())
+        logger.info("日程清理 保留 %d 天 · 到期删 %d · 超限删 %d（共 %d 条，清掉旧额度 %d 个）",
+                    keep_days, aged, culled, left, quotas)
         return {"aged": aged, "over": culled, "total": left, "keep_days": keep_days}
 
     async def run(self) -> None:
@@ -490,6 +554,27 @@ class ScheduleAdd(_ScheduleTool):
         return await self.schedules.add(args, ctx)
 
 
+class ScheduleSelf(_ScheduleTool):
+    name = "schedule_self"
+    min_level = 4
+    config_owner = False
+    toggleable = False
+    description = "给自己排一条稍后再做的事：到点跑一轮，复查后再决定说不说。不替你排提醒。"
+    parameters = {
+        "type": "object",
+        "properties": {
+            "when": {"type": "string", "description": WHEN_HELP},
+            "what": {"type": "string", "description": "稍后要做的正文，例如：再去看那篇帖子的进展"},
+            "repeat": {"type": "string", "description": REPEAT_HELP},
+            "times": {"type": "integer", "description": "可选（只有填了 repeat 才生效）：排几场，0=一直排到被取消"},
+        },
+        "required": ["when", "what"],
+    }
+
+    async def run(self, args: dict, ctx: dict) -> dict:
+        return await self.schedules.self_add(args, ctx)
+
+
 class ScheduleList(_ScheduleTool):
     name = "schedule_list"
     min_level = 4
@@ -528,4 +613,5 @@ class ScheduleDel(_ScheduleTool):
 
 def get_tools(rt):
     schedules = Schedules(rt)
-    return [ScheduleAdd(rt, schedules), ScheduleList(rt, schedules), ScheduleDel(rt, schedules)]
+    return [ScheduleAdd(rt, schedules), ScheduleSelf(rt, schedules),
+            ScheduleList(rt, schedules), ScheduleDel(rt, schedules)]

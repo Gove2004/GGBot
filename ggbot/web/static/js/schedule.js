@@ -124,6 +124,7 @@ function renderSchedulePage(d) {
   state.scheduleTotal = Number(d.total) || 0;
   state.scheduleStats = d.stats || {};
   state.scheduleLimits = d.limits || {};
+  state.scheduleBudget = d.budget || {};
   state.scheduleDay = d.day || "";
   state.scheduleTimeline = d.timeline || [];
   paintSchedules();
@@ -227,8 +228,13 @@ function paintSchedules() {
       : `已显示 ${items.length} / ${state.scheduleTotal} 条`
     : `共 ${state.scheduleTotal} 条`;
   const keep = state.scheduleLimits.keep_history_days, cap = state.scheduleLimits.max_rows;
+  const bud = state.scheduleBudget || {};
+  const wake = bud.wake || {}, self = bud.self || {};
+  const quota = (wake.cap || self.cap)
+    ? ` 今天唤醒 ${Number(wake.used) || 0}/${wake.cap ?? "—"}，自排 ${Number(self.used) || 0}/${self.cap ?? "—"}。`
+    : "";
   qs("#schedule-tip").textContent = (keep || cap)
-    ? `终态记录保留 ${keep || "—"} 天，整表上限 ${cap || "—"} 行；在排的不参与清理。`
+    ? `终态记录保留 ${keep || "—"} 天，整表上限 ${cap || "—"} 行；在排的不参与清理。${quota}`
     : "日程工具未挂载，历史清理入口暂时不可用。";
 }
 

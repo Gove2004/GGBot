@@ -67,7 +67,7 @@ def main():
                           life={"enabled": True, "max_writes_per_day": 6})
     reg = ToolRegistry(ToolRuntime(cfg, st, memory=None, bot=None))
     tools = list(reg.tools.values())
-    assert len(tools) == 24, [t.name for t in tools]
+    assert len(tools) == 25, [t.name for t in tools]
     for t in tools:
         assert t.category in CATEGORIES - {"base", "__init__"}, (t.name, t.category)
         if t.data_name:
