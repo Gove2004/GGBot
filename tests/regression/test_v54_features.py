@@ -165,10 +165,11 @@ async def _window() -> None:
     await pm.inbound.tick()
     assert seen and seen[0] == ["m1", "m2"], seen
     assert pm.inbound._deadline - pm.inbound._started >= before + 59
-    # 续期封顶 60 分钟
+    # 续期封顶 60 分钟。deadline 是 time.monotonic() 加大数再相减，末位舍入在 windows-latest
+    # 上会翻出 3600.0000000x，留半秒容差——验的是「封顶在一小时」这个语义，不是浮点末位
     for _ in range(100):
         pm.inbound._extend()
-    assert pm.inbound._deadline - pm.inbound._started <= 3600
+    assert pm.inbound._deadline - pm.inbound._started <= 3600.5
     # 私聊立即开窗
     pm.inbound._state = "offline"
     await pm.handle_message({"key": "c2c:C", "scene": "c2c", "sender": "u7",
