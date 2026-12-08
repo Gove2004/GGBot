@@ -194,7 +194,8 @@ stateDiagram-v2
 | emoji | `list_emoji` / `save_emoji` | 按同一套检索查看可用素材 / 收藏用户投喂的图（收藏时由识图自动写描述） | 与 `send_emoji` 同组（不单独启停） |
 | life | `diary_at` | 查某天某个时间在做什么（读预写日记） | 无默认配置；由 `life.*` 统一控制，`life.enabled=false` 时不下发 |
 | life | `diary_write` | 把刚发生的事写进今天的日记；受 `life.max_writes_per_day` 限制 | 同上（与 `diary_at` 同一开关） |
-| schedule | `schedule_add` | 排日程（L4 心腹）：到点按 `what` **真去做一件事**，不是念一句台词——那一轮会跑完整的模型 + 工具，能 `fetch` / `search` 查网页、`kv_get` / `kv_set` 比上次再决定要不要汇报。`when` 认 `+30m` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`，`repeat` 认 `daily` / `weekdays` / `weekly` / `monthly` / `every:30m`（不填就是一次性），`times` 只在填了 `repeat` 时生效（0 或不填=一直排到被取消）；到点就在排它的那个会话里说话，要知会谁把名字写进 `what` 就行 | `schedule/config.json`（巡检间隔、过期宽限、每会话在飞条数、最远天数、正文长度、`every:` 最短间隔、连着失败几次就停、周期项最多排几场、历史保留） |
+| schedule | `schedule_add` | 排日程（L4 心腹）：到点按 `what` **真去做一件事**，不是念一句台词——那一轮会跑完整的模型 + 工具，能 `fetch` / `search` 查网页、`kv_get` / `kv_set` 比上次再决定要不要汇报。`when` 认 `+30m` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`，`repeat` 认 `daily` / `weekdays` / `weekly` / `monthly` / `every:30m`（不填就是一次性），`times` 只在填了 `repeat` 时生效（0 或不填=一直排到被取消）；到点就在排它的那个会话里说话，要知会谁把名字写进 `what` 就行。每天开回合的总数受 `max_wake_per_day` 约束 | `schedule/config.json`（巡检间隔、过期宽限、每会话在飞条数、最远天数、正文长度、`every:` 最短间隔、连着失败几次就停、周期项最多排几场、每天唤醒上限、每天自排上限、历史保留） |
+| schedule | `schedule_self` | AI 给自己排一条稍后再做的事（L4 心腹）：写库时 `source=ai`、`origin=ai_inline`，到点同样跑一轮，用来「现在说不清、过会儿再查一遍再决定说不说」。不是替用户排提醒（那用 `schedule_add`）；每天最多排 `max_self_per_day` 条，超了直接拒绝 | 与 `schedule_add` 同组（不单独启停） |
 | schedule | `schedule_list` / `schedule_del` | 看本会话挂着哪些日程（默认只列待触发，带编号、「还有多久」，周期项带「每天/每30分…」与已跑几场，连着失败的带上次数与原因）/ 按编号或唯一关键词取消（置 `cancelled`，行仍留在历史里；周期项一取消就是整条停下；只能撤自己设的那条） | 与 `schedule_add` 同组（不单独启停） |
 | kvdb | `kv_set` / `kv_get` | 往全局键值库存一条 / 取一条（L2 普通，重启不丢；v3.7 起所有会话共用一本台账，不再按会话隔离）。键带日期就是时间序（`网站价格:2026-11-06`，日期先调 `time` 拿），`kv_set` 返回里带 `old`（被覆盖前的值），算增量不用再取一次；`found=false` 是没存过，不等于 0 | `kvdb/config.json`（整库键数上限、键/值长度、列表条数与截断） |
 | kvdb | `kv_list` / `kv_del` | 按前缀列出存过的键值（按键名字典序，带日期的键即时间序；每条值只给前一小段，看全值用 `kv_get`）/ 删一条（不存在也算成功，别拿它清整批） | 与 `kv_set` 同组（不单独启停） |
@@ -347,7 +348,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 | 1 | 受限 | `send_emoji`、`list_emoji`、`silence`、`memory_search`、`time`、`diary_at`、`diary_write` |
 | 2 | 普通 | 加上 `memory_add`、`save_emoji`、`search`、`fetch`、`send_voice`、`kv_set` / `kv_get` / `kv_list` / `kv_del`（键值库只是在本地表里写几行，不花钱也不越权） |
 | 3 | 特权 | 加上 `send_email`（发邮件）、`send_to`（跨会话主动带话） |
-| 4 | 心腹 | 加上 `schedule_add` / `schedule_list` / `schedule_del`（到点跑的是完整一轮，会真发请求，也能替你把事做出去——收到心腹一档）；`generate_image` 的门槛也是 L4，但它不下发给模型（仅面板/运维） |
+| 4 | 心腹 | 加上 `schedule_add` / `schedule_self` / `schedule_list` / `schedule_del`（到点跑的是完整一轮，会真发请求，也能替你把事做出去——收到心腹一档）；`generate_image` 的门槛也是 L4，但它不下发给模型（仅面板/运维） |
 | 5 | 归属 | 默认与 4 相同，另加 `admin_manage`（调整他人等级）与 `bash`（在宿主机上跑命令）；这两个也属于 `AI_HIDDEN`，只给运维用；可把任意工具门槛下调到 5 以下形成差异 |
 
 > 名字表与上下限只有 `ggbot/core/auth.py` 一处（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`）：面板的下拉、日志里的 `需要 L4` / `需要 永久锁`、`admin_manage` 的口语映射与它发给模型的等级说明、Web 改门槛的校验提示都从这一份拼出来，面板读的是 `page/tools` 与 `page/permissions` 带回的 `levels`。表里这些数只是文档抄本，代码里没有第二份。
@@ -362,7 +363,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 
 - **6 = 永久锁**：任何发送者都达不到，该工具不再出现在任何人的 schema 里，执行期也会拒绝——想恢复只能改回 1–5。
 - 门槛为 0 或 7 会被拒绝（`0` 不是封闭语义，封闭请用停用或 6）。
-- **上下文成本**：下发 `门槛 ≤ 5` 的全部启用工具（当前这一版全开是 **21 个 schema**：silence / send_to / memory_search / memory_add / send_voice / send_emoji / list_emoji / save_emoji / diary_at / diary_write / schedule_add / schedule_list / schedule_del / kv_set / kv_get / kv_list / kv_del / search / fetch / time / send_email），排序固定为 `(门槛, 分类, 名称)`，所以每个会话每一轮的 tools 数组逐字节一致——它和静态人设一起构成请求前缀，厂商的 prompt 缓存才复用得上。等级差异只体现在能不能调用，不影响列表内容。发正文的通道不是 Tool，不占 schema、也不参与等级判断——等级 1 照样能正常说话。
+- **上下文成本**：下发 `门槛 ≤ 5` 的全部启用工具（当前这一版全开是 **22 个 schema**：silence / send_to / memory_search / memory_add / send_voice / send_emoji / list_emoji / save_emoji / diary_at / diary_write / schedule_add / schedule_self / schedule_list / schedule_del / kv_set / kv_get / kv_list / kv_del / search / fetch / time / send_email），排序固定为 `(门槛, 分类, 名称)`，所以每个会话每一轮的 tools 数组逐字节一致——它和静态人设一起构成请求前缀，厂商的 prompt 缓存才复用得上。等级差异只体现在能不能调用，不影响列表内容。发正文的通道不是 Tool，不占 schema、也不参与等级判断——等级 1 照样能正常说话。
 - **`AI_HIDDEN`（不下发给模型）**：`generate_image`、`bash`、`admin_manage` 仍在代码与面板里，可以启停、改门槛，但不会进 tools 数组——生图是明显的 AI 能力，bash 与后台管理不是“人”会做的事。面板工具页把它们标成“仅运维”。
 
 ### 执行期授权
@@ -474,7 +475,7 @@ GGBot/
 │   │   ├── audio/       #     send_voice：config.json（MiMo key）+ voice_ref.wav（参考音频）
 │   │   └── generate/    #     generate_image：config.json（Agnes key、默认比例/尺寸/参考图上限）
 │   ├── life/            #   diary_at / diary_write（预写日记读取与改写；由 life.* 统一控制，无独立 config.json）
-│   ├── schedule/        #   schedule_add / schedule_list / schedule_del + _rule.py（when 与周期规则的唯一实现）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
+│   ├── schedule/        #   schedule_add / schedule_self / schedule_list / schedule_del + _rule.py（when 与周期规则的唯一实现）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 每天唤醒与自排上限 / 历史保留）
 │   ├── kvdb/            #   kv_set / kv_get / kv_list / kv_del + _kv_store.py + config.json（每会话键数与长度上限、列表截断）+ kv.db（按键值库，gitignored）
 │   ├── web/             #   search / fetch：web.py 只留两个 Tool 壳，实现按域拆 _ssrf / _html / _fetch / _browser / _search / _quota（下划线开头不被工具发现扫到）+ config.json（元宝 api_key / mode / 每日次数 / 抓取上限）+ search_usage.json（当天用了几次，gitignored）
 │   ├── email/           #   send_email + config.json（SMTP 账号 / 收件人白名单）
