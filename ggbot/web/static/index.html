@@ -509,7 +509,7 @@
               <label class="field"><span>单次在线上限 (分钟)</span><input class="input" data-path="behavior.presence.online_max_min" data-kind="float" type="number" step="5" min="1"></label>
               <label class="field"><span>会话间隔下限 (s)</span><input class="input" data-path="behavior.presence.session_turn_gap_min_sec" data-kind="float" type="number" step="1" min="0"></label>
               <label class="field"><span>会话间隔上限 (s)</span><input class="input" data-path="behavior.presence.session_turn_gap_max_sec" data-kind="float" type="number" step="1" min="0"></label>
-              <label class="field"><span>每轮最多读几条</span><input class="input" data-path="behavior.presence.max_unread_per_turn" data-kind="int" type="number" step="1" min="1"></label>
+              <label class="field"><span>每轮最多读几条（0=不限）</span><input class="input" data-path="behavior.presence.max_unread_per_turn" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>过期消息阈值 (分钟)</span><input class="input" data-path="behavior.presence.stale_min" data-kind="int" type="number" step="10" min="0"></label>
               <label class="field wide"><span>她认得的名字（逗号分隔，空=不认名字）</span><input class="input" data-path="behavior.presence.self_names" data-kind="str"></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="behavior.presence.wake_on_at_message" data-kind="bool"><span>@ 立即开窗</span></label>
@@ -542,8 +542,8 @@
                   <option value="pipe">时间|会话|用户|消息</option><option value="legacy">旧三段式</option>
                 </select>
               </label>
-              <label class="field"><span>离线积压读取上限</span><input class="input" data-path="behavior.backlog.max_scan_messages" data-kind="int" type="number" step="1" min="1"></label>
-              <label class="field"><span>在线积压上限</span><input class="input" data-path="behavior.backlog.online_max_messages" data-kind="int" type="number" step="1" min="1"></label>
+              <label class="field"><span>离线积压读取上限（0=不限）</span><input class="input" data-path="behavior.backlog.max_scan_messages" data-kind="int" type="number" step="1" min="0"></label>
+              <label class="field"><span>在线积压上限（0=不限）</span><input class="input" data-path="behavior.backlog.online_max_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>日志等级</span>
                 <select class="sel" data-path="web.log_level" data-kind="str">
                   <option value="DEBUG">DEBUG</option><option value="INFO">INFO</option>
@@ -557,7 +557,7 @@
             <div class="card-head"><div><h2>生活日记</h2><p class="card-sub">每天零点后生成预写时间线；生成时读最近记忆，像做梦一样带进白天</p></div></div>
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="life.enabled" data-kind="bool"><span>启用预写日记</span></label>
-              <label class="field"><span>每天最多写入次数</span><input class="input" data-path="life.max_writes_per_day" data-kind="int" type="number" step="1" min="0"></label>
+              <label class="field"><span>每天最多写入次数（0=不限）</span><input class="input" data-path="life.max_writes_per_day" data-kind="int" type="number" step="1" min="0"></label>
             </div>
           </div>
         </div>

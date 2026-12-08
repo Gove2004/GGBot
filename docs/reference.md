@@ -36,24 +36,24 @@
     "embedding": { "enabled": true, "provider": "", "base_url": "", "api_key": "",
                    "model": "", "batch_size": 32 }
   },
-  "memory": { "max_memories": 1024, "forget_after_days": 30,
+  "memory": { "max_memories": 4096, "forget_after_days": 30,
               "sweep_every_writes": 50, "reconcile": true },
-  "life": { "enabled": true, "role": "neutral", "max_writes_per_day": 6 },
+  "life": { "enabled": true, "role": "neutral", "max_writes_per_day": 0 },
   "behavior": {
     "presence": { "mode": "window", "start_online": true,
                   "wake_interval_min": 60,
                   "online_window_min": 1, "online_extend_per_turn_min": 1,
                   "online_max_min": 60,
                   "session_turn_gap_min_sec": 5, "session_turn_gap_max_sec": 10,
-                  "max_unread_per_turn": 8, "wake_on_private": true,
+                  "max_unread_per_turn": 30, "wake_on_private": true,
                   "reply_gate_enabled": true, "stale_min": 120,
                   "wake_on_at_message": true, "wake_on_c2c": true,
                   "renew_on_reply": true, "renew_per_reply_sec": 30,
                   "renew_max_sec": 600,
-                  "proactive_enabled": true, "proactive_per_minute": 6,
-                  "proactive_per_day": 1000,
+                  "proactive_enabled": true, "proactive_per_minute": 20,
+                  "proactive_per_day": 0,
                   "self_names": "童心然", "wake_on_name": true },
-    "backlog": { "max_scan_messages": 256, "online_max_messages": 16 },
+    "backlog": { "max_scan_messages": 256, "online_max_messages": 50 },
     "reply": { "segment_gap_sec": 2, "debounce_sec": 5, "debounce_max_sec": 10 }
   },
   "permissions": { "default_level": 1 },
@@ -70,7 +70,7 @@
 >
 > `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板都已带；旧配置缺这些键时启动自动回填默认值。
 >
-> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；`message_format` 决定历史消息格式：`pipe`（默认，`时间|会话|用户|消息`）或 `legacy`（旧三段式）。`life.enabled`（默认开）/ `life.max_writes_per_day`（默认 6）控制预写日记；`life.role` 是预留的角色设定键。
+> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；`message_format` 决定历史消息格式：`pipe`（默认，`时间|会话|用户|消息`）或 `legacy`（旧三段式）。`life.enabled`（默认开）/ `life.max_writes_per_day`（默认 0，即不限）控制预写日记；`life.role` 是预留的角色设定键。
 
 请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking` 是 DeepSeek 扩展（`enabled` / `disabled`，经 `extra_body` 发送），不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
@@ -97,9 +97,9 @@
 | 窗口时长 | `presence.online_window_min`（默认 1）/ `online_extend_per_turn_min`（默认 1）/ `online_max_min`（默认 60） | 开窗初始 1 分钟；每完成一次**会话回复**（真发出去一条）延长 1 分钟；单次开窗最长 60 分钟。不是每条消息都续，也不是每次模型请求都续 |
 | 自然唤醒 | `presence.wake_interval_min`（默认 60） | 离线时普通消息只入库；每隔 60 分钟尝试开一次窗。生成/读取预写日记后若处于睡眠时段，这次跳过 |
 | 会话轮转 | `presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec`（默认 5 / 10） | 窗口内每轮只处理一个会话，处理完随机等 5–10 秒再挑下一个；同一会话不并发 |
-| 每轮读几条 | `presence.max_unread_per_turn`（默认 8） | 每次挑中一个会话，最多把这 8 条待处理消息作为本轮输入 |
+| 每轮读几条 | `presence.max_unread_per_turn`（默认 30，0 = 不限） | 每次挑中一个会话，把这轮待处理消息作为本轮输入；0 时按积压上限读全，真正的截断交给上下文 `token_budget` |
 | 回复闸门 | `presence.reply_gate_enabled`（默认 true）/ `stale_min`（默认 120） | 纯表情、纯收尾语（「嗯」「好的」「哈哈」等）整批跳过；最新一条已超过 120 分钟的积压也跳过，不白调模型。@ 与私聊不受闸门限制 |
-| 积压上限 | `backlog.max_scan_messages`（默认 256）/ `online_max_messages`（默认 16） | 离线积压读取与在线批次的上限；超出时更旧的消息置已读但不读入，不会永远挂在待处理 |
+| 积压上限 | `backlog.max_scan_messages`（默认 256，0 = 不限）/ `online_max_messages`（默认 50，0 = 取 `max_scan_messages`） | 离线积压读取与在线批次的上限；超出时更旧的消息置已读但不读入，不会永远挂在待处理 |
 | 分段发送 | `reply.segment_gap_sec` | 正文通道遇到换行自动拆成多条，按间隔逐条发送（msg_seq 递增） |
 | legacy 作息 | `presence.online_duration_sec`（默认 60）/ `offline_interval_sec`（默认 600）/ `renew_on_reply` + `renew_per_reply_sec` / `renew_max_sec` | 只在 `mode=legacy` 下生效：每会话独立定时上下线，每真发出一条消息续期 `renew_per_reply_sec`，本轮累计封顶 `renew_max_sec`；`start_online` 仍控制重启后首条消息是否直接上线 |
 
@@ -137,7 +137,7 @@ stateDiagram-v2
 
 > **上下文按缓存顺序拼**：一次请求 = `tools` 数组（全量下发）+ messages，messages 里是「首条 system = 静态人设 → 当前预写日记（`life.enabled` 时注入）→ 全局合并历史（每条带 [时:分] + 群/用户标签）→ 你收到了一条新消息」，权限越低的成员也拿到同一份工具列表。`tools` 与人设这两段跨会话逐字节一致（「静态人设」就是 `models.chat.system_prompt`，面板「人设」页改它——改一次这段就变一次，前缀随之失效一轮，所以别拿它当"每轮变量"用）；历史按时间追加，同一会话两次请求之间开头的一大段完全相同——只有尾巴在变，厂商的 prompt 缓存才复用得上。长期记忆不再自动注入：模型要回忆时自己调 `memory_search`（profile 全局可读，event 默认只在来源会话可读，`scope="global"` 才翻整本台账；面板不再提供「按会话看」的筛选），工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/scope/ts/expires_at` 元信息、正文按需截断，查到哪条才记一次命中（`hit_count+1`、`last_hit_at` 推到当下）——**被想起的事不该淡出**，这是遗忘扫描里淡出时钟的唯一来源。上下文里只留对话本身，不再每轮固定塞一批可能和当前话题无关的旧条目。v3.7 起历史是**一条跨会话合并的时间线**：每条带 `[时:分]` + `[群聊xxxxxxxx]/[私聊xxxxxxxx]` + `[昵称#id]` 标签（助手的话标 `[我]`），上限仍 `max_history_messages`（默认 1024）；短期分层保留时间顺序，去掉其它会话的助手消息（不再混入别群助手的 `[我]`）；当前会话若被后面的别群消息挤到中间，在尾部重复最近一小段并加一条 system 提示。不再注入「其它会话最近动态」摘要（合并时间线本身就给了跨会话感知）。归档消化只看全局游标（见上条）。日志里 `LLM 请求 … (工具 x | 历史 y | 新增 z)` 的「历史」= 人设 + 历史消息（即缓存前缀），「新增」= 本轮 + 工具往返。
 
-> **平台发送通道（一律先试可回，再退主动）**：每条消息都尽量走被动回复——它不占主动额度、也不受主动频控。锚点是「这条会话最近一条还能回的消息」：本轮批次里有可回的消息就用它，批次里一条都没有就回看库里窗口内最近一条（时间上按 `messages.ts` 比较，同一个锚点的 `msg_seq` 记在 `reply_anchors` 里接着上次往下排、重启也续得上，重复的 `msg_id`+`msg_seq` 平台会拒）。窗口与次数按 2026-10 官方文档口径写在代码里（`ggbot/core/outbox.py` 的 `PASSIVE_WINDOWS`）：群里一条消息 5 分钟内最多回 5 次，单聊 60 分钟最多 4 次；锚点过期或回满次数，这一轮才改主动发送（群主动 2026-06-22 起全量开放，群主需开启「机器人主动在群聊内发言」，20 条/分钟；本地再按 `proactive_per_minute`（默认 6）/`proactive_per_day`（默认 1000）闸门，超限这轮直接不回复）。事件来源上只有两处区别：**群全量事件（`GROUP_MESSAGE_CREATE`）的可回标记只带 `msg_id`、不带 `event_id`**——它的消息 id 官方文档写明能被动回复，跟着一起传的 `event_id` 反被平台拒（40034027），所以那条路径入库时 `passive_ok=1` 而 `event_id` 为空；@事件与私聊事件两个 id 都带。被动请求真被平台拒了（过期、次数用满）时，`ggbot/core/outbound.py` 会去掉引用改主动发送重发一次，日志留一条 `被动回复失败，降级主动发送: …`、`sends` 里落下被拒与降级那两行，消息不会因为锚点判断失误而丢掉。**日程到点跑的那一轮走的是同一条出站**：`PresenceManager.run_schedule` 开的回合和聊天回合共用锚点、msg_seq 与主动闸门，被拦下就返回 `blocked`，由巡检留着下一轮重试。
+> **平台发送通道（一律先试可回，再退主动）**：每条消息都尽量走被动回复——它不占主动额度、也不受主动频控。锚点是「这条会话最近一条还能回的消息」：本轮批次里有可回的消息就用它，批次里一条都没有就回看库里窗口内最近一条（时间上按 `messages.ts` 比较，同一个锚点的 `msg_seq` 记在 `reply_anchors` 里接着上次往下排、重启也续得上，重复的 `msg_id`+`msg_seq` 平台会拒）。窗口与次数按 2026-10 官方文档口径写在代码里（`ggbot/core/outbox.py` 的 `PASSIVE_WINDOWS`）：群里一条消息 5 分钟内最多回 5 次，单聊 60 分钟最多 4 次；锚点过期或回满次数，这一轮才改主动发送（群主动 2026-06-22 起全量开放，群主需开启「机器人主动在群聊内发言」，20 条/分钟；本地再按 `proactive_per_minute`（默认 20）/`proactive_per_day`（默认 0，不限）闸门，超限这轮直接不回复）。事件来源上只有两处区别：**群全量事件（`GROUP_MESSAGE_CREATE`）的可回标记只带 `msg_id`、不带 `event_id`**——它的消息 id 官方文档写明能被动回复，跟着一起传的 `event_id` 反被平台拒（40034027），所以那条路径入库时 `passive_ok=1` 而 `event_id` 为空；@事件与私聊事件两个 id 都带。被动请求真被平台拒了（过期、次数用满）时，`ggbot/core/outbound.py` 会去掉引用改主动发送重发一次，日志留一条 `被动回复失败，降级主动发送: …`、`sends` 里落下被拒与降级那两行，消息不会因为锚点判断失误而丢掉。**日程到点跑的那一轮走的是同一条出站**：`PresenceManager.run_schedule` 开的回合和聊天回合共用锚点、msg_seq 与主动闸门，被拦下就返回 `blocked`，由巡检留着下一轮重试。
 
 ---
 
@@ -193,7 +193,7 @@ stateDiagram-v2
 | emoji | `send_emoji` | 用一句话说明想表达什么（`query`），向量在素材库里找最贴的一张发出去；低于 `min_score` 就没有贴合的，改用说话 | `emoji/config.json`、`emoji/index.json`、`emoji/vectors.json`、`emoji/` 里的图片本体 |
 | emoji | `list_emoji` / `save_emoji` | 按同一套检索查看可用素材 / 收藏用户投喂的图（收藏时由识图自动写描述） | 与 `send_emoji` 同组（不单独启停） |
 | life | `diary_at` | 查某天某个时间在做什么（读预写日记） | 无默认配置；由 `life.*` 统一控制，`life.enabled=false` 时不下发 |
-| life | `diary_write` | 把刚发生的事写进今天的日记；受 `life.max_writes_per_day` 限制 | 同上（与 `diary_at` 同一开关） |
+| life | `diary_write` | 把刚发生的事写进今天的日记；`life.max_writes_per_day` 为 0 时不限次数 | 同上（与 `diary_at` 同一开关） |
 | schedule | `schedule_add` | 排日程（L4 心腹）：到点按 `what` **真去做一件事**，不是念一句台词——那一轮会跑完整的模型 + 工具，能 `fetch` / `search` 查网页、`kv_get` / `kv_set` 比上次再决定要不要汇报。`when` 认 `+30m` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`，`repeat` 认 `daily` / `weekdays` / `weekly` / `monthly` / `every:30m`（不填就是一次性），`times` 只在填了 `repeat` 时生效（0 或不填=一直排到被取消）；到点就在排它的那个会话里说话，要知会谁把名字写进 `what` 就行 | `schedule/config.json`（巡检间隔、过期宽限、每会话在飞条数、最远天数、正文长度、`every:` 最短间隔、连着失败几次就停、周期项最多排几场、历史保留） |
 | schedule | `schedule_self` | AI 给自己排一条稍后再做的事（L4 心腹）：写库时 `source=ai`、`origin=ai_inline`，到点同样跑一轮，用来「现在说不清、过会儿再查一遍再决定说不说」。不是替用户排提醒（那用 `schedule_add`） | 与 `schedule_add` 同组（不单独启停） |
 | schedule | `schedule_list` / `schedule_del` | 看本会话挂着哪些日程（默认只列待触发，带编号、「还有多久」，周期项带「每天/每30分…」与已跑几场，连着失败的带上次数与原因）/ 按编号或唯一关键词取消（置 `cancelled`，行仍留在历史里；周期项一取消就是整条停下；只能撤自己设的那条） | 与 `schedule_add` 同组（不单独启停） |
@@ -242,7 +242,7 @@ stateDiagram-v2
 - 向量按 `EMBED_BATCH`(64) 一批批送（整库首扫时几千条一起发会被厂商拒）；某一批失败就到此为止，已算出的照旧可用，剩下的下次聊天再补
 - 降级：未配置 embedding 或整库都没向量时改用字面重合度（复用记忆检索的二元组算法，匹配 `desc` + 文件名），此时不受 `min_score` 约束，也没有 `near`
 - 描述来源：`save_emoji` 与面板上传由识图模型自动写一句（`DESC_MAX` 200 字）；手动丢进库目录的只有文件名兜底（下划线/连字符当空格），**关键词能碰上、向量基本挑不准**，在面板上点开这张补一句就行
-- 节制：`max_per_turn`（默认 1，按回合计数）/ `min_interval_sec`（默认 10s，按会话）双重限流；prompt 提示"对方说正事时不要用表情"；库为空时调用直接返回"表情库为空"并给出放素材的路径，模型据此改走说话
+- 节制：`max_per_turn`（默认 0，不限）/ `min_interval_sec`（默认 0s）原本是两道限流，现在都默认放开——一回合发几张、隔多久发，交给模型自己判断；prompt 仍提示"对方说正事时不要用表情"；库为空时调用直接返回"表情库为空"并给出放素材的路径，模型据此改走说话。真要收敛就填正数（按回合计数 / 按会话），填 0 即关闭该道闸
 - 入库只有一条路（`save_emoji` 与面板上传共用 `EmojiLibrary.ingest`）：按内容摘要（sha1 前 12 位）去重，文件名换个扩展名也算同一张，直接回「这张已经在库里了」；单张 `MAX_IMAGE_BYTES`(8MB) 封顶；`max_stickers`（整库上限，默认 200）；`save_emoji` 只接受 `temp/` 下的图片，仅限用户明确同意收藏的图
 - 面板「表情包」页管得动素材：浏览（缩略图、描述、发过几次、当前靠向量还是字面）、点开设大图改描述（留空退回文件名，改完立刻按新描述重算这一条向量）、删除（连图片文件一起删——目录是唯一真相，只删记录下次扫目录它又回来）、上传（原始字节走 `POST /api/emojis/import?name=…`，不引 multipart 依赖）。缩略图走 `GET /emoji/<相对路径>`——Cookie 鉴权、限定在素材根目录内且只认图片扩展名，刻意不放 `/api` 下，否则一屏几十张图会撞上 240 次/10s 的 API 限流。这一页不进 `PAGE_LIVE`（自动重载会把用户正在编辑的描述冲掉），「刷新」与刚删/传完的回读都走 `page/emojis?force=1`
 
@@ -295,7 +295,7 @@ stateDiagram-v2
 
 v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.12.3 起统一收敛到 `schedules` 一张表：载荷是**正文 + 要做的事**，跑的是完整的一轮（模型 + 工具），所以「每天 18 点看下这个网站的价格，变了才告诉我」这类约定现在真能兑现。`plan`（预写时间线）与 `task`（到点要做的事）只靠 `kind` 区分，读、写、巡检、清理都走同一套 DAO。
 
-- 配置 `tool/schedule/config.json`：`scan_interval_sec`（默认 15，巡检间隔，也就是触发精度）/ `miss_grace_sec`（默认 300，错过这么久就不跑这一场）/ `max_pending`（默认 20，每会话同时在飞的条数）/ `max_days`（默认 30，第一次触发最远能约几天后）/ `max_content_chars`（默认 500）/ `min_interval_sec`（默认 300，`every:` 规则的下限——每场都要跑一次模型，太密就是烧钱）/ `max_failures`（默认 5，连着失败这么多次就置 `failed` 退场）/ `max_repeat_times`（默认 100，周期项最多排几场）/ `keep_history_days`（默认 30，已了结的行留几天）/ `max_rows`（默认 1000，表里总行数上限）/ `sweep_interval_sec`（默认 21600，巡检循环顺带清理历史的间隔）
+- 配置 `tool/schedule/config.json`：`scan_interval_sec`（默认 15，巡检间隔，也就是触发精度）/ `miss_grace_sec`（默认 300，错过这么久就不跑这一场）/ `max_pending`（默认 50，每会话同时在飞的条数）/ `max_days`（默认 30，第一次触发最远能约几天后）/ `max_content_chars`（默认 500）/ `min_interval_sec`（默认 60，`every:` 规则的下限——每场都要跑一次模型，太密就是烧钱）/ `max_failures`（默认 5，连着失败这么多次就置 `failed` 退场）/ `max_repeat_times`（默认 100，周期项最多排几场）/ `keep_history_days`（默认 30，已了结的行留几天）/ `max_rows`（默认 1000，表里总行数上限）/ `sweep_interval_sec`（默认 21600，巡检循环顺带清理历史的间隔）
 - **真相在 SQLite 的 `schedules` 表**：`kind`（`task` 到点要做 / `plan` 预写时间线）、`source`/`origin`（谁排的）、会话、排日程的人（`owner` / `owner_name`）、`content` 正文、`action` 到点给模型的指令、`start_ts`/`end_ts`/`due_ts`、状态 `pending`/`running`/`done`/`cancelled`/`expired`/`failed`，周期三项 `repeat`（`''`/`daily`/`weekdays`/`weekly`/`monthly:D`/`every:30m`）、`times`（排几场，`0`=不限）、`fired_count`（已跑几场），失败记账两项 `fail_count`、`last_error`。进程里只有一个巡检循环：`main.py` 启动后每 `scan_interval_sec` 扫一次到期行，重启不丢已排好的日程。旧 `tasks` / `life_days` 在首次启动时按同一事务迁进 `schedules`，随后 `DROP TABLE`；此后代码里不再有旧表与旧字段的读写路径
 - **到点跑的是完整回合，不是复读台词**：巡检调 `PresenceManager.run_schedule` → 组装上下文（尾部加一段 `【日程到点】`，带上日程编号、触发时刻和当初写的正文）→ agent 循环。模型在那一轮里可以 `fetch` / `search` 抓网页、`kv_get` 取上次、`kv_set` 存这次，再决定说不说；触发时刻直接写在输入里，模型存带日期的键时不必再为「今天几号」多跑一次 `time`
 - **权限主体是排日程的人，不是模型**：`run_schedule` 先按 `owner` 解析等级，降到 0（禁止）就不再开回合，返回 `denied`；这一轮里工具调用按他的等级校验——别人后来在群里怎么说都改不了这条日程的能做什么。
@@ -401,7 +401,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - **遗忘扫描 `sweep`**（按顺序做四件事）：
   1. **到期作废**：`expires_at` 过了直接删（约定、备考这类自带截止日期的事，写进去时就带期限）。到期时间只写日期（`2026-11-20`）按当天最后一秒算——面板日期框、CLI `--expires`、`memory_add` 的 `expires_in_days` 都是这个口径，`_as_ts` 认不出的字符串等于"没有到期"，所以归一只做在写入处一处
   2. **事件淡出**：`event` 且 importance < ★4，离最后一次被提起超过 `forget_after_days`（默认 30）天就删；**命中过的事件门槛放宽 3 倍**（90 天）——被想起来过的东西不该按同一把尺子褪色；`profile` 不按年龄删
-  3. **超上限淘汰**：整库超出 `max_memories`（默认 1024）时按保留分从低往高腾地方。**只有这一把尺子**——原来还有一条「每份档案上限」，两把尺子同时淘汰既说不清谁先被删，也会把某个人的档案整组削掉，已去掉（旧配置里的 `max_per_subject` 直接忽略）
+  3. **超上限淘汰**：整库超出 `max_memories`（默认 4096）时按保留分从低往高腾地方。**只有这一把尺子**——原来还有一条「每份档案上限」，两把尺子同时淘汰既说不清谁先被删，也会把某个人的档案整组削掉，已去掉（旧配置里的 `max_per_subject` 直接忽略）
   4. **近似重复合并**：过阈值的算同一条，留保留分高的（同分留新的）；有向量按余弦、**未配向量按 bigram 包含度**（关键词模式原来直接跳过合并，重复只增不减）。只在同一 `subject_id`（profile）或同一来源会话 + 同一人（event）内合并，同名不同 id 不碰。**阈值随记忆条数自动放宽**——0.95 起步，每多 50 条降 0.01，最低 0.86（同厂商向量分布很挤，条数越多、真重复的两条落点越散，固定 0.95 只会让合并越来越无效；降到 0.86 封底是防止再往下就开始合并不相干的记忆），CLI `--threshold` 可显式覆盖
   触发时机：启动时跑一次、面板「立即遗忘扫描」、CLI `memory sweep`；此外累计写入够 `sweep_every_writes`（默认 50）条时自动跑一次，但**自动那次跳过第 4 步**——前三步是纯本地筛选，合并要过一遍全库向量，不该拖慢对话回合。日志一行给出「记忆遗忘 到期 a · 淡出 b · 超限 c · 合并 d（共 N 条）」
 - **`reconcile=false`**：关掉取代判定，写入退回纯余弦去重（四种遗忘与保留分照旧）

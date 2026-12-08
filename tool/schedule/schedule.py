@@ -34,10 +34,10 @@ DEFAULT_CONFIG = {
     "scan_interval_sec": 15,
     "miss_grace_sec": 300,
     "lease_sec": 120,
-    "max_pending": 20,
+    "max_pending": 50,
     "max_days": 30,
     "max_content_chars": 500,
-    "min_interval_sec": 300,
+    "min_interval_sec": 60,
     "max_failures": 5,
     "max_concurrent": 2,
     "max_runtime_sec": 900,
@@ -136,7 +136,7 @@ class Schedules:
         if err:
             return {"ok": False, "error": err}
         gap = rule_seconds(rule)
-        floor = max(60, int(cfg.get("min_interval_sec", 300) or 300))
+        floor = max(60, int(cfg.get("min_interval_sec", 60) or 60))
         if gap and gap < floor:
             return {"ok": False,
                     "error": f"间隔太短：每场都要跑一次模型，最快 {span_text(floor)}一次"}
@@ -158,7 +158,7 @@ class Schedules:
         owner = str(actor.get("openid") or "")
         pending = await asyncio.to_thread(
             self.rt.storage.count_schedules, sid, "pending", "task")
-        max_pending = max(1, int(cfg.get("max_pending", 20) or 20))
+        max_pending = max(1, int(cfg.get("max_pending", 50) or 50))
         if pending >= max_pending:
             return {"ok": False, "error": f"这个会话已挂着 {pending} 条日程，先用 schedule_del 取消一些"}
 

@@ -38,7 +38,7 @@ Copy-Item db\config.example.json db\config.json
 | `models.chat.system_prompt` | 否 | 人设整段（系统提示词）；留空 = 用 `ggbot/prompts/identity.py` 里的内置默认。日常改它不用碰配置文件：面板「人设」页读写就是这个键 |
 | `models.aux.*` | 否 | 辅助模型，只承担记忆提炼与记忆合并；`enabled=false` 或字段全空时跟随 `models.chat`（空字段各自继承），配置不完整按未启用处理 |
 | `models.embedding.base_url` / `.api_key` / `.model` | 否 | 任意 OpenAI 兼容 `/embeddings`；缺任一项或 `enabled=false` 时记忆自动改用关键词检索，不影响启动 |
-| `memory.max_memories` | 否 | 遗忘扫描的整库上限（默认 1024）：超出时按保留分从低往高腾地方。**只有这一条容量尺子**，不再按人另设档案上限 |
+| `memory.max_memories` | 否 | 遗忘扫描的整库上限（默认 4096）：超出时按保留分从低往高腾地方。**只有这一条容量尺子**，不再按人另设档案上限 |
 | `memory.forget_after_days` | 否 | 淡出天数与保留分的半衰期（默认 30）；`event` 很久没被提起就按这个删，最小 7 |
 | `memory.sweep_every_writes` | 否 | 累计写入多少条自动跑一次遗忘扫描（默认 50，最小 10；自动那次不做合并） |
 | `memory.reconcile` | 否 | 写入前的取代判定开关（默认 true）；关掉则退回余弦去重直写 |
@@ -50,8 +50,8 @@ Copy-Item db\config.example.json db\config.json
 | `storage.max_messages` | 否 | 消息条数上限（默认 0=关闭）；与天数同时配置时取并集，同样只动已归档、非待处理的消息 |
 | `behavior.presence.mode` | 否 | `window`（默认，全局在线窗口）/ `legacy`（逐会话旧作息）。旧版 `online_duration_sec` / `offline_interval_sec` / `renew_*` 只在 legacy 下使用 |
 | `behavior.presence.wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min` | 否 | window 模式：离线时最多每 60 分钟尝试开窗；初始开窗 1 分钟，每完成一次会话回复 +1 分钟，单次封顶 60 分钟 |
-| `behavior.presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` / `stale_min` / `reply_gate_enabled` / `wake_on_private` | 否 | window 模式：会话之间 5–10 秒轮转、每轮最多读 8 条、超过 120 分钟的旧消息与纯表情/收尾语不打扰模型、私聊立即开窗 |
-| `life.enabled` / `life.max_writes_per_day` | 否 | 预写日记（默认开）与每天最多手写次数（默认 6）；生成时读最近记忆做种子，睡觉时段不主动开窗 |
+| `behavior.presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` / `stale_min` / `reply_gate_enabled` / `wake_on_private` | 否 | window 模式：会话之间 5–10 秒轮转、每轮默认最多读 30 条（0 = 不限，交给上下文预算）、超过 120 分钟的旧消息与纯表情/收尾语不打扰模型、私聊立即开窗 |
+| `life.enabled` / `life.max_writes_per_day` | 否 | 预写日记（默认开）与每天最多手写次数（默认 0，不限）；生成时读最近记忆做种子，睡觉时段不主动开窗 |
 | `models.chat.context.history_slide_ratio` / `message_format` | 否 | 历史滑窗比例（模板 0.5，当前窗口按条数截断）与历史格式 `pipe`（时间/会话/用户/消息，默认）/ `legacy`；其余 context 键见参考手册 |
 
 四个模型角色（chat / aux / vision / embedding）都不绑定厂商：DeepSeek、OpenAI、通义、SiliconFlow、自建网关等只要兼容 OpenAI 接口，改对应 `base_url` / `api_key` / `model` 即可。`models.chat.request.thinking` 是 DeepSeek 扩展，不支持的厂商留空（不发该字段）。

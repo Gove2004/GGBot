@@ -136,17 +136,23 @@ class ProactiveGate:
         return self.cfg.presence
 
     def block_reason(self, sid: str) -> str | None:
-        """返回拦截原因，None 表示可以主动发。"""
+        """返回拦截原因，None 表示可以主动发。上限填 0 = 不限。
+
+        本地闸门只兜平台硬限（群聊 20 条/分钟）；「每天最多主动说几次」这种按天计数
+        不再是行为设定——真人想说话就说，拦它的应该是平台，不是我们。
+        """
         if not self._p.get("proactive_enabled", True):
             return "主动消息已关闭"
         now = time.monotonic()
         window = [t for t in self._turns.get(sid, []) if now - t < 60]
         self._turns[sid] = window
-        if len(window) >= int(self._p.get("proactive_per_minute", 6)):
+        per_minute = int(self._p.get("proactive_per_minute", 20) or 0)
+        if per_minute > 0 and len(window) >= per_minute:
             return "主动消息每分钟上限"
         day = time.strftime("%Y-%m-%d")
         d, n = self._day.get(sid, (day, 0))
-        if n >= int(self._p.get("proactive_per_day", 1000)) and d == day:
+        per_day = int(self._p.get("proactive_per_day", 0) or 0)
+        if per_day > 0 and n >= per_day and d == day:
             return "主动消息每日上限"
         return None
 

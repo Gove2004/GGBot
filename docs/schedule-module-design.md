@@ -302,7 +302,7 @@ current_plan(now):
 
 - 同一 `start_ts`：更新该行；
 - 落在已有块内：切开该块，生成前后两段；
-- 每天写入次数上限继续用 `life.max_writes_per_day`；
+- 每天写入次数上限继续用 `life.max_writes_per_day`（默认 0，不限；填正数才卡）；
 - 已触发的记录是历史事实，不回头改；当前块注入以 plan 最新内容为准。
 
 ### 6.4 睡眠判断
@@ -386,7 +386,7 @@ AI 临时自排走内部接口或 `schedule_self_add`；夜间编撰整日 plan 
 ### 8.3 防失控
 
 - 不设「每天最多唤醒多少次」「每天最多自排几条」这类额度：日程是机器人自己的作息，按真人来，不该有每天次数上限。
-- 防失控靠结构而不是计数上限：单场有 `max_runtime_sec`（默认 900s）超时中止、`max_failures` 连着失败就停、`min_interval_sec` 卡 `every:` 最短间隔（默认 300s）、`max_pending` 卡每个会话的在飞条数（默认 20）。
+- 防失控靠结构而不是计数上限：单场有 `max_runtime_sec`（默认 900s）超时中止、`max_failures` 连着失败就停、`min_interval_sec` 卡 `every:` 最短间隔（默认 60s）、`max_pending` 卡每个会话的在飞条数（默认 50）。
 - 每天夜间编撰最多一次；单日 plan 块数设上限（建议 24）。
 - `plan` 永不主动 wake；只有显式改成 `wake=1` 的条目才会唤醒。
 - 同一天同 kind + 同 start_ts 去重。
@@ -473,9 +473,9 @@ GET    /api/schedules/day?day=YYYY-MM-DD
   "scan_interval_sec": 15,
   "miss_grace_sec": 300,
   "lease_sec": 120,
-  "max_pending": 20,
+  "max_pending": 50,
   "max_days": 30,
-  "min_interval_sec": 300,
+  "min_interval_sec": 60,
   "max_concurrent": 2,
   "max_runtime_sec": 900,
   "max_failures": 5,

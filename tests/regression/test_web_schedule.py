@@ -139,7 +139,7 @@ d = listing()
 assert [x["id"] for x in d["items"]] == [p3, p2, p1], d["items"]  # 过点的排最前，越近到期越前
 assert d["total"] == 3 and d["offset"] == 0, d
 assert all(x["status"] == "pending" for x in d["items"])
-assert d["limits"]["max_pending"] == 20 and d["limits"]["max_content_chars"] == 40, d["limits"]
+assert d["limits"]["max_pending"] == DEFAULT_CONFIG["max_pending"] and d["limits"]["max_content_chars"] == 40, d["limits"]
 print("[PASS] default_all_and_pending_order")
 
 # ---- 2) stats 是全会话口径，不跟着筛选变 ----

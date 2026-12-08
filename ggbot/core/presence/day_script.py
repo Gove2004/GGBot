@@ -283,11 +283,11 @@ def is_sleeping(storage, now: datetime | None = None) -> bool:
 
 
 def write(storage, day: str, start: str, end: str, event: str,
-          *, max_writes: int = 6) -> dict:
+          *, max_writes: int = 0) -> dict:
     """写一条今天的事件：同 start 替换，否则插入；落在单个已有块里就切开那一段。
 
     预写时间线覆盖 24 小时，所以新事件必然与某块相交；切开后前后两段保留原事件。
-    跨多个块、超出每日次数或时间非法才拒绝。
+    跨多个块、超出每日次数（max_writes>0 时才卡）或时间非法才拒绝。
     """
     event = (event or "").strip()
     if not event:
@@ -305,7 +305,8 @@ def write(storage, day: str, start: str, end: str, event: str,
         row_blocks = ensure_day(storage, day)["blocks"]
     blocks = list(row_blocks)
     writes = _writes_of(storage, day)
-    if writes >= max(0, int(max_writes)):
+    # max_writes<=0 表示不限：写几条日记是它自己的事，不按天卡
+    if max_writes > 0 and writes >= max_writes:
         return {"ok": False, "error": f"今天最多写 {max_writes} 次"}
     # 预写时间线覆盖 24 小时，新事件一定落在某块里：把那一块切开，而不是拒绝。
     hits = []

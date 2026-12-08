@@ -69,7 +69,7 @@
     }
   },
   "memory": {
-    "max_memories": 1024,
+    "max_memories": 4096,
     "forget_after_days": 30,
     "sweep_every_writes": 50,
     "reconcile": true
@@ -77,7 +77,7 @@
   "life": {
     "enabled": true,
     "role": "neutral",
-    "max_writes_per_day": 6
+    "max_writes_per_day": 0
   },
   "behavior": {
     "presence": {
@@ -89,7 +89,7 @@
       "online_max_min": 60,
       "session_turn_gap_min_sec": 5,
       "session_turn_gap_max_sec": 10,
-      "max_unread_per_turn": 8,
+      "max_unread_per_turn": 30,
       "wake_on_private": true,
       "reply_gate_enabled": true,
       "stale_min": 120,
@@ -101,14 +101,14 @@
       "renew_per_reply_sec": 30,
       "renew_max_sec": 600,
       "proactive_enabled": true,
-      "proactive_per_minute": 6,
-      "proactive_per_day": 1000,
+      "proactive_per_minute": 20,
+      "proactive_per_day": 0,
       "self_names": "童心然",
       "wake_on_name": true
     },
     "backlog": {
       "max_scan_messages": 256,
-      "online_max_messages": 16
+      "online_max_messages": 50
     },
     "reply": {
       "segment_gap_sec": 2,

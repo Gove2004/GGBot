@@ -167,6 +167,8 @@ def scenario_vector():
     assert asyncio.run(listing.run({}, ctx_for("v3")))["total"] == 3
 
     # 限流：同回合第二张被拦；新回合但不足 min_interval_sec 也被拦
+    # 默认值已放开（0/0，真人式不限），这两道闸本身还在，显式收紧后再测
+    rt.save_config("emoji", {**DEFAULTS, "max_per_turn": 1, "min_interval_sec": 10})
     ctx = ctx_for("v4")
     assert asyncio.run(send.run({"query": "开心"}, ctx))["ok"]
     out = asyncio.run(send.run({"query": "开心"}, ctx))

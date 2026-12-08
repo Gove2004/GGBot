@@ -37,8 +37,9 @@ EMBED_BATCH = 64         # 一次嵌入请求带几条描述：整库首扫时�
 
 DEFAULT_CONFIG = {
     "enabled": True,
-    "max_per_turn": 1,
-    "min_interval_sec": 10,
+    # 0 = 不限：一回合发几张表情、隔多久发，交给它自己判断，不按次数卡
+    "max_per_turn": 0,
+    "min_interval_sec": 0,
     "max_stickers": 200,
     "min_score": 0.50,
     # 检索侧的 instruct：Qwen3-Embedding 这类模型要求 query 带任务说明，文档侧不带。

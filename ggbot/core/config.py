@@ -343,7 +343,7 @@ class Config:
 
         if "memory" not in self.data:
             self.data["memory"] = {
-                "max_memories": 1024,
+                "max_memories": 4096,
                 "forget_after_days": 30,
                 "sweep_every_writes": 50,
                 "reconcile": True,
@@ -353,7 +353,8 @@ class Config:
             self.data["life"] = {
                 "enabled": True,
                 "role": "neutral",
-                "max_writes_per_day": 6,
+                # 0 = 不限：一天写几条日记是它自己的事，不该按天卡次数
+                "max_writes_per_day": 0,
             }
             changed = True
         # 消息保留策略默认全关：存量配置只补键不改变行为，用户显式改大才清理
@@ -366,8 +367,8 @@ class Config:
         # 面板也改不了；补齐让模板成为唯一真相，存量配置下次启动自动带上
         presence = self.data.setdefault("behavior", {}).setdefault("presence", {})
         for key, default in (("proactive_enabled", True),
-                             ("proactive_per_minute", 6),
-                             ("proactive_per_day", 1000),
+                             ("proactive_per_minute", 20),
+                             ("proactive_per_day", 0),
                              ("self_names", "童心然"),
                              ("wake_on_name", True),
                              ("mode", "window"),
@@ -378,7 +379,7 @@ class Config:
                              ("online_max_min", 60),
                              ("session_turn_gap_min_sec", 5),
                              ("session_turn_gap_max_sec", 10),
-                             ("max_unread_per_turn", 8),
+                             ("max_unread_per_turn", 30),
                              ("reply_gate_enabled", True),
                              ("stale_min", 120)):
             if key not in presence:
@@ -473,7 +474,7 @@ class Config:
         既难解释也会把某个人的档案整组削掉，已去掉（旧配置里的 max_per_subject 直接忽略）。"""
         m = self.data.get("memory", {}) or {}
         return {
-            "max_memories": max(50, int(m.get("max_memories", 1024))),
+            "max_memories": max(50, int(m.get("max_memories", 4096))),
             "forget_after_days": max(7, int(m.get("forget_after_days", 30))),
             "sweep_every_writes": max(10, int(m.get("sweep_every_writes", 50))),
             "reconcile": bool(m.get("reconcile", True)),

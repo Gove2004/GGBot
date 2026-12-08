@@ -98,10 +98,10 @@ class EmojiLibrary:
         query = str(args.get("query") or "").strip()
         if not query:
             return {"ok": False, "error": "query 不能为空：说清这一刻想表达什么"}
-        limit = max(1, int(cfg.get("max_per_turn", 1) or 1))
-        if int(ctx.get("_emoji_count", 0)) >= limit:
+        limit = max(0, int(cfg.get("max_per_turn", 0) or 0))
+        if limit > 0 and int(ctx.get("_emoji_count", 0)) >= limit:
             return {"ok": False, "error": f"本轮已发过表情，最多 {limit} 张"}
-        gap = max(0.0, float(cfg.get("min_interval_sec", 10) or 0))
+        gap = max(0.0, float(cfg.get("min_interval_sec", 0) or 0))
         now = time.monotonic()
         if gap and now - self._last_sent.get(sid, 0.0) < gap:
             return {"ok": False, "error": f"刚发过表情，{int(gap)}s 内别再发"}

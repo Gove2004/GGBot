@@ -63,11 +63,13 @@ class WindowOrchestrator:
 
     @property
     def backlog_limit(self) -> int:
-        return int(self.cfg.backlog.get("max_scan_messages", 256))
+        n = int(self.cfg.backlog.get("max_scan_messages", 256))
+        return n if n > 0 else 1_000_000  # 0 = 不限，交给 SQLite 一次扫完
 
     @property
     def online_limit(self) -> int:
-        return int(self.cfg.backlog.get("online_max_messages", 16))
+        n = int(self.cfg.backlog.get("online_max_messages", 50))
+        return n if n > 0 else self.backlog_limit
 
     @property
     def _wake_interval(self) -> float:
@@ -217,8 +219,11 @@ class WindowOrchestrator:
             self._next_action = time.monotonic() + 5
             return
         sid = self._pick(rows)
+        # 0 = 不限：一次能读多少条交给上下文预算，不在这里硬切掉
+        unread = int(self.p.get("max_unread_per_turn", 30) or 0)
         batch = await asyncio.to_thread(
-            self.storage.get_backlog_messages, sid, max(1, int(self.p.get("max_unread_per_turn", 8) or 8)))
+            self.storage.get_backlog_messages, sid,
+            unread if unread > 0 else self.backlog_limit)
         if not batch:
             self._next_action = time.monotonic() + 1
             return

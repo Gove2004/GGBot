@@ -58,11 +58,13 @@ class InboundOrchestrator:
 
     @property
     def backlog_limit(self) -> int:
-        return int(self.cfg.backlog.get("max_scan_messages", 256))
+        n = int(self.cfg.backlog.get("max_scan_messages", 256))
+        return n if n > 0 else 1_000_000  # 0 = 不限
 
     @property
     def online_limit(self) -> int:
-        return int(self.cfg.backlog.get("online_max_messages", 16))
+        n = int(self.cfg.backlog.get("online_max_messages", 50))
+        return n if n > 0 else self.backlog_limit
 
     # ---------- 名字提及 ----------
 
