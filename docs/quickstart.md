@@ -61,9 +61,9 @@ Copy-Item db\config.example.json db\config.json
 ### 4. Tool 配置与素材
 
 - 各工具的 `config.json`（在工具自己的数据目录下）在首次运行时按代码里的 `default_config` 自动生成，新增字段自动补齐；模板见同目录 `config.example.json`。
-- 含密钥的工具配置（MiMo key、Agnes key、SMTP 授权码、元宝搜索 key）不入库；邮件收件人白名单、语音克隆、表情限流、搜索服务等可在 Web「工具」页或直接改配置文件；生图的比例与尺寸只改 `tool/media/generate/config.json`（面板工具页没有逐工具的参数编辑）。
+- 含密钥的工具配置（MiMo key、SMTP 授权码、元宝搜索 key）不入库；邮件收件人白名单、语音克隆、表情限流、搜索服务等可在 Web「工具」页或直接改配置文件（面板工具页没有逐工具的参数编辑）。
 - **调用门槛**：每个工具的默认门槛写在代码里（`min_level`），可在该工具数据目录的 `config.json → levels` 单独覆盖（1–6，6 = 永久锁）；数据目录通常是分类目录（表情三件套共用 `tool/emoji/`、日程三件套共用 `tool/schedule/`、键值四件套共用 `tool/kvdb/`），没有共享配置的 tools 各自占一层（`tool/memory_add/`、`tool/memory_search/`）。发送者等级在 Web「用户」页设置，工具启停与门槛在「工具」页。详见 [参考手册](reference.md) 的「权限与工具门槛」。
-- 可选素材与凭据不入库。**部署时就定好的东西缺失 = 工具未启用**（不进下发列表）：生图要 `tool/media/generate/config.json → api_key`（Agnes AI），语音克隆要 MiMo `api_key` 且 `tool/media/audio/voice_ref.wav` 在位，联网搜索要 `tool/web/config.json → api_key`（元宝搜索控制台的「服务 API KEY」，`sk-` 开头）。**会随聊天长大的素材不做下发条件**：仓库自带 8 张初始表情（在 `tool/emoji/stickers/`，文件名就是描述兜底），`send_emoji` 默认就有图可挑；继续加图直接放 `tool/emoji/`（一个统一库，不分内置/收藏），手动放进去的图只有文件名兜底描述，挑图质量差，在面板「表情包」页点开补一句描述，或用 `save_emoji` 让识图自动写。
+- 可选素材与凭据不入库。**部署时就定好的东西缺失 = 工具未启用**（不进下发列表）：语音克隆要 MiMo `api_key` 且 `tool/media/audio/voice_ref.wav` 在位，联网搜索要 `tool/web/config.json → api_key`（元宝搜索控制台的「服务 API KEY」，`sk-` 开头）。**会随聊天长大的素材不做下发条件**：仓库自带 8 张初始表情（在 `tool/emoji/stickers/`，文件名就是描述兜底），`send_emoji` 默认就有图可挑；继续加图直接放 `tool/emoji/`（一个统一库，不分内置/收藏），手动放进去的图只有文件名兜底描述，挑图质量差，在面板「表情包」页点开补一句描述，或用 `save_emoji` 让识图自动写。
 
 ### 5. 启动
 

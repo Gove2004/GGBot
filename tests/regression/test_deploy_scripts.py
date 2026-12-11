@@ -14,10 +14,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tool.core.bash import _find_bash  # noqa: E402
+from ggbot.util.shell import find_bash  # noqa: E402
 
-# 用工具同一套解析：Windows 上 PATH 里的 bash 常是 WSL，它看不懂 D:/ 这样的项目路径
-BASH = _find_bash()[0] or shutil.which("bash")
+# 用项目同一套解析：Windows 上 PATH 里的 bash 常是 WSL，它看不懂 D:/ 这样的项目路径
+BASH = find_bash()[0] or shutil.which("bash")
 if not BASH:
     print("[FAIL] 找不到 bash，无法校验部署脚本")
     raise SystemExit(1)

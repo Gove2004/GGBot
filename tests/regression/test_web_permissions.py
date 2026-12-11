@@ -123,11 +123,12 @@ assert client.post("/api/tools/send_email/level", json={"level": 0}).status_code
 assert client.post("/api/tools/send_email/level", json={"level": 7}).status_code == 400
 assert client.post("/api/tools/nope/level", json={"level": 2}).status_code == 404
 
-# 工具页的 generate_image 门槛与工具清单同源
+# 工具页的门槛与工具清单同源（生图与 bash 已移除，用仍在的 admin_manage 钉这一条）
 r = client.get("/api/page/tools")
 assert r.status_code == 200
-row = next(t for t in r.json()["tools"] if t["name"] == "generate_image")
-assert row["min_level"] == 4 and row["level_default"] == 4
+row = next(t for t in r.json()["tools"] if t["name"] == "admin_manage")
+assert row["min_level"] == 5 and row["level_default"] == 5
+assert all(t["name"] not in ("generate_image", "bash") for t in r.json()["tools"])
 
 print("OK: web actors/tool level API, auth gate, validation, lock")
 storage.close()

@@ -33,8 +33,9 @@ from ggbot.util.session import session_label
 logger = logging.getLogger("ggbot.tools")
 
 # 这些能力保留在代码里给运维/面板用，但不再下发给模型：
-# 生图是明显的 AI 能力；bash/后台管理不是“人”会做的事。
-AI_HIDDEN = frozenset({"generate_image", "bash", "admin_manage"})
+# 只给运维用、不下发给模型的工具。生图与宿主机 shell 已整条移除；
+# 后台管理仍留着（面板改等级比让模型改更可控），只从 tools 数组里摘掉。
+AI_HIDDEN = frozenset({"admin_manage"})
 
 
 class ToolRuntime:

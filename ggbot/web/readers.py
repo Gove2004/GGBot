@@ -475,7 +475,7 @@ async def _ds_emojis(p, q: _Q) -> dict:
 
 async def _ds_tools(p, q: _Q) -> dict:
     ex = p.executor
-    # 面板要能看见全部工具：ai_facing=false 的（生图 / bash / 后台管理）只是不下发给模型，
+    # 面板要能看见全部工具：ai_facing=false 的（当前只有后台管理）只是不下发给模型，
     # 运维仍要能在这里启停、改门槛，卡片上用「仅运维」标出来。
     rows = [] if ex is None else list(ex.list_tools())
     for row in rows:

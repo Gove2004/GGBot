@@ -29,10 +29,10 @@ for r in rows:
 by_cat = {k: sorted(v) for k, v in by_cat.items()}
 print(by_cat)
 assert by_cat == {
-    "core": ["bash", "send_to", "silence"],
+    "core": ["send_to", "silence"],
     "admin": ["admin_manage"],
     "memory": ["memory_add", "memory_search"],
-    "media": ["generate_image", "send_voice"],
+    "media": ["send_voice"],
     "emoji": ["list_emoji", "save_emoji", "send_emoji"],
     "life": ["diary_at", "diary_write"],
     "schedule": ["schedule_add", "schedule_del", "schedule_list", "schedule_self"],
@@ -41,17 +41,20 @@ assert by_cat == {
     "email": ["send_email"],
 }, by_cat
 # 正文通道不是 Tool（住在 ggbot/core/outbound.py），旧的 chat/knowledge 分类已解散；
-# 直接转发现成图片/视频的 send_image/send_video 与 clear_context 一起下线
+# 直接转发现成图片/视频的 send_image/send_video 与 clear_context 一起下线；
+# 生图与宿主机 shell（generate_image / bash）已整条移除，代码与配置都不再保留
 assert "send_text" not in reg.tools, sorted(reg.tools)
-for gone in ("send_image", "send_video", "clear_context"):
+for gone in ("send_image", "send_video", "clear_context", "generate_image", "bash"):
     assert gone not in reg.tools, gone
 PROJECT = Path(__file__).resolve().parents[2] / "tool"
 for gone in ("chat", "knowledge", "mail", "remind"):
     assert not (PROJECT / gone).exists(), gone
+assert not (PROJECT / "media" / "gen.py").exists(), "生图工具已移除"
+assert not (PROJECT / "core" / "bash.py").exists(), "bash 工具已移除"
 
 # 数据目录：分类目录自己就是数据目录（配置、素材、参考音频同目录）
-for name in ("emoji/config.json", "media/audio/config.json", "media/generate/config.json",
-             "schedule/config.json", "kvdb/config.json", "core/config.json",
+for name in ("emoji/config.json", "media/audio/config.json",
+             "schedule/config.json", "kvdb/config.json",
              "web/config.json", "email/config.json"):
     assert (ROOT / "tool" / name).exists(), name
 assert not (ROOT / "tool" / "sticker").exists()

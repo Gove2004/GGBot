@@ -178,7 +178,7 @@ stateDiagram-v2
 
 `tool/base.py` 是插件基座；每个 **toolset 自包含**在项目根的 `tool/<分类>/` 下——代码、`config.json`、持久化数据（索引 / 素材 / 参考音频）同目录，整个文件夹可原样复制到另一台机器。启动时由 `ToolRegistry` 自动发现 `tool/` 的子包——每个模块暴露 `get_tools(rt)`，返回若干 `Tool` 实例，注册表按所在子包自动打上 `category`。新增能力 = 在某个分类下新增一个模块，无需改动注册表或提示词模板；新增分类 = 新建一个含插件模块的子包。
 
-现在的十个分类就是十条能力域：`core`（回合控制：`silence`；归属专属的 `bash`）、`memory`（记忆读写）、`media`（富媒体：语音克隆、生图）、`emoji`（表情库：挑图、收藏、浏览）、`life`（生活：预写时间线读取与改写）、`schedule`（日程：一次性与周期，到点先记录、再决定是否唤醒）、`kvdb`（简单存储：给日程汇报留数据）、`web`（联网：搜索、抓取、当前时间）、`email`（邮件）、`admin`（权限管理）。
+现在的十个分类就是十条能力域：`core`（回合控制：`silence`）、`memory`（记忆读写）、`media`（富媒体：语音克隆）、`emoji`（表情库：挑图、收藏、浏览）、`life`（生活：预写时间线读取与改写）、`schedule`（日程：一次性与周期，到点先记录、再决定是否唤醒）、`kvdb`（简单存储：给日程汇报留数据）、`web`（联网：搜索、抓取、当前时间）、`email`（邮件）、`admin`（权限管理）。
 
 内置人设的【怎么行动】段会明确要求：说话就是把话写在回复正文里（系统按行代发，正文通道不是模型眼里的工具），情绪配表情、亲密场景可发语音、到点才做的事排成 schedule 并把这次的读数存进 kv、值得记住的事主动 `memory_add`；不想接话就显式调 `silence`（什么都不发、本轮直接结束），比硬凑一句好——反过来，模型写出的正文一律会被当成一次说话发出去，不管本轮有没有调用过工具；所以提示词里也点明「写在正文里的"不说话"字样同样会被当成一句话发出去」，唯一的不接话动作是调 `silence`（真写成 `[SILENCE]` 这样的标志时，运行时按沉默处理，绝不把这串字符发进群）；模型凭空调用注册表里没有的名字（含已经不是工具的 `send_text`）会被拒绝，回一条「未知工具」。工具怎么用、什么时候用只写在各自的 `description` 里（`prompt_hint` 与 system 里的「工具提示」段落已去掉：下发列表本身就是稳定前缀，提示词写进 schema 才进得了缓存，也省掉一段每轮重复的注入）——人设里只留跨工具的回合语义（正文=说话、媒体只能靠工具发、到点的事要排 schedule 并留读数），因为那是拼上下文的规则，不是某个工具的用法。迁移旧工具时应按当前项目重写触发场景，而不是只保留功能描述。
 
@@ -186,10 +186,8 @@ stateDiagram-v2
 |---|---|---|---|
 | core | `silence` | 本轮主动不接话：不发任何东西并立即结束回合（可选 `reason` 只进日志），给模型一个"沉默"的正当动作 | 无 |
 | core | `send_to` | 跨会话主动发送（L3）：把一句话送到另一个会话——`to` 填成员昵称/openid 发单聊、填 `group:<群openid>` 发群。用于「甲让你给乙带话/提醒乙」。目标必须是库里认识的人（在某个群发过言）或显式群 id，不认识就失败返回；发送走主动通道（无锚点），落账与助手消息记在**目标**会话。平台拒发（对方关主动消息/未互加/配额）如实回失败原因 | 无 |
-| core | `bash` | 在宿主机上跑一条非交互 bash 命令，拿回退出码与输出（L5 归属专属）。超时连整个进程组一起收掉；输出里命中本项目配置的密钥值先替换成 `***`，所以这条通道不会把 key 带进上下文与日志 | `core/config.json`（`timeout_sec`、`max_output_chars`、`work_dir`） |
 | memory | `memory_search` / `memory_add` | 记忆检索（命中即强化）/ 沉淀（`kind`=profile 人物档案、event 事件，可带 `subject` 与 `expires_in_days`；写入先判取代） | 无默认配置；启停或改门槛时才按工具名落 `tool/memory_search/config.json`、`tool/memory_add/config.json` |
 | media | `send_voice` | MiMo 声音克隆 TTS（参考音频克隆音色，L2） | `media/audio/config.json`、`media/audio/voice_ref.wav` |
-| media | `generate_image` | Agnes 文生图，生成完直接发（L4 心腹）；带 `refs`（temp/ 或 `tool/emoji/` 里的图片）就是改图或跟风格 | `media/generate/config.json`（Agnes key、`image_size` / `image_ratio` / `max_refs`） |
 | emoji | `send_emoji` | 用一句话说明想表达什么（`query`），向量在素材库里找最贴的一张发出去；低于 `min_score` 就没有贴合的，改用说话 | `emoji/config.json`、`emoji/index.json`、`emoji/vectors.json`、`emoji/` 里的图片本体 |
 | emoji | `list_emoji` / `save_emoji` | 按同一套检索查看可用素材 / 收藏用户投喂的图（收藏时由识图自动写描述） | 与 `send_emoji` 同组（不单独启停） |
 | life | `diary_at` | 查某天某个时间在做什么（读预写日记） | 无默认配置；由 `life.*` 统一控制，`life.enabled=false` 时不下发 |
@@ -204,7 +202,7 @@ stateDiagram-v2
 | email | `send_email` | SMTP 发邮件（文本/HTML + 附件，L3） | `email/config.json` |
 | admin | `admin_manage` | 权限管理（L5）：`grant` / `revoke` / `list` / `help`，支持昵称 / 4 位 id / openid | 无（首次停用才生成 config） |
 
-> **已下线的工具**：`send_image` / `send_video`（转发现成的图或视频）与 `clear_context`（清空本会话上下文）三个都删了——要一张新图用 `generate_image`，要清上下文由面板/启动参数做。`remind_*` 在 v3.4 重做成 `task_*`；26.12.3 的不兼容迁移后统一为 `schedule_add` / `schedule_list` / `schedule_del`，旧 `task` 工具目录、`tasks` / `life_days` 表与旧 `/api/tasks`、生活页一并删除。旧名字留在 `config.levels` 里不会有害，但也不再被读。
+> **已下线的工具**：`send_image` / `send_video`（转发现成的图或视频）、`clear_context`（清空本会话上下文）、`generate_image`（Agnes 文生图）与 `bash`（宿主机命令）都删了——生图与宿主机 shell 不属于"人"会做的事：图从表情库与用户投喂来，要在服务器上动手就直接 SSH。要清上下文由面板/启动参数做。`remind_*` 在 v3.4 重做成 `task_*`；26.12.3 的不兼容迁移后统一为 `schedule_add` / `schedule_list` / `schedule_del`，旧 `task` 工具目录、`tasks` / `life_days` 表与旧 `/api/tasks`、生活页一并删除。旧名字留在 `config.levels` 里不会有害，但也不再被读。
 
 > **发正文不是工具**：模型把话写在回复正文里，运行时逐行拆成消息调 `ggbot/core/outbound.py` 的正文通道发出（换行自动拆多条，msg_seq 递增；群聊正文里的 `@昵称` 会转成真 @，正文以 `[引用 关键词]` 开头会引用对应消息）。它不在 `tool/` 下、不进注册表与面板、也不下发给模型，所以工具列表里没有「发消息」这一项，模型不会调完工具又说一遍。
 
@@ -232,7 +230,7 @@ stateDiagram-v2
 
 代码分三层，工具发现只看得见最外面那层（`tool/base.py` 跳过下划线开头的模块）：`tool/emoji/emoji.py` 只做编排（限流、发送、入库、面板动作），`_emoji_store.py` 只管素材目录与三份 JSON，`_emoji_match.py` 只管怎么比、同档里怎么选。
 
-- 素材是**一个统一库**：图片直接放 `tool/emoji/`，不分「内置/收藏」（旧机器上的 `stickers/`、`user/` 子目录里的图递归扫进来，仍算同一个库）。目录是唯一真相——多出来的图自动补进索引，删掉的文件条目自动失效。这一层现在代码和素材同级，所以凡是「只准读表情目录」的地方（发图前的路径校验、生图的参考图）都额外只认图片扩展名，不让别人借路径读走 `.py` 与 `config.json`
+- 素材是**一个统一库**：图片直接放 `tool/emoji/`，不分「内置/收藏」（旧机器上的 `stickers/`、`user/` 子目录里的图递归扫进来，仍算同一个库）。目录是唯一真相——多出来的图自动补进索引，删掉的文件条目自动失效。这一层现在代码和素材同级，所以凡是「只准读表情目录」的地方（发图前的路径校验）都额外只认图片扩展名，不让别人借路径读走 `.py` 与 `config.json`
 - 三份文件各司其职，谁变过就只重写谁：`index.json`（v4，`{version, items:[{file, desc, added_at}]}`，人看的素材清单，可手改、入库）、`vectors.json`（`{file: {desc, vec}}`，派生缓存，gitignored，`desc` 改了旧向量当场作废）、`usage.json`（`{file: {use_count, last_used_at}}`，派生缓存，gitignored，发出去一次记一笔）。旧 v2 的 `moods` 标签读取时折进 `desc`，v3 的 `source` 字段读取时丢掉，下一次写入动作把文件升级为 v4
 - **浏览是只读的**：面板「表情包」页读的是 `GET /api/page/emojis`，走 `store.rows()`——不写盘、不补索引、不算向量。3000 张素材的 `vectors.json` 有 16MB，「一进页面就重扫目录 + 整包重写」必然卡（实测整包重写一次 99ms，还都发生在请求线程里）；补索引与算向量只在聊天动作（`send_emoji` / `list_emoji`）和面板写入时做
 - 扫目录结果按 `SCAN_TTL_SEC`(3s) 复用——一个回合里 send/list 各扫一遍 3000 张纯属浪费（实测扫一次 31ms）；但库目录本身一变（往里丢图、删图）立刻重扫，不等这个窗口；子目录里的新增靠 3 秒窗口或面板「刷新」按钮（`?force=1` 强制重扫）跟上
@@ -252,22 +250,10 @@ stateDiagram-v2
 - `voice_ref.wav` 为参考音频；`send_voice` 把文本合成 wav 到 `temp/tool/media/audio/`，再用 `pysilk` 转成带 `#!SILK_V3` 头的 24kHz silk 并以 file_type=3 发送；`api_key` 或参考音频缺失时工具自动视为未启用
 - 语气约束走 prompt 提示：短句、口语化、情绪随内容变化；`pysilk-mod` 已在 `requirements.txt` 中
 
-### 生图（media/generate）
-
-- `tool/media/generate/config.json`：`api_key`（Agnes AI，必填）/ `base_url` / `image_model`（默认 `agnes-image-2.1-flash`）
-- 出图的默认值与上限：`image_size`（`1K`/`2K`/`3K`/`4K`，默认 `2K`，不给模型选）、`image_ratio`（缺省比例）、`max_refs`（默认 3）、`max_prompt_chars`（默认 800）
-- 超时：`image_timeout` 是同步生图这一次请求的等待上限；本轮的等待发生在 `asyncio.to_thread` 里，不阻塞其他会话
-- 参考图（`refs`）只收 `temp/` 与 `tool/emoji/` 下的**图片**（整份转 base64 data URL 发给接口，单张 8MB 封顶），不接受外部 URL：群友发的图本来就落地在 `temp/`，工具不必再自己去下载，少一处 SSRF。表情目录现在代码和素材同级，所以按扩展名过滤——越界路径、非图片文件、`config.json`、`.key`/`.pem` 一律拒绝
-- `refs` 用于改图/跟风格，最多 `max_refs` 张。官方文档的参考模式（`reference`）要求素材公网可达，本地图没法直链，所以不走那条路
-- 产物落在 `temp/tool/media/generate/`（`gen_<毫秒>.png`），随 temp TTL 清理；发送走既有 `send_media`（图片 file_type=1），入库标记仍是 `[图片]`
-- `api_key` 为空时视为未启用（配置里 `enabled=true` 也不进下发列表），与语音克隆同一口径
-- 门槛是 **L4（心腹）**：一次生成要等几十秒、也是真花钱，普通人喊一句"给我画个图"不该让机器人排队烧额度；`tool/media/generate/config.json → levels` 可按需下调
-- 生图一次 POST 拿结果（`POST /images/generations`，`extra_body.response_format=b64_json`；纯文生图不带 `image` 字段，空数组会被接口判成 "must not be empty" 直接 400）。POST 失败（实测的 `503` 队列满、限流）按 `max_retries` 退避重试，队列是暂时的
-
 ### 联网（web）
 
 - 搜索特化为腾讯元宝搜索（SearchPro）：`POST https://api.wsa.cloud.tencent.com/SearchPro`，标准库直连、无 SDK，`Authorization: Bearer <api_key>`
-- `tool/web/config.json`：`api_key`（控制台「服务 API KEY」，`sk-` 开头；**没填 = `search` 不下发**，口径同语音克隆/生图，`fetch` 不受影响）、`mode`（0 公开网页 / 1 权威垂直信源 / 2 混合，默认 2）、`site`（非空则只搜这个域名，默认空）、`max_search_per_day`（每天最多发多少次搜索，默认 50，填 0 = 不限；`fetch` 不计）、`timeout_sec`、`max_results`、`fetch_max_chars`、`fetch_max_bytes`、`read_max_chars`（`read=true` 时每页正文截断，默认 1200）、`browser_render`（默认 false，显式打开才用浏览器兜底）/ `browser_timeout_sec`
+- `tool/web/config.json`：`api_key`（控制台「服务 API KEY」，`sk-` 开头；**没填 = `search` 不下发**，口径同语音克隆，`fetch` 不受影响）、`mode`（0 公开网页 / 1 权威垂直信源 / 2 混合，默认 2）、`site`（非空则只搜这个域名，默认空）、`max_search_per_day`（每天最多发多少次搜索，默认 50，填 0 = 不限；`fetch` 不计）、`timeout_sec`、`max_results`、`fetch_max_chars`、`fetch_max_bytes`、`read_max_chars`（`read=true` 时每页正文截断，默认 1200）、`browser_render`（默认 false，显式打开才用浏览器兜底）/ `browser_timeout_sec`
 - `Cnt` 只认 10/20/30/40/50 五档（传别的直接报错），按 `k` 向上取档、本地再截到 `k` 条；`Query` 超官方 1500 字节上限时按字节截，落在半个汉字上就丢掉半个
 - **每天最多 50 次搜索**：额度在请求发出之前就用掉，所以拦住的那次根本不碰服务，也告诉模型"今天到头了，别再搜，用已有信息回答或直说查不到"。计数写在 `tool/web/search_usage.json`（`{"day":"YYYY-MM-DD","count":N}`，gitignored 且 rsync 排除）而不是内存里——每次发版都会重启进程，放内存等于每天多发一轮次数，而 SearchPro 是按次计费的；跨到新的日期自动归零，`max_search_per_day=0` 时不计数也不拦
 - `search` 返回标题 / 链接 / 正文级摘录（`passage` 截 300 字，没给才退到 `content`）与来源站点名（`site` 是「腾讯网」这类名字，不是域名）；`published`（`YYYY-MM-DD`）取服务的 `date`，实测多为空、非空时是 `2026-09-29 00:00:00` 这种形状，认不出就不给这个字段。**这修掉了旧 Bing RSS 的坑**：那边的 `pubDate` 是抓取/更新时间，会把 2024 年的页面标成昨天，模型据此说"最新"比不说更糟
@@ -322,17 +308,9 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - `kv_set` 返回里带 `old`（被覆盖前的值）与 `created`，算增量不必再取一次；`kv_get` 的 `found=false` 是「没存过」，和存了个 0 是两回事，提示词里也这么写
 - 门槛 L2（普通）：只是往本机一张表里写几行，不花钱也不越权
 
-### 宿主机命令（core/bash）
-
-- `bash` 是唯一一条能在机器人所在机器上执行命令的路，门槛 L5（归属）且刻意不给更低等级：schema 照样随全量列表下发（前缀缓存要逐字节一致），拒绝发生在执行器，别人喊模型跑命令拿到的是「权限不足：bash 需要 L5，当前 L2」
-- 配置 `tool/core/config.json`：`timeout_sec`（默认 60）/ `max_output_chars`（默认 4000，stdout 与 stderr 各自截断，截断不去空白——缩进和换行常常就是要看的东西）/ `work_dir`（留空 = 项目根目录）
-- **超时收的是整个进程组**：bash 跑管道会 fork 孙进程，只杀 bash 会留下野进程攥着输出管道，`communicate()` 就一直等到它自己跑完（Windows 上实测等满整条命令的时长）。POSIX 用 `start_new_session` + `killpg`，Windows 用 `taskkill /F /T`
-- **输出回给模型前先把密钥换成 `***`**：值取自 `db/config.json` 与 `tool/*/config.json` 里 `SECRET_KEYS` 那几个键（长度 <6 的跳过，否则正常输出会被打得读不出）。这层脱敏是因为输出会进上下文、可能进正文与日志——「密钥不外发」不能因为多了个 shell 就破掉。**它只管得到本项目的配置**，宿主机上的 `~/.ssh`、环境变量一类管不到，所以这个工具只给归属等级，且提示词里写明破坏性操作先跟主人确认
-- 需要机器上有 bash：Windows 要装 Git Bash 并放进 PATH，找不到就直接返回错误、不猜别的 shell
-
 > **本地媒体上传**：本地文件（**仅限 `temp/` 与 `tool/emoji/` 里的图片**，日志、工具配置与密钥会被拒绝）直接以 base64 `file_data` 调 `POST /v2/groups/{group_openid}/files`（或 `/v2/users/{openid}/files`）上传，再用返回的 `file_info` 发 `msg_type=7`，不依赖公网地址；超过 10MB 的本地文件改用 `ggbot/util/media.py` 生成的 HMAC 签名链接 `/media/<exp>/<sig>/<rel>`（由 Web 面板提供，无需 Cookie，仅限媒体扩展名，禁止目录穿越与日志），此时需配置 `storage.public_base_url`。签名密钥取自 `web.token`（或 `appsecret`），有效期默认 1 小时。
 
-> **版本库边界**：真正的 `tool/*/config.json` 含 MiMo / Agnes key、SMTP 授权码，由全局 `config.json` 规则忽略；同目录的 `config.example.json` 是入库模板（无密钥）。表情这一层代码和素材同住 `tool/emoji/`，所以 `.gitignore` 是「`tool/emoji/**` 全忽略 + 逐行放回」：放回来的只有四个模块文件（`__init__.py`、`emoji.py`、`_emoji_store.py`、`_emoji_match.py`）、`index.json`（素材清单与一句话描述，不含图片本体）与 `config.example.json`——图片体积大且是个人素材，`vectors.json`（描述向量缓存，可从 `index.json` 重算）与 `usage.json`（发过几次的统计）也不入库，2560 维向量塞进 `index.json` 会让入库文件膨胀到几十 KB 且没法 review。`tool/media/audio/*.wav` 含个人音频同样忽略，只放行默认参考音频 `voice_ref.wav`（部署时也随代码同步）。`tool/web/search_usage.json`（元宝搜索当天用了几次）是这台机器当天的运行状态，入库或推上服务器都没意义，同样忽略。换机重建时把图片放回 `tool/emoji/`、参考音频放回 `tool/media/audio/voice_ref.wav` 即可，运行时会自动生成缺失的配置并补齐字段、按描述重建向量缓存。部署侧的 rsync 更保守：`tool/emoji/**` 整目录（除了放行的代码与模板）、`tool/media/audio/`（除了 `voice_ref.wav`）与 `tool/web/search_usage.json` 都在排除清单里，`--delete` 不会碰服务器上的素材与当天的搜索计数。
+> **版本库边界**：真正的 `tool/*/config.json` 含 MiMo key、SMTP 授权码，由全局 `config.json` 规则忽略；同目录的 `config.example.json` 是入库模板（无密钥）。表情这一层代码和素材同住 `tool/emoji/`，所以 `.gitignore` 是「`tool/emoji/**` 全忽略 + 逐行放回」：放回来的只有四个模块文件（`__init__.py`、`emoji.py`、`_emoji_store.py`、`_emoji_match.py`）、`index.json`（素材清单与一句话描述，不含图片本体）与 `config.example.json`——图片体积大且是个人素材，`vectors.json`（描述向量缓存，可从 `index.json` 重算）与 `usage.json`（发过几次的统计）也不入库，2560 维向量塞进 `index.json` 会让入库文件膨胀到几十 KB 且没法 review。`tool/media/audio/*.wav` 含个人音频同样忽略，只放行默认参考音频 `voice_ref.wav`（部署时也随代码同步）。`tool/web/search_usage.json`（元宝搜索当天用了几次）是这台机器当天的运行状态，入库或推上服务器都没意义，同样忽略。换机重建时把图片放回 `tool/emoji/`、参考音频放回 `tool/media/audio/voice_ref.wav` 即可，运行时会自动生成缺失的配置并补齐字段、按描述重建向量缓存。部署侧的 rsync 更保守：`tool/emoji/**` 整目录（除了放行的代码与模板）、`tool/media/audio/`（除了 `voice_ref.wav`）与 `tool/web/search_usage.json` 都在排除清单里，`--delete` 不会碰服务器上的素材与当天的搜索计数。
 
 ---
 
@@ -348,8 +326,8 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 | 1 | 受限 | `send_emoji`、`list_emoji`、`silence`、`memory_search`、`time`、`diary_at`、`diary_write` |
 | 2 | 普通 | 加上 `memory_add`、`save_emoji`、`search`、`fetch`、`send_voice`、`kv_set` / `kv_get` / `kv_list` / `kv_del`（键值库只是在本地表里写几行，不花钱也不越权） |
 | 3 | 特权 | 加上 `send_email`（发邮件）、`send_to`（跨会话主动带话） |
-| 4 | 心腹 | 加上 `schedule_add` / `schedule_self` / `schedule_list` / `schedule_del`（到点跑的是完整一轮，会真发请求，也能替你把事做出去——收到心腹一档）；`generate_image` 的门槛也是 L4，但它不下发给模型（仅面板/运维） |
-| 5 | 归属 | 默认与 4 相同，另加 `admin_manage`（调整他人等级）与 `bash`（在宿主机上跑命令）；这两个也属于 `AI_HIDDEN`，只给运维用；可把任意工具门槛下调到 5 以下形成差异 |
+| 4 | 心腹 | 加上 `schedule_add` / `schedule_self` / `schedule_list` / `schedule_del`（到点跑的是完整一轮，会真发请求，也能替你把事做出去——收到心腹一档） |
+| 5 | 归属 | 默认与 4 相同，另加 `admin_manage`（调整他人等级）；它也属于 `AI_HIDDEN`，只给运维用；可把任意工具门槛下调到 5 以下形成差异 |
 
 > 名字表与上下限只有 `ggbot/core/auth.py` 一处（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`）：面板的下拉、日志里的 `需要 L4` / `需要 永久锁`、`admin_manage` 的口语映射与它发给模型的等级说明、Web 改门槛的校验提示都从这一份拼出来，面板读的是 `page/tools` 与 `page/permissions` 带回的 `levels`。表里这些数只是文档抄本，代码里没有第二份。
 
@@ -358,13 +336,13 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - 每个 Tool 在代码里声明默认门槛 `min_level`，可被该工具数据目录的 `config.json → levels` 覆盖（与默认值相同的键不会落盘）：
 
 ```json
-{ "levels": { "generate_image": 5, "send_email": 6 } }
+{ "levels": { "send_email": 6, "search": 1 } }
 ```
 
 - **6 = 永久锁**：任何发送者都达不到，该工具不再出现在任何人的 schema 里，执行期也会拒绝——想恢复只能改回 1–5。
 - 门槛为 0 或 7 会被拒绝（`0` 不是封闭语义，封闭请用停用或 6）。
 - **上下文成本**：下发 `门槛 ≤ 5` 的全部启用工具（当前这一版全开是 **22 个 schema**：silence / send_to / memory_search / memory_add / send_voice / send_emoji / list_emoji / save_emoji / diary_at / diary_write / schedule_add / schedule_self / schedule_list / schedule_del / kv_set / kv_get / kv_list / kv_del / search / fetch / time / send_email），排序固定为 `(门槛, 分类, 名称)`，所以每个会话每一轮的 tools 数组逐字节一致——它和静态人设一起构成请求前缀，厂商的 prompt 缓存才复用得上。等级差异只体现在能不能调用，不影响列表内容。发正文的通道不是 Tool，不占 schema、也不参与等级判断——等级 1 照样能正常说话。
-- **`AI_HIDDEN`（不下发给模型）**：`generate_image`、`bash`、`admin_manage` 仍在代码与面板里，可以启停、改门槛，但不会进 tools 数组——生图是明显的 AI 能力，bash 与后台管理不是“人”会做的事。面板工具页把它们标成“仅运维”。
+- **`AI_HIDDEN`（不下发给模型）**：`admin_manage` 仍在代码与面板里，可以启停、改门槛，但不会进 tools 数组——按成员调整等级不是“人”会做的事。面板工具页把它们标成“仅运维”。
 
 ### 执行期授权
 
@@ -467,13 +445,12 @@ GGBot/
 │   ├── config.json      # 全局配置（QQ 凭据 / LLM / Embedding / 行为 / 存储 / Web；含密钥，gitignored）
 │   └── ggbot.db         # SQLite 持久化：会话/消息/被动回复锚点/发送回执/记忆/日程（运行时生成，gitignored）
 ├── tool/                # Tool 自包含目录：每个分类 = 代码 + config.json + 持久化数据（整目录可复制迁移）
-│   ├── core/            #   silence（显式收轮）+ send_to（跨会话带话，L3）+ bash（L5 宿主机命令，仅运维不下发模型）
+│   ├── core/            #   silence（显式收轮）+ send_to（跨会话带话，L3）
 │   ├── memory/          #   memory_add / memory_search（无配置，数据在 db/ggbot.db 的 memories 表）
 │   ├── emoji/           #   表情三件套 send_emoji / list_emoji / save_emoji：代码分三层（emoji.py 编排 + _emoji_store.py 文件 + _emoji_match.py 挑图）+ config.json（三份共用：限流、整库上限、检索阈值）+ index.json（素材清单+描述）+ 图片本体
 │   │                    #     vectors.json（向量缓存）与 usage.json（发过几次）同目录、运行时长出来的，gitignored
-│   ├── media/           #   富媒体两件套，各自一层数据目录
-│   │   ├── audio/       #     send_voice：config.json（MiMo key）+ voice_ref.wav（参考音频）
-│   │   └── generate/    #     generate_image：config.json（Agnes key、默认比例/尺寸/参考图上限）
+│   ├── media/           #   富媒体（send_voice）
+│   │   └── audio/       #     send_voice：config.json（MiMo key）+ voice_ref.wav（参考音频）
 │   ├── life/            #   diary_at / diary_write（预写日记读取与改写；由 life.* 统一控制，无独立 config.json）
 │   ├── schedule/        #   schedule_add / schedule_self / schedule_list / schedule_del + _rule.py（when 与周期规则的唯一实现）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
 │   ├── kvdb/            #   kv_set / kv_get / kv_list / kv_del + _kv_store.py + config.json（每会话键数与长度上限、列表截断）+ kv.db（按键值库，gitignored）
