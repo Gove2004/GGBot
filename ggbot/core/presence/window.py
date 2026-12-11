@@ -49,6 +49,9 @@ class WindowOrchestrator:
         self._last_served: dict[str, float] = {}
         self._priority: dict[str, str] = {}
         self._last_sid = ""
+        # 当天预写日记只 ensure 一次：每拍（2 秒）都查一遍 list_day_plans + meta 是白跑，
+        # 而且计划行万一缺失，那一拍会顺手写一次库。失败不记账，下一拍照样重试。
+        self._day_ensured = ""
 
     # ---------- 配置 ----------
 
@@ -193,9 +196,11 @@ class WindowOrchestrator:
     async def tick(self) -> None:
         now = time.monotonic()
         life = getattr(self.cfg, "life", {}) or {}
-        if life.get("enabled"):
+        day = day_script.today()
+        if life.get("enabled") and day != self._day_ensured:
             try:
-                await asyncio.to_thread(day_script.ensure_day, self.storage, day_script.today())
+                await asyncio.to_thread(day_script.ensure_day, self.storage, day)
+                self._day_ensured = day
             except Exception:  # noqa: BLE001
                 logger.warning("生成今天的预写日记失败", exc_info=True)
         if self._state == "offline":
