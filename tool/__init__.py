@@ -127,7 +127,7 @@ class ToolExecutor:
         return result
 
 
-async def agent_loop(llm, executor, messages: list, ctx: dict, max_rounds: int = 6,
+async def agent_loop(llm, executor, messages: list, ctx: dict, max_rounds: int = 16,
                      base_len: int | None = None) -> str:
     """function calling 循环：LLM 决策 → 执行工具 → 结果回传 → 继续，直到结束回合。
 
@@ -207,5 +207,6 @@ async def agent_loop(llm, executor, messages: list, ctx: dict, max_rounds: int =
                         extra={"session": sid})
         elif companion:
             await executor.send_text(ctx, companion)
-    # 工具循环超限：兜底结束（不回复）
+    # 工具循环超限：兜底结束（不回复）。留一行日志，别让"跑了 16 轮还没说完"看起来像她不想说话
+    logger.warning("工具循环 %d 轮用尽，本轮按不回复收尾", max_rounds, extra={"session": sid})
     return NO_REPLY
