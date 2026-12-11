@@ -312,8 +312,11 @@ class MessageDAO:
             where.append("m.role=?")
             params.append(role)
         if q:
-            like = f"%{q}%"
-            where.append("(m.content LIKE ? OR m.sender_name LIKE ?)")
+            # 面板搜索是「包含」匹配：q 里的 % 和 _ 是 LIKE 通配符，必须按字面量转义，
+            # 否则搜一个 % 就命中全表（口径与 kvdb 的 _like_prefix 一致）
+            needle = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{needle}%"
+            where.append("(m.content LIKE ? ESCAPE '\\' OR m.sender_name LIKE ? ESCAPE '\\')")
             params.extend((like, like))
         return " AND ".join(where), params
 

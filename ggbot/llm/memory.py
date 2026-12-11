@@ -1046,7 +1046,9 @@ class MemoryStore:
         now = datetime.now()
         rows = [r for r in self.storage.get_all_memories() if not is_expired(r)]
         _, clusters = self._similar_clusters(rows, threshold, now)
-        kept = merged = 0
+        # 先把每个簇要写的正文算出来，再一次性批量嵌入：逐簇调 embed 是串行网络往返，
+        # 几十个簇就是几十次 RTT，面板点一下要等十几秒
+        targets: list[tuple[dict, list[dict], str, int]] = []
         for cluster in clusters:
             if len(cluster) < 2:
                 continue
@@ -1060,7 +1062,11 @@ class MemoryStore:
             if len(content) > 500:
                 content = content[:499] + "…"
             importance = max(int(r.get("importance") or 1) for r in cluster)
-            vec = self.embed(content).astype(np.float32).tobytes() if self.enabled else b""
+            targets.append((keep, rest, content, importance))
+        vecs = self.embed_many([t[2] for t in targets]) if (self.enabled and targets) else []
+        kept = merged = 0
+        for i, (keep, rest, content, importance) in enumerate(targets):
+            vec = vecs[i].astype(np.float32).tobytes() if vecs else b""
             self.storage.update_memory(
                 keep["id"], content=content, importance=importance, embedding=vec)
             self.storage.delete_memories([r["id"] for r in rest])

@@ -7,13 +7,31 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import os
 
 from . import _ssrf
 from ._html import _squash
 from ._ssrf import BLOCK_STATUSES, USER_AGENT
 
+logger = logging.getLogger("ggbot.tools.web")
+
 BROWSER_HINT = "pip install playwright 后再跑一次 python -m playwright install chromium"
 BROWSER_MAX_PAGES = 3   # 一次调用里最多渲染几页：Chromium 是几百 MB 的活，别为兜底把机器压死
+
+
+def _launch_args() -> list[str]:
+    """Chromium 的启动参数。
+
+    `--no-sandbox` 只在 root 下加：以 root 跑时 Chromium 的自带沙箱起不来，服务是 systemd
+    默认用户（root），不加就直接打不开页面；普通用户跑的时候不该关沙箱——它在跑的是
+    别人写的网页，关掉等于把渲染进程的最后一层隔离也去掉。
+    """
+    args = ["--disable-dev-shm-usage"]
+    if getattr(os, "geteuid", lambda: -1)() == 0:
+        logger.warning("以 root 运行，Chromium 只能关沙箱启动（只加载已过公网校验的页面）")
+        args.append("--no-sandbox")
+    return args
 
 
 async def _guard_route(route) -> None:
@@ -47,8 +65,7 @@ async def _render_pages(urls: list[str], cfg: dict, chars: int) -> list[dict]:
     pages: list[dict | None] = [None] * len(urls)
 
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(
-            headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
+        browser = await pw.chromium.launch(headless=True, args=_launch_args())
         try:
             ctx = await browser.new_context(user_agent=USER_AGENT, locale="zh-CN")
             await ctx.route("**/*", _guard_route)
