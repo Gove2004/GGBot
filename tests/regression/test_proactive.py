@@ -6,6 +6,7 @@
 """
 import asyncio
 import atexit
+import gc
 import sqlite3
 import sys
 import time
@@ -18,11 +19,20 @@ sys.stdout.reconfigure(encoding="utf-8")
 import ggbot.core.presence.decision as decision_mod
 from ggbot.core.outbox import Outbox
 from ggbot.core.outbound import Outbound
-from test_startup_online import FakeBot, inbound, make_cfg, make_pm, fresh_db
+from test_startup_online import FakeBot, close_all, fresh_db, inbound, make_cfg, make_pm
 
 _DB = Path(__file__).resolve().parent / "_proactive_test.db"
-atexit.register(lambda: [Path(p).unlink(missing_ok=True)
-                         for p in (_DB, str(_DB) + "-wal", str(_DB) + "-shm")])
+
+
+def _purge():
+    """连接是每线程常驻的，所以收尾要显式关掉用例建过的每一只 Storage。"""
+    close_all()
+    gc.collect()
+    for p in (_DB, str(_DB) + "-wal", str(_DB) + "-shm"):
+        Path(p).unlink(missing_ok=True)
+
+
+atexit.register(_purge)
 
 SID = "group:g_test"
 

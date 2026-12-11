@@ -48,10 +48,16 @@ class FakeLLM:
         return self.verdicts
 
 
+_OPEN: list = []   # 连接是每线程常驻的，换库前要先把上一只关掉，Windows 才删得掉文件
+
+
 def new_store(llm=None, reconcile=True, sweep_every=1000):
+    while _OPEN:
+        _OPEN.pop().close()
     for p in (WORK, Path(str(WORK) + "-wal"), Path(str(WORK) + "-shm")):
         p.unlink(missing_ok=True)
     storage = Storage(WORK)
+    _OPEN.append(storage)
     m = object.__new__(MemoryStore)
     m.cfg = SimpleNamespace(memory={
         "max_memories": 800, "forget_after_days": 90,

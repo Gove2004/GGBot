@@ -53,6 +53,13 @@ class _StorageBase:
         self.db_path = str(db_path)
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        # 每个线程一条常驻连接：开连接 + 三条 PRAGMA 在这台机器上要 4.4ms，
+        # 一条入站消息要连 4 次，短连接的税比读写本身还贵。
+        # 连接建在哪个线程就只在哪个线程用（sqlite3 默认 check_same_thread），
+        # 跨线程的写仍由 self._lock 串行；close() 只做归并与关闭，不碰别的线程的连接内容。
+        self._local = threading.local()
+        self._conns: list[sqlite3.Connection] = []
+        self._shared: sqlite3.Connection | None = None  # 只有 :memory: 用
         # 记忆表的写版本：进程内向量矩阵缓存靠它判断要不要重建（见 llm/memory.py）
         self._mem_rev = 0
         with self._conn() as c:
@@ -71,34 +78,69 @@ class _StorageBase:
             self._migrate_legacy_tables()
             self._repair_plan_seconds()
 
+    def _open(self, *, shared: bool = False) -> sqlite3.Connection:
+        """新建一条连接并把 PRAGMA 设好（只在建连接时设一次，之后复用）。
+
+        `synchronous=NORMAL`：WAL 下推荐值，掉电最多丢最近几个事务，换掉每次提交一次 fsync；
+        本项目写的是聊天记录，丢最后一两条比卡住一轮回复可接受。
+        `check_same_thread=False`：正常路径上每条连接只被建它的线程用（存在 threading.local 里），
+        但 close() 要在主线程统一关掉工作线程建的那些，sqlite3 的线程亲和检查会直接拒。
+        并发安全靠 self._lock：所有 DAO 方法都是 `with self._lock, self._conn()`。
+        shared=True 只给 `:memory:` 用：内存库换个线程就是另一张空库，必须全进程共用一条。
+        """
+        conn = sqlite3.connect(self.db_path, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        return conn
+
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
-        """一次调用一条连接：用完即还，不让任何句柄跟着 Storage 实例长期活着。
+        """复用当前线程的连接：每次调用只管事务（成功提交、失败回滚），不再开关连接。
 
-        原来 __init__ 里那条连接终身不关（close() 全仓没有调用方），Windows 上文件被占住，
-        测试收尾删临时目录必报「另一个程序正在使用此文件」。WAL 本就支持多连接并发读，
-        写由 self._lock 串行，短连接不损失什么；忙等 timeout 兜住偶发的写锁竞争。
+        跨线程的文件锁问题仍在 close() 里一并收掉：所有连接都记在 self._conns，
+        进程退出/测试清理前统一关闭并 checkpoint，Windows 上目录才删得掉。
         """
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
-        conn.row_factory = sqlite3.Row
+        memory = self.db_path == ":memory:"
+        conn = self._shared if memory else getattr(self._local, "conn", None)
+        if conn is None:
+            conn = self._open(shared=memory)
+            if memory:
+                self._shared = conn
+            else:
+                self._local.conn = conn
+            with self._lock:
+                self._conns.append(conn)
         try:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA foreign_keys=ON")
             yield conn
             conn.commit()
         except Exception:
             conn.rollback()
             raise
-        finally:
-            conn.close()
 
     def close(self):
-        """收尾（进程退出、测试清理前调用）：把 WAL 归并回主库，-wal/-shm 随之清空。
+        """收尾（进程退出、测试清理前调用）：关掉所有线程的连接，再把 WAL 归并回主库。
 
-        连接随每次操作关闭，这里没有长驻连接要释放。
+        先关连接再 checkpoint：还有活连接时 `wal_checkpoint(TRUNCATE)` 会直接返回 busy，
+        -wal/-shm 留在磁盘上，测试删目录就报文件占用。
         """
-        with self._lock, self._conn() as c:
+        with self._lock:
+            conns, self._conns = self._conns, []
+            for conn in conns:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+            self._local = threading.local()  # 旧连接已关，下一轮重新建
+            self._shared = None
+        c = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
             c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
+        finally:
+            c.close()
 
     # ---------- 元数据与旧库迁移 ----------
 

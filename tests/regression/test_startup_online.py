@@ -112,10 +112,29 @@ def make_cfg(presence=None, **over):
     return cfg
 
 
+CREATED: list = []   # 每只 Storage 连接都是线程常驻的：用例收尾要显式关，Windows 才删得掉临时库
+
+
 def fresh_db(path: Path) -> Storage:
+    # 同一个路径被反复重建时，先把还开着的连接关掉，否则 unlink 会报占用
+    for st in list(CREATED):
+        if Path(st.db_path) == Path(path):
+            st.close()
+            CREATED.remove(st)
     for p in (path, Path(str(path) + "-wal"), Path(str(path) + "-shm")):
         p.unlink(missing_ok=True)
-    return Storage(path)
+    st = Storage(path)
+    CREATED.append(st)
+    return st
+
+
+def close_all() -> None:
+    """关掉本模块建过的全部 Storage（atexit 里也要叫一遍）。"""
+    while CREATED:
+        try:
+            CREATED.pop().close()
+        except Exception:  # noqa: BLE001 - 收尾阶段别为了一个库炸掉整轮
+            pass
 
 
 def make_pm(presence, *, db: Path | None = None, bot=None, memory=None, **over):

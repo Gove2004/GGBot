@@ -8,6 +8,7 @@
 """
 import asyncio
 import atexit
+import gc
 import logging
 import sys
 import time
@@ -20,11 +21,21 @@ sys.stdout.reconfigure(encoding="utf-8")
 from ggbot.core.config import ALLOWED_SETTINGS
 from ggbot.core.presence.context import ContextBuilder
 from ggbot.core.storage import REPLY_NONE
-from test_startup_online import Cap, StubLLM, fresh_db, inbound, make_cfg, make_pm
+from test_startup_online import (Cap, StubLLM, close_all, fresh_db, inbound, make_cfg,
+                                 make_pm)
 
 _DB = Path(__file__).resolve().parent / "_presence_behavior_test.db"
-atexit.register(lambda: [Path(p).unlink(missing_ok=True)
-                         for p in (_DB, str(_DB) + "-wal", str(_DB) + "-shm")])
+
+
+def _purge():
+    """连接是每线程常驻的，所以收尾要显式关掉用例建过的每一只 Storage。"""
+    close_all()
+    gc.collect()
+    for p in (_DB, str(_DB) + "-wal", str(_DB) + "-shm"):
+        Path(p).unlink(missing_ok=True)
+
+
+atexit.register(_purge)
 
 log = logging.getLogger("ggbot.presence")
 cap = Cap()

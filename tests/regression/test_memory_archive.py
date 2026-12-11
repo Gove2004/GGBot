@@ -7,6 +7,8 @@
 """
 
 import asyncio
+import atexit
+import gc
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +19,22 @@ import ggbot.core.presence.decision as decision_mod
 from ggbot.core.outbox import Outbox
 from ggbot.core.presence import PresenceManager
 from ggbot.core.storage import READ_READ, REPLY_ANSWERED, REPLY_NONE, Storage
+
+_STORES: list = []   # 连接每线程常驻：收尾必须显式关，Windows 才删得掉临时库
+
+
+def _purge():
+    while _STORES:
+        try:
+            _STORES.pop().close()
+        except Exception:  # noqa: BLE001
+            pass
+    gc.collect()
+    for p in Path(__file__).resolve().parent.glob("_archive_test*.db*"):
+        p.unlink(missing_ok=True)
+
+
+atexit.register(_purge)
 
 
 class StubLLM:
@@ -136,13 +154,17 @@ async def main():
     for p in Path(__file__).resolve().parent.glob("_archive_test*.db*"):
         p.unlink(missing_ok=True)
     storage = Storage(db)
+    _STORES.append(storage)
     _fresh_dbs = [db]
+    _fresh_stores = _STORES   # 兼容原来的引用名：fresh() 建出来的库也一起收尾
 
     def fresh():
         """v3.7 全局时间线跨会话：每段换一只空库，全局游标才从 0 起。"""
         p = db.with_name(f"_archive_test_{len(_fresh_dbs)}.db")
         _fresh_dbs.append(p)
-        return Storage(p)
+        st = Storage(p)
+        _fresh_stores.append(st)
+        return st
 
     # ---------- 默认口径：满 1024 消化 512，分 8 批 ----------
     default = make_pm(storage, {})
@@ -297,9 +319,9 @@ async def main():
     print("[PASS] clear_resets_cursor", "清上下文连同游标一起回到 0")
 
     storage.close()
-    for p in _fresh_dbs:
-        for q in (p, Path(str(p) + "-wal"), Path(str(p) + "-shm")):
-            q.unlink(missing_ok=True)
+    for st in _fresh_stores:   # 连接是每线程常驻的：不关就删不掉临时库（Windows 会报占用）
+        st.close()
+    # 临时库由 atexit 的 _purge 统一删：此时 asyncio 的线程池与后台任务都已收干净
 
 
 if __name__ == "__main__":
