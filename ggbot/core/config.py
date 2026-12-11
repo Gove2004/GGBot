@@ -63,6 +63,7 @@ ALLOWED_SETTINGS = [
     "behavior.presence.self_names",
     "behavior.presence.wake_on_name",
     "behavior.reply.segment_gap_sec",
+    "behavior.reply.max_segments",
     "behavior.reply.debounce_sec",
     "behavior.reply.debounce_max_sec",
     "behavior.backlog.max_scan_messages",

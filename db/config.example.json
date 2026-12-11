@@ -112,6 +112,7 @@
     },
     "reply": {
       "segment_gap_sec": 2,
+      "max_segments": 4,
       "debounce_sec": 5,
       "debounce_max_sec": 10
     }

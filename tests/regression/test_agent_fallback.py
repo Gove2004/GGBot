@@ -184,6 +184,31 @@ async def main():
     r = await ob.send(ctx, "看这个[备注]")
     assert r.get("ok") and bot.sent == ["看这个[备注]"], (r, bot.sent)
 
+    # 3.8) 正文按行拆段有上限：不封顶时 20 行就是 20 条消息 + 几十秒，撞平台每分钟条数
+    class RtCfg3(RtCfg):
+        reply = {"segment_gap_sec": 0, "max_segments": 3}
+
+    bot.sent.clear()
+    ob3 = Outbound(RtCfg3(), st, bot, Outbox(RtCfg3(), st))
+    six_lines = "\n".join(f"第{i}行" for i in range(1, 7))
+    r = await ob3.send({"target": "u", "scene": "c2c", "msg_seq": 1}, six_lines)
+    assert r.get("ok"), r
+    assert bot.sent == ["第1行", "第2行", "第3行\n第4行\n第5行\n第6行"], bot.sent
+
+    bot.sent.clear()
+    r = await ob3.send({"target": "u", "scene": "c2c", "msg_seq": 1}, "第一句\n第二句")
+    assert r.get("ok") and bot.sent == ["第一句", "第二句"], (r, bot.sent)
+
+    # 没配 max_segments 的旧配置走默认 4 段
+    class RtCfg4(RtCfg):
+        reply = {"segment_gap_sec": 0}
+
+    bot.sent.clear()
+    ob4 = Outbound(RtCfg4(), st, bot, Outbox(RtCfg4(), st))
+    r = await ob4.send({"target": "u", "scene": "c2c", "msg_seq": 1}, six_lines)
+    assert r.get("ok") and len(bot.sent) == 4, bot.sent
+    assert bot.sent[-1] == "第4行\n第5行\n第6行", bot.sent[-1]
+
     # 4) 工具与正文同轮 → 先工具后正文，各发一次
     ex = FakeExecutor()
     await agent_loop(FakeLLM([fake_llm("看这个", calls=[("send_emoji", "{}")]), fake_llm("")]),
@@ -215,7 +240,9 @@ async def main():
     assert ctx.get("silence") and not ctx.get("sent_any"), ctx
     assert len(llm.histories) == 1, len(llm.histories)
 
-    print("OK: 正文是唯一说话通道，编造的工具名按未知工具回错，silence 收轮")
+    # 6) 工具往返上限另有用例（test_tool_rounds.py）：这里只钉发送侧的分段
+
+    print("OK: 正文是唯一说话通道，编造的工具名按未知工具回错，silence 收轮，正文分段有上限")
 
 
 asyncio.run(main())

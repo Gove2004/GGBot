@@ -42,7 +42,11 @@ class Outbound:
         content = strip_context_tags(to_str(content).strip())
         sid = ctx.get("session_id")
         extra = {"session": session_label(sid)}
-        content, reference = self._parse_quote(content, ctx)
+        # 带引用才查库（不命中要扫完整个会话，实测 1 万条约 50ms）：放线程里，别卡收发
+        if QUOTE_RE.match(content):
+            content, reference = await asyncio.to_thread(self._parse_quote, content, ctx)
+        else:
+            reference = None
         if not content:
             return {"ok": False, "error": "content 为空"}
         if PLACEHOLDER_RE.match(content):
@@ -84,6 +88,15 @@ class Outbound:
         segments = [s for s in segments if s] or [display]
         reply_cfg = getattr(self.cfg, "reply", {}) or {}
         gap = max(0.0, float(reply_cfg.get("segment_gap_sec", 2) or 0))
+        # 段数封顶：每段之间要睡 gap 秒、每段各记一次主动条数。模型写二十行就是二十条消息
+        # 加四十秒，撞群聊每分钟 20 条的平台上限；超出的部分并进最后一条，意思不丢、节奏不炸。
+        max_segments = int(reply_cfg.get("max_segments", 4) or 0)
+        if max_segments > 0 and len(segments) > max_segments:
+            tail_from = max_segments - 1
+            merged = segments[tail_from:]
+            logger.info("正文 %d 段超过上限 %d，后 %d 段并为一条",
+                        len(segments), max_segments, len(merged), extra=extra)
+            segments = segments[:tail_from] + ["\n".join(merged)]
         for i, seg in enumerate(segments):
             wire = self._apply_mentions(seg, ctx) if is_group else seg
             via = await self._send_one(ctx, seg, wire, reference, extra)
