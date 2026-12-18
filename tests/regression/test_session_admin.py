@@ -76,7 +76,7 @@ class StubLLM:
     def extract_memories(self, text, max_items=3, session=None):
         self.calls.append(text)
         return [{"content": f"第{len(self.calls)}段的事实", "kind": "event",
-                 "subject": "", "importance": 2}]
+                 "subject": ""}]
 
 
 class StubMemory:
@@ -251,7 +251,7 @@ storage.add_schedule("task", "user", "到点提醒喝水", int(time.time()) + 36
 storage.add_schedule("task", "user", "别的会话的日程", int(time.time()) + 3600,
                      int(time.time()) + 3600, None, "session", H, "u1", "小明",
                      "别的会话的日程", "", 1, True, "public", "user")
-storage.add_memory(G, "小明喜欢喝美式", "profile", 3, subject="小明")
+storage.add_memory(G, "小明喜欢喝美式", "profile", subject="小明")
 r = drop(G)
 assert r.status_code == 200, r.text
 d = r.json()

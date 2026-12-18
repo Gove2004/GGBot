@@ -2,11 +2,11 @@
 
 覆盖：
 - 合并阈值仍随条数放宽（0.95 起，每 50 条降 0.01，最低 0.86），CLI 显式传值照用
-- retention：重要度打底 + 新鲜度衰减 + 命中加成，决定「谁先被腾掉」
-- 到期行删；事件安静过 forget_after_days 淡出，★4 以上与被命中过的放宽；档案不按年龄删
+- retention：新鲜度衰减 + 命中加成，决定「谁先被腾掉」（不再有重要度）
+- 到期行删；事件安静过 forget_after_days 淡出，被命中过的放宽；档案不按年龄删
 - 整库超 max_memories 时按保留分从低往高淘汰（容量只有这一把尺子，不再按人削档案）
 - 近似重复只留保留分高的一条；auto=True（写入攒够顺手跑）不做这步
-- 面板的容量读数 usage 与扫描同口径：到期与淡出先扣掉，最满的人按剔除超限后的分组算
+- 面板的容量读数 usage 与扫描同口径：到期与淡出先扣掉，超限按剩余条目算
 - 日志行措辞「记忆遗忘 到期 a · 淡出 b · 超限 c · 合并 d（共 N 条）」
 """
 
@@ -68,12 +68,12 @@ def store(rows, cfg=None, enabled=False):
     return m
 
 
-def mk(mid, kind="profile", importance=3, age=0.0, subject=None, hits=0, expires=None,
+def mk(mid, kind="profile", age=0.0, subject=None, hits=0, expires=None,
        vec=None, subject_id=None, session_id=None):
     return {
         "id": mid, "session_id": session_id, "type": kind, "content": mid, "subject": subject,
         "subject_id": subject_id, "scope": "global",
-        "importance": importance, "ts": days_ago(age), "hit_count": hits,
+        "ts": days_ago(age), "hit_count": hits,
         # 命中时间按「上次想起就是那天」算，淡出判定看的是距最后一次被提起过了多久
         "last_hit_at": days_ago(age) if hits else None, "expires_at": expires,
         "embedding": vec.astype(np.float32).tobytes() if vec is not None else None,
@@ -93,10 +93,10 @@ check("threshold_49", _tidy_threshold(49), 0.95)
 check("threshold_50", _tidy_threshold(50), 0.94)
 check("threshold_450", _tidy_threshold(450), TIDY_MIN)
 
-# ---------- 2) 保留分排序 ----------
-fresh = mk("fresh", importance=3)
-stale = mk("stale", importance=3, age=180)
-hit = mk("hit", importance=3, age=180, hits=8)
+# ---------- 2) 保留分排序：新鲜度 + 命中，无重要度 ----------
+fresh = mk("fresh")
+stale = mk("stale", age=180)
+hit = mk("hit", age=180, hits=8)
 check("retention_fresh>stale", retention(fresh, 90) > retention(stale, 90), True)
 check("retention_hit>stale", retention(hit, 90) > retention(stale, 90), True)
 check("retention_range", 0.0 <= retention(stale, 90) <= 1.0, True)
@@ -107,13 +107,12 @@ out = s.sweep()
 check("expired_only_due", (out["expired"], out["total"]), (1, 1))
 check("expired_deleted", s.storage.deleted, ["due"])
 
-# ---------- 4) 事件淡出 / 档案不淡出 / 高重要度与命中豁免 ----------
+# ---------- 4) 事件淡出 / 档案不淡出 / 命中豁免 ----------
 rows = [
-    mk("p_old", "profile", 3, age=400, subject="小明"),   # 档案再老也不按年龄删
-    mk("e_old", "event", 3, age=400),                     # 事件：400 天 > 90 → 淡出
-    mk("e_star", "event", 4, age=400),                    # ★4 以上留住
-    mk("e_hit", "event", 2, age=200, hits=1),             # 命中过 → 门槛 90×3=270 天，200 天还留着
-    mk("e_mid", "event", 2, age=100),                     # 100 天 > 90 → 淡出
+    mk("p_old", "profile", age=400, subject="小明"),   # 档案再老也不按年龄删
+    mk("e_old", "event", age=400),                     # 事件：400 天 > 90 → 淡出
+    mk("e_hit", "event", age=200, hits=1),             # 命中过 → 门槛 90×3=270 天，200 天还留着
+    mk("e_mid", "event", age=100),                     # 100 天 > 90 → 淡出
 ]
 s = store(rows, {"forget_after_days": 90})
 out = s.sweep()
@@ -122,8 +121,8 @@ check("faded_counts", (out["expired"], out["faded"], out["over_cap"]), (0, 2, 0)
 check("fade_longen", HIT_LONGEN > 1, True)
 
 # ---------- 5) 容量只有一把尺子：不再按人削档案 ----------
-rows = [mk(f"p{i}", "profile", 1 + (i % 3), age=i * 30, subject="小明") for i in range(5)]
-rows.append(mk("other", "profile", 1, age=999, subject="小红"))
+rows = [mk(f"p{i}", "profile", age=i * 30, subject="小明") for i in range(5)]
+rows.append(mk("other", "profile", age=999, subject="小红"))
 s = store(rows)
 out = s.sweep()
 check("no_per_subject_cap", (out["over_cap"], out["total"]), (0, 6))
@@ -131,15 +130,16 @@ check("no_per_subject_cap", (out["over_cap"], out["total"]), (0, 6))
 s = store(rows, {"max_per_subject": 3})
 check("legacy_per_subject_ignored", s.sweep()["over_cap"], 0)
 
+
 # ---------- 5b) 整库超限按保留分腾，跨群同名的人各算各的 ----------
 def same_name_rows():
     rows = []
     for i in range(4):
-        a = mk(f"a{i}", "profile", 1, age=400 + i, subject="小明")
+        a = mk(f"a{i}", "profile", age=400 + i, subject="小明")
         a["session_id"] = "group:a"
         rows.append(a)
     for i in range(4):
-        b = mk(f"b{i}", "profile", 5, age=i, subject="小明")
+        b = mk(f"b{i}", "profile", age=i, subject="小明")
         b["session_id"] = "group:b"
         rows.append(b)
     return rows
@@ -150,12 +150,12 @@ check("same_name_no_cap_no_delete", s.sweep()["total"], 8)
 s = store(same_name_rows(), {"max_memories": 6})
 out = s.sweep()
 check("global_cap_over", out["over_cap"], 2)
-# 腾掉的是保留分最低的两条（group:a 那批又老又低分），不是把某个人整组削掉
+# 腾掉的是保留分最低的两条（group:a 那批又老又没被命中过），不是把某个人整组削掉
 check("global_cap_kept_b", len([r for r in s.storage.rows if r["session_id"] == "group:b"]), 4)
 check("global_cap_kept_a", len([r for r in s.storage.rows if r["session_id"] == "group:a"]), 2)
 
 # ---------- 6) 整库上限 ----------
-rows = [mk(f"m{i}", "profile", 1, age=i, subject=None) for i in range(6)]
+rows = [mk(f"m{i}", "profile", age=i, subject=None) for i in range(6)]
 s = store(rows, {"max_memories": 4})
 out = s.sweep()
 check("db_cap_over", out["over_cap"], 2)
@@ -163,10 +163,10 @@ check("db_cap_left", out["total"], 4)
 
 # ---------- 6b) 容量读数 usage：与扫描同一条口径，只是不动数据 ----------
 rows = [
-    mk("due", "profile", 3, subject="小明", expires=days_ago(1)),   # 已到期：还在库里，但不占上限
-    mk("gone", "event", 2, age=200),                                # 事件淡出：同上
-    mk("live", "profile", 4, subject="小明"),
-] + [mk(f"p{i}", "profile", 3, subject="小红") for i in range(4)]
+    mk("due", "profile", subject="小明", expires=days_ago(1)),   # 已到期：还在库里，但不占上限
+    mk("gone", "event", age=200),                                # 事件淡出：同上
+    mk("live", "profile", subject="小明"),
+] + [mk(f"p{i}", "profile", subject="小红") for i in range(4)]
 s = store(rows, {"max_memories": 4})
 u = s.usage()
 check("usage_stored", u["stored"], 7)
@@ -180,16 +180,16 @@ check("usage_readonly", s.storage.deleted, [])
 check("usage_storage_untouched", len(s.storage.rows), 7)
 
 # ---------- 7) 近似重复合并：留保留分高的那条 ----------
-a = mk("A", "profile", 5, age=0, vec=unit(1.0))
-b = mk("B", "profile", 2, age=0, vec=unit(0.97))
-c = mk("C", "profile", 3, age=0, vec=unit(0.5))
+a = mk("A", "profile", age=0, vec=unit(1.0))
+b = mk("B", "profile", age=5, vec=unit(0.97))  # 更旧 → 保留分低于 A
+c = mk("C", "profile", age=0, vec=unit(0.5))
 # 无主/无会话的行现在按行隔离，不参与全库合并；要测合并得给稳定身份
 for r in (a, b, c):
     r["subject"], r["subject_id"] = "小明", "MING"
 s = store([a, b, c], enabled=True)
 out = s.sweep(threshold=0.95)
 check("merge_counts", (out["merged"], out["total"]), (1, 2))
-check("merge_keeps_important", s.storage.deleted, ["B"])
+check("merge_keeps_higher_retention", s.storage.deleted, ["B"])
 
 # ---------- 8) auto=True 跳过合并（写入顺手跑的那次不做全库比对） ----------
 s = store([a, b, c], enabled=True)
@@ -199,50 +199,50 @@ check("auto_untouched", s.storage.deleted, [])
 
 # ---------- 7b) 合并只发生在同一个语义范围内 ----------
 # 不同人的档案：同一句话也不合并
-s = store([mk("ming", "profile", 5, subject="小明", vec=unit(1.0)),
-           mk("hong", "profile", 5, subject="小红", vec=unit(1.0))], enabled=True)
+s = store([mk("ming", "profile", subject="小明", vec=unit(1.0)),
+           mk("hong", "profile", subject="小红", vec=unit(1.0))], enabled=True)
 check("merge_cross_subject_kept", (s.sweep(threshold=0.95)["merged"], len(s.storage.rows)), (0, 2))
 # 没有归属的事件：同一会话里合并，跨会话不合并
-x = mk("x", "event", 5, vec=unit(1.0))
+x = mk("x", "event", vec=unit(1.0))
 x["session_id"] = "group:a"
-y = mk("y", "event", 5, vec=unit(1.0))
+y = mk("y", "event", vec=unit(1.0))
 y["session_id"] = "group:b"
 s = store([x, y], enabled=True)
 check("merge_cross_session_kept", s.sweep(threshold=0.95)["merged"], 0)
 # 同名跨群：同一 subject_id 跨 session 归并成一条（A 群记的 B 群也认）
-p = mk("p", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING",
+p = mk("p", "profile", vec=unit(1.0), subject="小明", subject_id="MING",
        session_id="group:a")
-q = mk("q", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING",
+q = mk("q", "profile", vec=unit(1.0), subject="小明", subject_id="MING",
        session_id="group:b")
 s = store([p, q], enabled=True)
 check("merge_same_id_cross_session", s.sweep(threshold=0.95)["merged"], 1)
 # 同名不同 id：哪怕正文/向量一样也不合并
-p2 = mk("p2", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING_A",
+p2 = mk("p2", "profile", vec=unit(1.0), subject="小明", subject_id="MING_A",
         session_id="group:a")
-q2 = mk("q2", "profile", 5, vec=unit(1.0), subject="小明", subject_id="MING_B",
+q2 = mk("q2", "profile", vec=unit(1.0), subject="小明", subject_id="MING_B",
         session_id="group:b")
 s = store([p2, q2], enabled=True)
 check("same_name_diff_id_kept", s.sweep(threshold=0.95)["merged"], 0)
 
 # ---------- 9) 未启用向量：按 bigram 包含度合并（原来直接跳过，重复只增不减） ----------
-ka = mk("KA", "profile", 5, subject="小明", subject_id="MING")
+ka = mk("KA", "profile", subject="小明", subject_id="MING")
 ka["content"] = "小明喜欢喝奶茶"
-kb = mk("KB", "profile", 2, subject="小明", subject_id="MING")
+kb = mk("KB", "profile", age=5, subject="小明", subject_id="MING")
 kb["content"] = "小明喜欢喝奶茶，尤其冰的"
-kc = mk("KC", "profile", 3, subject="小红", subject_id="HONG")
+kc = mk("KC", "profile", subject="小红", subject_id="HONG")
 kc["content"] = "小红喜欢喝奶茶"
 s = store([ka, kb, kc], enabled=False)
 out = s.sweep()
 check("keyword_merge", (out["merged"], out["total"]), (1, 2))
-check("keyword_merge_keeps_important", s.storage.deleted, ["KB"])
+check("keyword_merge_keeps_higher_retention", s.storage.deleted, ["KB"])
 check("keyword_cross_subject_kept", [r["id"] for r in s.storage.rows], ["KA", "KC"])
 dup = s._text_near("小明喜欢喝奶茶", "profile", "小明", None, s.storage.rows, 0.95,
                   subject_id="MING")
 check("text_near_hits", dup[0]["id"], "KA")
 
 # ---------- 9b) 取代候选同 subject 取最近，而不是库序前几条 ----------
-old = mk("OLD", "profile", 3, age=10, subject="小明", subject_id="MING")
-new = mk("NEW", "profile", 3, age=0, subject="小明", subject_id="MING")
+old = mk("OLD", "profile", age=10, subject="小明", subject_id="MING")
+new = mk("NEW", "profile", age=0, subject="小明", subject_id="MING")
 s = store([old, new], enabled=False)
 cand = s._candidates({"content": "小明换了口味", "subject": "小明",
                       "subject_id": "MING", "session_id": None}, None, s.storage.rows)

@@ -1,10 +1,10 @@
 """单来源契约回归：面板上这些数只有后端一份来源。
 
 覆盖：
-- kind_of / clamp_importance：脏值收进契约（类别落到第一类、重要度贴上下界）
-- POST /api/memories 落库前先归一：瞎写的 kind、越界的 importance 进库时已是契约内的值
+- kind_of：脏值收进契约（空与不认识的类别落到第一类）
+- POST /api/memories 落库前先归一：瞎写的 kind 被 400 拦下；模型给的脏类别落库时按 kind_of 兜底
 - PUT / DELETE 的 400 提示由 KIND_LABELS 拼出，前端不必抄一份类别叫法
-- 记忆页 payload 带 kinds / importance_min / importance_max：选项与 ★ 数由它生成
+- 记忆页 payload 带 kinds：选项由它生成，不再有重要度/星级字段
 - 工具页与权限页带同一份 levels 契约：名字表、上下限、最高档的叫法
 - 人设页带 max_chars；日志不传 lines 时后端 LOG_LINES_DEFAULT 说了算
 - memory_add 发给模型的 schema 跟着契约走（enum 就是 KIND_LABELS）
@@ -31,9 +31,7 @@ from ggbot.core.auth import (  # noqa: E402
 )
 from ggbot.core.config import SYSTEM_PROMPT_MAX_CHARS  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
-from ggbot.llm.memory import (  # noqa: E402
-    IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS, MemoryStore, clamp_importance, kind_of,
-)
+from ggbot.llm.memory import KIND_LABELS, MemoryStore, kind_of  # noqa: E402
 from ggbot.web import readers, server  # noqa: E402
 from ggbot.web.readers import LOG_LINES_DEFAULT  # noqa: E402
 from tool import ToolExecutor  # noqa: E402
@@ -94,24 +92,20 @@ assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 assert kind_of("profile") == "profile" and kind_of("event") == "event"
 assert kind_of("") == FIRST_KIND, "空类别要落到契约的第一类"
 assert kind_of("瞎写") == FIRST_KIND
-assert clamp_importance(0) == IMPORTANCE_MIN
-assert clamp_importance(99) == IMPORTANCE_MAX
-assert clamp_importance(None) == IMPORTANCE_MIN
-assert clamp_importance(3) == 3
 print("[PASS] normalize")
 
 # ---- 2) 面板写入：用户输入不静默归一；模型写入仍按 kind_of 兜底 ----
 want = f"kind 只能是 {' 或 '.join(KIND_LABELS)}"
 r = client.post("/api/memories", json={
-    "content": "测试脏值归一", "kind": "瞎写", "importance": 99, "session_id": G})
+    "content": "测试脏值归一", "kind": "瞎写", "session_id": G})
 assert r.status_code == 400 and r.json()["detail"] == want, r.text
 r = client.post("/api/memories", json={
-    "content": "测试脏值归一", "kind": "event", "importance": 99, "session_id": G})
+    "content": "测试脏值归一", "kind": "event", "session_id": G})
 assert r.status_code == 200, r.text
 row = next(x for x in memory.panel_rows(storage.list_memories(session_id=G))
            if x["content"] == "测试脏值归一")
 assert row["kind"] == "event", row
-assert row["importance"] == IMPORTANCE_MAX, row
+assert "importance" not in row, row
 # 模型给的非法类别仍在写入侧落到契约第一类，不让一条脏值卡住整批记忆
 memory.commit([{"content": "模型脏类别", "kind": "瞎写", "session_id": G}])
 model_row = next(x for x in memory.panel_rows(storage.list_memories(session_id=G))
@@ -127,10 +121,10 @@ r = client.delete("/api/memories", params={"kind": "瞎写"})
 assert r.status_code == 400 and r.json()["detail"] == want, r.text
 print("[PASS] kind_400")
 
-# ---- 4) 记忆页把契约带下来：选项、★ 数、区间都从这份生成 ----
+# ---- 4) 记忆页把契约带下来：类别选项都从这份生成，星级字段已移除 ----
 d = client.get("/api/page/memory").json()["memories"]
 assert d["kinds"] == KIND_LABELS, d
-assert d["importance_min"] == IMPORTANCE_MIN and d["importance_max"] == IMPORTANCE_MAX, d
+assert "importance_min" not in d and "importance_max" not in d, d
 print("[PASS] memory_page")
 
 # ---- 5) 等级契约一份：用户页与工具页各取自己那份，等级契约同源 ----
@@ -157,7 +151,7 @@ print("[PASS] persona_and_logs")
 # ---- 7) 发给模型的 schema 也跟着契约走 ----
 props = executor.registry.tools["memory_add"].parameters["properties"]
 assert props["kind"]["enum"] == list(KIND_LABELS), props["kind"]
-assert f"{IMPORTANCE_MIN}-{IMPORTANCE_MAX}" in props["importance"]["description"], props["importance"]
+assert "importance" not in props, props
 mp = executor.registry.tools["admin_manage"]
 assert "admin_manage" not in {t.name for t in executor.registry.dispatched()}, \
     "admin_manage 已改为仅运维工具，不下发给模型"
@@ -176,7 +170,7 @@ STATIC = [ROOT / "ggbot" / "web" / "static" / "index.html",
     sorted((ROOT / "ggbot" / "web" / "static" / "js").glob("*.js"))
 LEVEL_TEXT = re.compile(r"L\d+\s*(?:" + "|".join(LEVEL_NAMES.values()) + ")")
 FORBIDDEN = [str(SYSTEM_PROMPT_MAX_CHARS), LEVEL_LOCKED_NAME,
-             "★" * (IMPORTANCE_MAX + 1), "lines:", "p.limit"] + \
+             "★", "lines:", "p.limit"] + \
     list(KIND_LABELS.values()) + [f'<option value="{k}"' for k in KIND_LABELS]
 
 

@@ -267,7 +267,7 @@ node = shutil.which("node")
 assert node, "memory.js 行为断言需要 node"
 script = f"""
 const fs = require("fs"), vm = require("vm");
-globalThis.state = {{memUsage: null, memImpMin: 1, memImpMax: 5, memItems: []}};
+globalThis.state = {{memUsage: null, memItems: []}};
 globalThis.esc = (s) => String(s);
 const nodes = {{}};
 globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", className: "",
@@ -275,13 +275,16 @@ globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", className: ""
 const src = fs.readFileSync({json.dumps(str(STATIC / "js" / "memory.js"))}, "utf8");
 vm.runInThisContext(src + "\\n;globalThis.__mem={{memRow,paintMemories,memCap}};");
 const one = __mem.memRow({{content: "小明喜欢喝美式", subject: "阿泽", kind: "event",
-                           importance: 3, retention: 0.5, hit_count: 1, quiet_days: 0}});
+                           retention: 0.5, hit_count: 1, quiet_days: 0}});
 if (one.includes("阿泽") || one.includes("事件流水") || one.includes("未归属")) {{
   throw new Error("记忆行还在展示类别/归属: " + one);
 }}
+if (one.includes("★")) {{
+  throw new Error("记忆行还在展示星级: " + one);
+}}
 __mem.paintMemories([
-  {{id: "a", content: "第一条", importance: 3, retention: 0.5, hit_count: 1, quiet_days: 0}},
-  {{id: "b", content: "第二条", importance: 2, retention: 0.4, hit_count: 0, quiet_days: 1}},
+  {{id: "a", content: "第一条", retention: 0.5, hit_count: 1, quiet_days: 0}},
+  {{id: "b", content: "第二条", retention: 0.4, hit_count: 0, quiet_days: 1}},
 ], 2, false);
 const html = nodes["#mem-body"].innerHTML;
 if (html.includes("关于") || html.includes("mem-group")) throw new Error("记忆列表还在分组: " + html);

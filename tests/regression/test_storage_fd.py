@@ -108,7 +108,7 @@ def churn(storage: Storage, sid: str, rounds: int, sender: str) -> None:
         storage.set_archive_cursor(sid, mid)
         storage.get_archive_cursor(sid)
         storage.get_session(sid)
-        storage.add_memory(sid, f"事实 {sender} {i}", type_="fact", importance=3)
+        storage.add_memory(sid, f"事实 {sender} {i}", type_="fact")
         storage.list_memories(session_id=sid, limit=5)
         storage.stats()
         assert mid > 0

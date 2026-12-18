@@ -46,7 +46,7 @@ def new_store():
 
 
 def fact(content, subject="小明#AAAAAAAA"):
-    return {"content": content, "kind": "profile", "subject": subject, "importance": 3}
+    return {"content": content, "kind": "profile", "subject": subject}
 
 
 class FakeBot:

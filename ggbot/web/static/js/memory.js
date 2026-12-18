@@ -1,31 +1,15 @@
 "use strict";
 
 /* ================= 记忆 ================= */
-/* 记忆就是一本平铺的台账：不分类别、不按人归属。
-   重要度的 ★ 区间由后端 importance_min|max 决定，面板不留第二份手写的数。 */
-function importanceOptions(selected) {
-  const lo = state.memImpMin ?? 1, hi = state.memImpMax ?? 5;
-  const out = [];
-  for (let i = lo; i <= hi; i++) {
-    out.push(`<option value="${i}"${i === Number(selected) ? " selected" : ""}>${"★".repeat(i)}</option>`);
-  }
-  return out.join("");
-}
-function clampImportance(value) {
-  const lo = state.memImpMin ?? 1, hi = state.memImpMax ?? 5;
-  const n = Number(value) || lo;
-  return Math.max(lo, Math.min(hi, n));
-}
+/* 记忆就是一本平铺的台账：不分类别、不按人归属。 */
 
 /* 合并相似：相似关系由后端自动识别（向量/关键词 + 同人同会话范围），面板只负责预览与确认。 */
 
-/* 记忆页一次拿到 {items,total,limits,importance_min/max,usage,searched}。
+/* 记忆页一次拿到 {items,total,limits,usage,searched}。
    searched 是后端说的「这批按相关度检索」，只影响表头文案，列表始终平铺。 */
 function renderMemories(d) {
   state.memLimits = d.limits || {};
   state.memUsage = d.usage || null;
-  state.memImpMin = d.importance_min;
-  state.memImpMax = d.importance_max;
   paintMemories(d.items || [], d.total, d.searched);
 }
 
@@ -66,7 +50,6 @@ function memHead(total, isSearch) {
 }
 
 function memRow(m) {
-  const imp = clampImportance(m.importance);
   const ret = Number(m.retention || 0).toFixed(2);
   const rel = m.score != null ? `<div class="score">相关 ${Number(m.score).toFixed(3)}</div>` : "";
   const expire = m.expires_at
@@ -75,7 +58,7 @@ function memRow(m) {
   const current = state.memSel != null && String(m.id) === String(state.memSel)
     ? ' aria-current="true"' : "";
   return `<li class="mem-item" data-id="${esc(m.id)}">
-    <div class="mem-stars"><span class="stars">${"★".repeat(imp)}</span><div class="score">${ret}</div>${rel}</div>
+    <div class="mem-score"><div class="score">${ret}</div>${rel}</div>
     <div class="mem-main">
       <button class="mem-open" data-action="memory-view" data-id="${esc(m.id)}"${current}>${esc(m.content)}</button>
       <div class="mem-meta muted small">命中 ${Number(m.hit_count) || 0} 次 · 安静 ${Number(m.quiet_days) || 0} 天 · ${expire}</div>
@@ -127,7 +110,6 @@ function renderMemoryDetail() {
     pane.innerHTML = '<div class="detail-empty"><p>选择一条记忆查看详情</p></div>';
     return;
   }
-  const imp = clampImportance(m.importance);
   const ret = Number(m.retention || 0).toFixed(2);
   const rel = m.score != null ? `<span class="stat-chip">相关 <b>${Number(m.score).toFixed(3)}</b></span>` : "";
   const expire = m.expires_at
@@ -146,7 +128,6 @@ function renderMemoryDetail() {
       </div>
     </div>
     <div class="detail-stats">
-      <span class="stat-chip">重要度 <b>${"★".repeat(imp)}</b></span>
       <span class="stat-chip">保留分 <b>${ret}</b></span>
       <span class="stat-chip">命中 <b>${Number(m.hit_count) || 0}</b></span>
       <span class="stat-chip">安静 <b>${Number(m.quiet_days) || 0}</b> 天</span>
@@ -173,14 +154,9 @@ if (typeof WS_BACK === "object") {
 
 /* 写入收进弹窗：中栏只留检索与列表，不再摆一整排输入框 */
 function openMemoryNew() {
-  const lo = state.memImpMin == null ? 1 : state.memImpMin;
-  // 旧版中栏表单默认选最低档；这里不另造一个默认值，保持手写记忆的寿命不变
-  const picked = lo;
   openModal(
     "写入记忆",
     `<label class="field"><span>内容</span><textarea id="mem-add" rows="3" placeholder="例如：小明周五前要交稿"></textarea></label>
-     <label class="field"><span>重要度</span><select id="mem-importance" class="sel">${importanceOptions(picked)}</select>
-       <span class="muted small">越高越不容易在遗忘扫描里被腾掉</span></label>
      <label class="field"><span>到期日</span><input id="mem-add-expires" class="input" type="date"><span class="muted small">留空表示不过期</span></label>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn primary" data-action="memory-add">写入</button>`
@@ -192,10 +168,7 @@ async function addMemory() {
   const input = qs("#mem-add");
   const content = (input?.value || "").trim();
   if (!content) { toast("内容不能为空", "error"); return; }
-  const body = {
-    content,
-    importance: Number(qs("#mem-importance")?.value || state.memImpMin || 1),
-  };
+  const body = { content };
   const expires = qs("#mem-add-expires")?.value;
   if (expires) body.expires_at = expires;
   try {
@@ -224,7 +197,6 @@ function openMemoryEdit(id) {
   openModal(
     "编辑记忆",
     `<label class="field"><span>内容</span><textarea id="mem-edit-content">${esc(item.content)}</textarea></label>
-     <label class="field"><span>重要度</span><select id="mem-edit-importance" class="sel">${importanceOptions(clampImportance(item.importance))}</select></label>
      <label class="field"><span>到期日</span><input id="mem-edit-expires" class="input" type="date" value="${esc((item.expires_at || "").slice(0, 10))}"><span class="muted small">留空表示不过期</span></label>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn primary" data-action="memory-save" data-id="${esc(id)}">保存</button>`
@@ -239,7 +211,6 @@ async function saveMemory(id) {
       method: "PUT",
       body: {
         content,
-        importance: Number(qs("#mem-edit-importance").value),
         expires_at: qs("#mem-edit-expires").value || "",
       },
     });

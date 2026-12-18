@@ -8,7 +8,7 @@
 
     .venv\\Scripts\\python -m ggbot.cli memory list [--session 群1A2B3C4D] [--subject 小明]
     .venv\\Scripts\\python -m ggbot.cli memory search 喜欢的食物
-    .venv\\Scripts\\python -m ggbot.cli memory add "小明喜欢喝美式" --subject 小明 --importance 3
+    .venv\\Scripts\\python -m ggbot.cli memory add "小明喜欢喝美式" --subject 小明
     .venv\\Scripts\\python -m ggbot.cli memory add "周五前交稿" --kind event --subject 小明 --expires-days 5
     .venv\\Scripts\\python -m ggbot.cli memory edit <id> --content "新的内容"
     .venv\\Scripts\\python -m ggbot.cli memory delete <id> --yes
@@ -48,8 +48,7 @@ except (AttributeError, OSError):
 
 from ggbot.core.config import Config  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
-from ggbot.llm.memory import (IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS,  # noqa: E402
-                              MemoryStore)
+from ggbot.llm.memory import KIND_LABELS, MemoryStore  # noqa: E402
 from ggbot.util.session import session_label  # noqa: E402
 
 
@@ -178,9 +177,9 @@ def cmd_memory_list(storage: Storage, memory: MemoryStore, sid: str | None, limi
     if not rows:
         print("（暂无记忆）")
         return
-    print(f"{'ID':<17} {'类':<8} {'归属':<10} {'重要':>3} {'保留':>5} {'命中':>4} {'安静天':>6} "
+    print(f"{'ID':<17} {'类':<8} {'归属':<10} {'保留':>5} {'命中':>4} {'安静天':>6} "
           f"{'到期':<11} 内容")
-    print("-" * 126)
+    print("-" * 120)
     for m in rows:
         scope = m.get("subject") or "—"
         exp = (m.get("expires_at") or "—")[:10]
@@ -188,7 +187,7 @@ def cmd_memory_list(storage: Storage, memory: MemoryStore, sid: str | None, limi
             exp += "(已过)"
         print(
             f"{m['id']:<17} {m['kind']:<8} {_clip(scope, 10):<10} "
-            f"{int(m.get('importance') or 1):>3} {m['retention']:>5.2f} "
+            f"{m['retention']:>5.2f} "
             f"{int(m.get('hit_count') or 0):>4} "
             f"{m['quiet_days']:>6.0f} {exp:<11} {_clip(m.get('content'), 46)}"
         )
@@ -206,12 +205,11 @@ def cmd_memory_search(memory: MemoryStore, query: str, k: int) -> None:
 
 
 def cmd_memory_add(memory: MemoryStore, content: str, kind: str, subject: str | None,
-                   importance: int, sid: str | None, expires_days: int | None) -> None:
+                   sid: str | None, expires_days: int | None) -> None:
     out = memory.commit([{
         "content": content,
         "kind": kind,
         "subject": subject or "",
-        "importance": importance,
         "session_id": sid,
         "expires_in_days": expires_days,
     }])
@@ -225,14 +223,14 @@ def cmd_memory_add(memory: MemoryStore, content: str, kind: str, subject: str | 
         print(f"顺带作废了 {out['retired']} 条被推翻的旧记忆")
 
 
-def cmd_memory_edit(memory: MemoryStore, mid: str, content: str | None, importance: int | None,
+def cmd_memory_edit(memory: MemoryStore, mid: str, content: str | None,
                     subject: str | None, kind: str | None, expires: str | None) -> None:
-    if all(v is None for v in (content, importance, subject, kind, expires)):
-        raise SystemExit("需要 --content / --importance / --subject / --kind / --expires")
+    if all(v is None for v in (content, subject, kind, expires)):
+        raise SystemExit("需要 --content / --subject / --kind / --expires")
     if kind is not None and kind not in KIND_LABELS:
         raise SystemExit(f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
     try:
-        ok = memory.update(mid, content, importance, subject, kind, expires)
+        ok = memory.update(mid, content, subject, kind, expires)
     except ValueError as e:
         raise SystemExit(str(e)) from e
     print(f"已更新记忆 {mid}" if ok else f"记忆不存在: {mid}")
@@ -414,7 +412,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--kind", default="profile", choices=list(KIND_LABELS),
                     help="profile=某人的当前状态，event=发生过的一件事")
     sp.add_argument("--subject", default=None, help="这条是关于谁的")
-    sp.add_argument("--importance", type=int, default=IMPORTANCE_MIN, choices=range(IMPORTANCE_MIN, IMPORTANCE_MAX + 1))
     sp.add_argument("--session", default=None)
     sp.add_argument("--expires-days", type=int, default=None, dest="expires_days",
                     help="多少天后过期（只给自带截止日的事）")
@@ -422,7 +419,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp = msub.add_parser("edit", help="编辑记忆（改内容会重新向量化）")
     sp.add_argument("memory_id")
     sp.add_argument("--content", default=None)
-    sp.add_argument("--importance", type=int, default=None, choices=range(IMPORTANCE_MIN, IMPORTANCE_MAX + 1))
     sp.add_argument("--subject", default=None)
     sp.add_argument("--kind", default=None, choices=list(KIND_LABELS))
     sp.add_argument("--expires", default=None, help="到期时间 YYYY-MM-DD；传空串取消到期")
@@ -519,9 +515,9 @@ def main() -> None:
                 cmd_memory_search(memory, args.query, args.k)
             elif args.mem_cmd == "add":
                 cmd_memory_add(memory, args.content, args.kind, args.subject,
-                               args.importance, sid, args.expires_days)
+                               sid, args.expires_days)
             elif args.mem_cmd == "edit":
-                cmd_memory_edit(memory, args.memory_id, args.content, args.importance,
+                cmd_memory_edit(memory, args.memory_id, args.content,
                                 args.subject, args.kind, args.expires)
             elif args.mem_cmd == "sweep":
                 cmd_memory_sweep(memory, args.threshold, args.yes)

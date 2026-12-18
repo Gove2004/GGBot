@@ -62,7 +62,6 @@ CREATE TABLE IF NOT EXISTS memories(
     type TEXT,
     content TEXT,
     embedding BLOB,
-    importance INTEGER DEFAULT 1,
     ts TEXT,
     subject TEXT,
     subject_id TEXT,

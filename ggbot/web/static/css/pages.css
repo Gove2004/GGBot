@@ -274,7 +274,6 @@ td.col-num.warn { color: var(--amber); }
 .sid-line { margin-top: var(--s-1); font-family: var(--mono); font-size: var(--fs-2); color: var(--faint); letter-spacing: .2px; overflow-wrap: anywhere; }
 /* 跟着信号色走的小字一律取 --ink-*，不取通道：通道落在白底上够亮，压进同色 .08 的淡底就差那点 */
 .score { color: var(--ink-live); font-family: var(--mono); font-size: var(--fs-1); }
-.stars { color: var(--ink-amber); letter-spacing: 1px; font-size: var(--fs-2); }
 .row-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; opacity: .72; transition: opacity .15s; }
 tr:hover .row-actions { opacity: 1; }
 
@@ -796,7 +795,7 @@ tr:hover .row-actions { opacity: 1; }
 }
 .mem-item:hover { background: var(--wash-hover); }
 .mem-item.active { background: var(--panel-2); }
-.mem-stars { flex: 0 0 44px; padding-top: 1px; }
+.mem-score { flex: 0 0 36px; padding-top: 1px; }
 .mem-main { flex: 1 1 auto; min-width: 0; }
 .mem-open {
   display: block; width: 100%; padding: 0; border: 0; background: transparent;

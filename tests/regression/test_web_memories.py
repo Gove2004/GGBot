@@ -93,8 +93,8 @@ def page(**kw):
 
 
 # ---- 1) 列表带保留分与上限口径 ----
-mid = storage.add_memory(G, "小明喜欢喝美式", "profile", 3, subject="小明")
-storage.add_memory(G, "上周一起爬了南山", "event", 2, subject="小明")
+mid = storage.add_memory(G, "小明喜欢喝美式", "profile", subject="小明")
+storage.add_memory(G, "上周一起爬了南山", "event", subject="小明")
 d = page(limit=50)
 assert d["limits"] == {"max_memories": 800, "forget_after_days": 90}, d
 assert d["total"] == 2, d
@@ -131,7 +131,7 @@ print("[PASS] search_no_touch")
 # ---- 4) 写入走 commit：类别、归属、到期日都落库 ----
 r = client.post("/api/memories", json={
     "content": "小明周五前要交稿", "kind": "event", "subject": "小明",
-    "importance": 4, "expires_at": "2026-11-20", "session_id": G,
+    "expires_at": "2026-11-20", "session_id": G,
 })
 assert r.status_code == 200 and r.json()["written"] == 1, r.text
 new_id = next(r["id"] for r in storage.list_memories(subject="小明", kind="event")
@@ -170,9 +170,9 @@ assert set(body) == {"expired", "faded", "over_cap", "merged", "total"}, body
 print("[PASS] sweep")
 
 # ---- 6b) 全局组只删 session_id IS NULL，不能拿空 session 当「不过滤」 ----
-gid = storage.add_memory(None, "全局的小刚", "profile", 3, subject="小刚")
-aid = storage.add_memory("group:a", "A 群的小刚", "profile", 3, subject="小刚")
-bid = storage.add_memory("group:b", "B 群的小刚", "profile", 3, subject="小刚")
+gid = storage.add_memory(None, "全局的小刚", "profile", subject="小刚")
+aid = storage.add_memory("group:a", "A 群的小刚", "profile", subject="小刚")
+bid = storage.add_memory("group:b", "B 群的小刚", "profile", subject="小刚")
 assert client.delete("/api/memories", params={"global_only": "1"}).status_code == 400
 assert client.delete("/api/memories", params={
     "subject": "小刚", "global_only": "1", "session_id": "group:a"}).status_code == 400
@@ -197,10 +197,10 @@ assert storage.count_memories() == 0, "删完只剩空库，整库清空仍然�
 print("[PASS] purge")
 
 # ---- 8) 合并相似：后端自动识别分组，预览不写库，确认后合并正文 ----
-a = storage.add_memory(None, "阿泽喜欢打篮球", "profile", 3, subject="阿泽", subject_id="A" * 32)
-b = storage.add_memory(None, "阿泽喜欢打篮球，每周三次", "profile", 4, subject="阿泽", subject_id="A" * 32)
-c = storage.add_memory(None, "阿泽喜欢打篮球和跑步", "profile", 2, subject="阿泽", subject_id="A" * 32)
-other = storage.add_memory(None, "小美喜欢画画", "profile", 3, subject="小美", subject_id="B" * 32)
+a = storage.add_memory(None, "阿泽喜欢打篮球", "profile", subject="阿泽", subject_id="A" * 32)
+b = storage.add_memory(None, "阿泽喜欢打篮球，每周三次", "profile", subject="阿泽", subject_id="A" * 32)
+c = storage.add_memory(None, "阿泽喜欢打篮球和跑步", "profile", subject="阿泽", subject_id="A" * 32)
+other = storage.add_memory(None, "小美喜欢画画", "profile", subject="小美", subject_id="B" * 32)
 r = client.post("/api/memories/similar")
 assert r.status_code == 200, r.text
 groups = r.json()["groups"]
@@ -213,7 +213,6 @@ assert body["groups"] == 1 and body["merged"] == 2, body
 remaining = storage.get_all_memories()
 assert len(remaining) == 2, remaining
 merged = next(x for x in remaining if x["subject"] == "阿泽")
-assert merged["importance"] == 4, merged
 for part in ("阿泽喜欢打篮球", "每周三次", "和跑步"):
     assert part in merged["content"], merged
 assert storage.get_memory(other) is not None, "不同人的档案不能合并"

@@ -26,9 +26,7 @@ import numpy as np
 from ggbot.core.storage_meta import (
     MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION, split_subject_label, subject_key,
 )
-from ggbot.llm.memory_types import (
-    IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS, clamp_importance, kind_of,
-)
+from ggbot.llm.memory_types import KIND_LABELS, kind_of
 from ggbot.llm.providers import build_embedding_provider
 
 logger = logging.getLogger("ggbot.memory")
@@ -37,7 +35,6 @@ DEDUP_SCORE = 0.95        # 没走取代判定时：余弦到这一步才算同�
 CANDIDATE_SCORE = 0.55    # 取代判定的候选门槛：够得着的旧条目才拿给模型看
 CANDIDATE_K = 5           # 每条新事实最多带几张向量近邻进判定
 SUBJECT_POOL = 8          # 同一个人的档案最多带几张进判定
-FADE_KEEP_IMPORTANCE = 4  # 标到 ★4 以上的事件不淡出（人/模型明确说过重要的留住）
 HIT_LONGEN = 3.0          # 被命中过的事件，淡出门槛按这个倍数放宽
 
 TS_FMT = "%Y-%m-%d %H:%M:%S"
@@ -161,14 +158,13 @@ def quiet_days(row: dict, now: datetime | None = None) -> float:
 
 
 def retention(row: dict, half_life: float, now: datetime | None = None) -> float:
-    """综合保留分 0~1：重要度打底 + 新鲜度衰减（半衰期 = forget_after_days）+ 命中次数加成。
+    """综合保留分 0~1：新鲜度衰减（半衰期 = forget_after_days）+ 命中次数加成。
 
     超上限淘汰与合并择优都按它排序，面板同一列显示——低分不代表"该删"，只是"要先腾的就是它"。
     """
-    imp = clamp_importance(row.get("importance")) / float(IMPORTANCE_MAX)
     fresh = 0.5 ** (quiet_days(row, now) / max(1.0, float(half_life)))
     hits = min(1.0, math.log1p(int(row.get("hit_count") or 0)) / math.log1p(10))
-    return round(0.4 * imp + 0.4 * fresh + 0.2 * hits, 4)
+    return round(0.6 * fresh + 0.4 * hits, 4)
 
 
 class MemoryStore:
@@ -309,7 +305,6 @@ class MemoryStore:
             "kind": m.get("type") or "profile",
             "subject": m.get("subject") or "",
             "subject_id": m.get("subject_id") or "",
-            "importance": m["importance"],
             "session_id": m["session_id"],
             "source_session": m.get("source_session") or m.get("session_id"),
             "source_msg_id": m.get("source_msg_id") or "",
@@ -391,7 +386,9 @@ class MemoryStore:
                 score = kw_scores.get(m["id"])
                 if score is not None:
                     scored.append((score, m))
-        scored.sort(key=lambda x: (-x[0], -int(x[1].get("importance") or 0)))
+        # 同分按更新时间新的在前：先按时间排一遍，再按分数稳定排序
+        scored.sort(key=lambda x: x[1].get("ts") or "", reverse=True)
+        scored.sort(key=lambda x: -x[0])
         hits = self._collapse_profiles(
             [self._result(m, s) for s, m in scored])[:max(0, k)]
         if touch:
@@ -481,7 +478,7 @@ class MemoryStore:
 
     # ---------- 写入 ----------
 
-    def add(self, content: str, kind: str = "profile", importance: int = 1,
+    def add(self, content: str, kind: str = "profile",
             session_id: str | None = None, subject: str | None = None,
             expires_at: str | None = None, source_msg_id: str | None = None,
             scope: str | None = None) -> str:
@@ -501,14 +498,12 @@ class MemoryStore:
             if dup is not None:
                 m, sim = dup
                 self.storage.update_memory(
-                    m["id"], content=content,
-                    importance=max(int(m.get("importance") or 1), importance),
-                    embedding=b"",
+                    m["id"], content=content, embedding=b"",
                 )
                 logger.info("记忆去重（关键词包含度 %.3f），改写既有条目 %s", sim, m["id"])
                 return m["id"]
             return self.storage.add_memory(
-                session_id, content, kind, importance, None, display, expires_at,
+                session_id, content, kind, None, display, expires_at,
                 subject_id=subject_id, source_session=session_id,
                 source_msg_id=source_msg_id, scope=scope)
         vec = self.embed(content).astype(np.float32)
@@ -517,14 +512,12 @@ class MemoryStore:
         if dup is not None:
             m, sim = dup
             self.storage.update_memory(
-                m["id"], content=content,
-                importance=max(int(m.get("importance") or 1), importance),
-                embedding=vec.tobytes(),
+                m["id"], content=content, embedding=vec.tobytes(),
             )
             logger.info("记忆去重（相似度 %.3f），改写既有条目 %s", sim, m["id"])
             return m["id"]
         return self.storage.add_memory(
-            session_id, content, kind, importance, vec.tobytes(), display, expires_at,
+            session_id, content, kind, vec.tobytes(), display, expires_at,
             subject_id=subject_id, source_session=session_id,
             source_msg_id=source_msg_id, scope=scope)
 
@@ -574,7 +567,7 @@ class MemoryStore:
         if not olds:
             return None
         items = [{"i": i + 1, "content": f["content"], "kind": f["kind"],
-                  "subject": f.get("subject") or "", "importance": f["importance"]}
+                  "subject": f.get("subject") or ""}
                  for i, f in enumerate(facts)]
         old_items = [{"n": n, "content": o["content"], "kind": o.get("type") or "profile",
                       "subject": o.get("subject") or ""} for n, o in sorted(olds.items())]
@@ -615,7 +608,7 @@ class MemoryStore:
         return out
 
     def commit(self, facts: list[dict], session_id: str | None = None) -> dict:
-        """写入一批新记忆，写之前先判取代。facts 每项 {content, kind, subject, importance, expires_at}。
+        """写入一批新记忆，写之前先判取代。facts 每项 {content, kind, subject, expires_at}。
 
         判定失败（没配 LLM、模型乱答、嵌入挂了）不影响写入：退回直写路径，最多多留一条近似记忆，
         由 sweep 的合并那一步兜住。返回 written/updated/dropped/retired 四个计数。
@@ -644,7 +637,6 @@ class MemoryStore:
                 "kind": kind,
                 "subject": subject_key(display),
                 "subject_id": subject_id,
-                "importance": clamp_importance(f.get("importance")),
                 "session_id": raw_session,
                 "source_session": source_session,
                 "source_msg_id": f.get("source_msg_id"),
@@ -747,7 +739,7 @@ class MemoryStore:
                 extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
                 ident = ({"subject": f["subject"], "subject_id": f["subject_id"],
                           "subject_id_set": True} if f["subject"] is not None else {})
-                self.update(target_id, content, f["importance"],
+                self.update(target_id, content,
                             scope=f["scope"], source_session=f["source_session"],
                             source_msg_id=f["source_msg_id"], **ident, **extra)
                 updated += 1
@@ -765,13 +757,13 @@ class MemoryStore:
                 extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
                 ident = ({"subject": f["subject"], "subject_id": f["subject_id"],
                           "subject_id_set": True} if f["subject"] is not None else {})
-                self.update(dup[0]["id"], content, f["importance"],
+                self.update(dup[0]["id"], content,
                             scope=f["scope"], source_session=f["source_session"],
                             source_msg_id=f["source_msg_id"], **ident, **extra)
                 updated += 1
                 continue
             self.storage.add_memory(
-                f["session_id"], content, f["kind"], f["importance"],
+                f["session_id"], content, f["kind"],
                 vec.astype(np.float32).tobytes() if vec is not None else None,
                 f["subject"], f["expires_at"], subject_id=f["subject_id"],
                 source_session=f["source_session"], source_msg_id=f["source_msg_id"],
@@ -788,7 +780,7 @@ class MemoryStore:
         return {"written": written, "updated": updated, "dropped": dropped,
                 "retired": len(set(retire_ids))}
 
-    def update(self, memory_id: str, content: str | None = None, importance: int | None = None,
+    def update(self, memory_id: str, content: str | None = None,
                subject: str | None = None, kind: str | None = None,
                expires_at: str | None = None, subject_id: str | None = None,
                subject_id_set: bool = False, scope: str | None = None,
@@ -797,7 +789,7 @@ class MemoryStore:
         """编辑记忆（改内容会重新向量化），条目不存在返回 False。
 
         expires_at 传空串表示"取消到期"；subject 传空串表示"不归属于某个人"。
-        改 subject 时会重新解析稳定 id；只改正文/重要度不会动身份与来源。
+        改 subject 时会重新解析稳定 id；只改正文不会动身份与来源。
         """
         old = self.storage.get_memory(memory_id)
         if not old:
@@ -826,7 +818,6 @@ class MemoryStore:
         self.storage.update_memory(
             memory_id,
             content=content,
-            importance=importance,
             embedding=vec.tobytes() if isinstance(vec, np.ndarray) else vec,
             subject=subject,
             type_=kind,
@@ -852,8 +843,7 @@ class MemoryStore:
         for r in rows:
             if is_expired(r, now):
                 expired.append(r["id"])
-            elif (r.get("type") or "profile") == "event" \
-                    and int(r.get("importance") or 1) < FADE_KEEP_IMPORTANCE:
+            elif (r.get("type") or "profile") == "event":
                 line = forget * (HIT_LONGEN if int(r.get("hit_count") or 0) > 0 else 1)
                 if quiet_days(r, now) > line:
                     faded.append(r["id"])
@@ -1048,7 +1038,7 @@ class MemoryStore:
         _, clusters = self._similar_clusters(rows, threshold, now)
         # 先把每个簇要写的正文算出来，再一次性批量嵌入：逐簇调 embed 是串行网络往返，
         # 几十个簇就是几十次 RTT，面板点一下要等十几秒
-        targets: list[tuple[dict, list[dict], str, int]] = []
+        targets: list[tuple[dict, list[dict], str]] = []
         for cluster in clusters:
             if len(cluster) < 2:
                 continue
@@ -1061,14 +1051,13 @@ class MemoryStore:
             content = "；".join(seen)
             if len(content) > 500:
                 content = content[:499] + "…"
-            importance = max(int(r.get("importance") or 1) for r in cluster)
-            targets.append((keep, rest, content, importance))
+            targets.append((keep, rest, content))
         vecs = self.embed_many([t[2] for t in targets]) if (self.enabled and targets) else []
         kept = merged = 0
-        for i, (keep, rest, content, importance) in enumerate(targets):
+        for i, (keep, rest, content) in enumerate(targets):
             vec = vecs[i].astype(np.float32).tobytes() if vecs else b""
             self.storage.update_memory(
-                keep["id"], content=content, importance=importance, embedding=vec)
+                keep["id"], content=content, embedding=vec)
             self.storage.delete_memories([r["id"] for r in rest])
             kept += 1
             merged += len(rest)
@@ -1124,6 +1113,8 @@ class MemoryStore:
         out = []
         for r in rows if rows is not None else self.storage.list_memories(None, 500):
             d = dict(r)
+            # 旧库里废弃的 importance 列不再对外输出
+            d.pop("importance", None)
             d["kind"] = d.get("kind") or d.get("type") or "profile"
             d["retention"] = retention(d, cfg["forget_after_days"], now)
             d["quiet_days"] = round(quiet_days(d, now), 1)

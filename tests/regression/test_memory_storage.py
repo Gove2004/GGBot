@@ -47,10 +47,10 @@ check("subject_clip", len(subject_key("小" * 80)), 40)
 # ---------- 2) 分组筛选与批量删 ----------
 st = fresh_db("filter.db")
 sid = st.get_or_create_session("group:FILTER01", "group")
-a = st.add_memory(sid, "小明喜欢喝美式", "profile", 3, subject="小明")
-b = st.add_memory(sid, "小明周末常去爬山", "profile", 2, subject="小明")
-c = st.add_memory(None, "阿泽担心集合时间", "profile", 3, subject="阿泽")
-d = st.add_memory(sid, "上周一起爬了南山", "event", 2, subject="小明")
+a = st.add_memory(sid, "小明喜欢喝美式", "profile", subject="小明")
+b = st.add_memory(sid, "小明周末常去爬山", "profile", subject="小明")
+c = st.add_memory(None, "阿泽担心集合时间", "profile", subject="阿泽")
+d = st.add_memory(sid, "上周一起爬了南山", "event", subject="小明")
 def contents(rows):
     return sorted(r["content"] for r in rows)
 
@@ -63,7 +63,7 @@ check("list_subject_kind", contents(st.list_memories(subject="小明", kind="pro
       ["小明周末常去爬山", "小明喜欢喝美式"])
 check("count_subject_kind", st.count_memories(subject="小明", kind="profile"), 2)
 check("count_session", st.count_memories(sid), 3)
-e = st.add_memory(None, "群规：不许刷屏", "profile", 3, subject="   ")
+e = st.add_memory(None, "群规：不许刷屏", "profile", subject="   ")
 check("blank_subject_is_none", st.get_memory(e)["subject"], None)
 st.update_memory(a, expires_at="2026-12-31 23:59:59")
 check("expiry_set", st.get_memory(a)["expires_at"], "2026-12-31 23:59:59")
@@ -89,7 +89,7 @@ mem.llm = None
 mem.enabled = False
 mem._writes = 0
 sid2 = st2.get_or_create_session("c2c:TOUCH001", "c2c")
-mid = mem.add("小明喜欢喝美式，不加糖", "profile", 3, sid2, subject="小明")
+mid = mem.add("小明喜欢喝美式，不加糖", "profile", sid2, subject="小明")
 
 hits = mem.search("小明喜欢喝什么")
 check("keyword_hit", [h["id"] for h in hits], [mid])

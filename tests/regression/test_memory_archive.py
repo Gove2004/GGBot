@@ -44,8 +44,8 @@ class StubLLM:
     def extract_memories(self, text, max_items=6, session=None):
         self.calls.append(text)
         return [
-            {"content": "小明喜欢喝美式，不加糖", "kind": "profile", "subject": "小明", "importance": 3},
-            {"content": "这一轮商量了爬山集合时间", "kind": "event", "subject": "", "importance": 2},
+            {"content": "小明喜欢喝美式，不加糖", "kind": "profile", "subject": "小明"},
+            {"content": "这一轮商量了爬山集合时间", "kind": "event", "subject": ""},
         ]
 
     @staticmethod

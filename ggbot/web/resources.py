@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ggbot.core.runtime_stats import runtime
-from ggbot.llm.memory import KIND_LABELS, clamp_importance, normalize_expires
+from ggbot.llm.memory import KIND_LABELS, normalize_expires
 from ggbot.util.media import attachments_view
 from ggbot.util.session import (
     GLOBAL_LABEL,
@@ -66,14 +66,12 @@ class MemoryIn(BaseModel):
     content: str
     kind: str = "profile"
     subject: str | None = None
-    importance: int = 1
     session_id: str | None = None
     expires_at: str | None = None
 
 
 class MemoryEditIn(BaseModel):
     content: str | None = None
-    importance: int | None = None
     kind: str | None = None
     subject: str | None = None
     expires_at: str | None = None
@@ -352,7 +350,6 @@ async def memory_add(body: MemoryIn, request: Request):
         "content": content,
         "kind": body.kind,
         "subject": body.subject or "",
-        "importance": clamp_importance(body.importance),
         "session_id": body.session_id or None,
         "expires_at": expires,
     }])
@@ -363,8 +360,7 @@ async def memory_add(body: MemoryIn, request: Request):
 @router.put("/api/memories/{memory_id}")
 async def memory_edit(memory_id: str, body: MemoryEditIn, request: Request):
     memory = panel_of(request).memory
-    if not any(v is not None for v in (body.content, body.importance,
-                                       body.kind, body.subject, body.expires_at)):
+    if not any(v is not None for v in (body.content, body.kind, body.subject, body.expires_at)):
         raise HTTPException(status_code=400, detail="没有需要修改的字段")
     if body.kind is not None and body.kind not in KIND_LABELS:
         raise HTTPException(status_code=400, detail=f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
@@ -373,7 +369,6 @@ async def memory_edit(memory_id: str, body: MemoryEditIn, request: Request):
             memory.update,
             memory_id,
             body.content,
-            None if body.importance is None else clamp_importance(body.importance),
             body.subject,
             body.kind,
             body.expires_at,

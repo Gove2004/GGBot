@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from ..base import Tool
-from ggbot.llm.memory import (IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS,
-                              clamp_importance, kind_of)
+from ggbot.llm.memory import KIND_LABELS, kind_of
 from ggbot.util.session import session_label
 from ggbot.util.text import to_str
 
@@ -48,8 +47,6 @@ class MemoryAdd(Tool):
                      "description": "profile=某人的当前状态（默认），event=发生过的一件事"},
             "subject": {"type": "string",
                         "description": "这条是关于谁的，抄上下文里的 `昵称#id` 标签；说不清就留空"},
-            "importance": {"type": "integer",
-                           "description": f"重要度 {IMPORTANCE_MIN}-{IMPORTANCE_MAX}，默认 {IMPORTANCE_MIN}"},
             "expires_in_days": {"type": "integer",
                                 "description": "多少天后过期，只给自带截止日期的事填（如约定、备考）"},
         },
@@ -69,7 +66,6 @@ class MemoryAdd(Tool):
             "content": content,
             "kind": kind,
             "subject": to_str(args.get("subject", "")).strip(),
-            "importance": clamp_importance(args.get("importance", IMPORTANCE_MIN)),
             "expires_in_days": days if 0 < days <= 3650 else None,
             "session_id": ctx.get("session_id"),
             "source_msg_id": ctx.get("source_msg_id"),

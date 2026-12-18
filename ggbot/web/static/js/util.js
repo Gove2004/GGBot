@@ -80,8 +80,6 @@ const state = {
   logSelKey: null,
   logDetailKey: "",
   personaMax: 0,
-  memImpMin: 0,
-  memImpMax: 0,
   scheduleItems: [],
   scheduleSel: null,
   scheduleTotal: 0,

@@ -71,9 +71,8 @@ def new_store(llm=None, reconcile=True, sweep_every=1000):
     return m
 
 
-def fact(content, kind="profile", subject="", importance=3, **extra):
-    return {"content": content, "kind": kind, "subject": subject,
-            "importance": importance, **extra}
+def fact(content, kind="profile", subject="", **extra):
+    return {"content": content, "kind": kind, "subject": subject, **extra}
 
 
 def contents(store):

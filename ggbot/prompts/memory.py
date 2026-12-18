@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-from ggbot.llm.memory_types import IMPORTANCE_MAX, IMPORTANCE_MIN
-
 EXTRACT_SYSTEM = "你负责从聊天记录里沉淀长期记忆，只输出 JSON 数组。"
 RECONCILE_SYSTEM = "你负责合并与更新长期记忆，只输出 JSON 数组。"
 
@@ -14,7 +12,7 @@ RECONCILE_SYSTEM = "你负责合并与更新长期记忆，只输出 JSON 数组
 def extract_prompt(text: str, max_items: int) -> str:
     """从一段历史对话中提炼值得长期记住的事实。
 
-    返回结构化条目 {content, kind, subject, importance, expires_in_days}：
+    返回结构化条目 {content, kind, subject, expires_in_days}：
     kind 分 profile（某个人的当前状态）与 event（发生过的一件事），subject 是"关于谁"，
     expires_in_days 只给自带截止期的事（"周五交稿"），其余留 None 表示不过期。
     宁缺毋滥：一段聊天通常只有一两条值得记，提多了库会被琐碎事实淹掉。
@@ -27,7 +25,6 @@ def extract_prompt(text: str, max_items: int) -> str:
         "- subject：这条是关于谁的，抄聊天记录里发送者标签的完整写法（如 `小明#54019C24`）；"
         "没有 #id 时才写裸名字；说不清是谁就留空\n"
         "- 不同 [群聊…]/[私聊…] 里的同名的人不是同一个人：subject 必须带 id，别把 A 群的事写到 B 群的人身上\n"
-        f"- importance：{IMPORTANCE_MIN}-{IMPORTANCE_MAX}，默认 2；关系到约定/状态变化给 3，对方明确说过重要给 4-5\n"
         '- expires_in_days：自带截止日期的事（如"周五交稿""下周三考试"）给天数，其余留空\n'
         "宁缺毋滥：不记寒暄、口头禅、玩笑、一次性问答和重复内容；同一个人这一段只出一条 profile（写最新状态）；"
         "没有后续意义的事不记；不要猜测或编造。\n"

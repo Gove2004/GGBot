@@ -25,7 +25,7 @@ from ggbot.core.auth import LEVEL_LOCKED, LEVEL_LOCKED_NAME, LEVEL_MAX, LEVEL_NA
 from ggbot.core.config import (
     ALLOWED_SETTINGS, MODEL_FIELDS, MODEL_PROVIDERS, RESTART_SETTINGS,
 )
-from ggbot.llm.memory import IMPORTANCE_MAX, IMPORTANCE_MIN, KIND_LABELS
+from ggbot.llm.memory import KIND_LABELS
 from ggbot.util.logging_setup import LEVEL_ORDER, TAIL_MAX_WINDOW_BYTES
 from ggbot.util.media import attachments_view
 from ggbot.util.session import (
@@ -424,11 +424,8 @@ async def _ds_memories(p, q: _Q) -> dict:
     out = {
         "limits": {"max_memories": mcfg["max_memories"],
                    "forget_after_days": mcfg["forget_after_days"]},
-        # 类别的取值与叫法、重要度的区间是记忆这一层的契约：
-        # 面板的选项、徽章和 ★ 数都从这份生成，前端不留第二份手写数
+        # 类别的取值与叫法是记忆这一层的契约：面板从这份生成，前端不留第二份手写数
         "kinds": KIND_LABELS,
-        "importance_min": IMPORTANCE_MIN,
-        "importance_max": IMPORTANCE_MAX,
         # 整库容量读数与筛选无关，而且已经按遗忘扫描的口径扣掉到期/淡出
         "usage": await asyncio.to_thread(p.memory.usage),
         "searched": bool(needle),

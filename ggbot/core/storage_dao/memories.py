@@ -17,7 +17,6 @@ class MemoryDAO:
         session_id: str | None,
         content: str,
         type_: str = "profile",
-        importance: int = 1,
         embedding: bytes | None = None,
         subject: str | None = None,
         expires_at: str | None = None,
@@ -31,10 +30,10 @@ class MemoryDAO:
             scope = MEMORY_SCOPE_GLOBAL
         with self._lock, self._conn() as c:
             c.execute(
-                "INSERT INTO memories(id, session_id, type, content, embedding, importance, ts,"
+                "INSERT INTO memories(id, session_id, type, content, embedding, ts,"
                 " subject, subject_id, source_session, source_msg_id, scope, expires_at, hit_count)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
-                (mid, session_id, type_, content, embedding, importance, _now(),
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                (mid, session_id, type_, content, embedding, _now(),
                  subject_key(subject), subject_id, source_session, source_msg_id, scope,
                  expires_at),
             )
@@ -77,7 +76,7 @@ class MemoryDAO:
         面板每次进记忆页都要读一次，全表带向量动辄几 MB，没必要。"""
         with self._lock, self._conn() as c:
             rows = c.execute(
-                "SELECT id, type, subject, importance, ts, hit_count, last_hit_at, expires_at"
+                "SELECT id, type, subject, ts, hit_count, last_hit_at, expires_at"
                 " FROM memories").fetchall()
         return [dict(r) for r in rows]
 
@@ -85,7 +84,6 @@ class MemoryDAO:
         self,
         memory_id: str,
         content: str | None = None,
-        importance: int | None = None,
         embedding: bytes | None = None,
         subject: str | None = None,
         expires_at: str | None = None,
@@ -104,8 +102,6 @@ class MemoryDAO:
         with self._lock, self._conn() as c:
             if content is not None:
                 c.execute("UPDATE memories SET content=? WHERE id=?", (content, memory_id))
-            if importance is not None:
-                c.execute("UPDATE memories SET importance=? WHERE id=?", (importance, memory_id))
             if embedding is not None:
                 c.execute("UPDATE memories SET embedding=? WHERE id=?", (embedding, memory_id))
             if type_ is not None:

@@ -14,7 +14,7 @@ import time
 
 from ggbot.core.runtime_stats import runtime
 from ggbot.core.storage_meta import split_subject_label
-from ggbot.llm.memory_types import clamp_importance, kind_of
+from ggbot.llm.memory_types import kind_of
 from ggbot.prompts.memory import (
     EXTRACT_SYSTEM, RECONCILE_SYSTEM, extract_prompt, reconcile_prompt,
 )
@@ -221,7 +221,7 @@ class LLMClient:
                          session: str | None = None) -> list[dict]:
         """从一段历史对话中提炼值得长期记住的事实，用于窗口溢出时自动归档。
 
-        返回结构化条目 {content, kind, subject, importance, expires_in_days}：
+        返回结构化条目 {content, kind, subject, expires_in_days}：
         kind 分 profile（某个人的当前状态）与 event（发生过的一件事），subject 是"关于谁"，
         expires_in_days 只给自带截止日的事（"周五交稿"），其余留 None 表示不过期。
         宁缺毋滥：一段聊天通常只有一两条值得记，提多了库会被琐碎事实淹掉。
@@ -252,10 +252,9 @@ class LLMClient:
                 subject = (display or "")[:40]
             out.append({
                 "content": content[:500],
-                # 类别与重要度的取值归记忆那一层管，这里只负责把模型的输出落到同一份口径上
+                # 类别取值归记忆那一层管，这里只负责把模型的输出落到同一份口径上
                 "kind": kind_of(str(item.get("kind") or "").strip().lower()),
                 "subject": subject,
-                "importance": clamp_importance(item.get("importance")),
                 "expires_in_days": days if days and 1 <= days <= 3650 else None,
             })
             if len(out) >= max_items:
