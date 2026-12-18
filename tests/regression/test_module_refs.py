@@ -64,7 +64,7 @@ def main():
     st = Storage(":memory:")
     cfg = SimpleNamespace(db_path=ROOT / "db" / "config.json", temp_dir=ROOT / "temp",
                           tool_dir=ROOT / "tool", reply={},
-                          life={"enabled": True, "max_writes_per_day": 6})
+                          life={"enabled": True})
     reg = ToolRegistry(ToolRuntime(cfg, st, memory=None, bot=None))
     tools = list(reg.tools.values())
     assert len(tools) == 23, [t.name for t in tools]

@@ -292,11 +292,11 @@ with tempfile.TemporaryDirectory() as td:
                                   and cfg["behavior"]["presence"]["proactive_per_day"] == 0
                                   and cfg["behavior"]["presence"]["max_unread_per_turn"] == 30),
           cfg["behavior"]["presence"])
-    check("迁移在线积压与日记次数", cfg["behavior"]["backlog"]["online_max_messages"] == 50
-          and cfg["life"]["max_writes_per_day"] == 0)
+    check("迁移在线积压", cfg["behavior"]["backlog"]["online_max_messages"] == 50)
     check("迁移日程间隔与在飞条数", sched["min_interval_sec"] == 60 and sched["max_pending"] == 50)
     check("迁移清掉废弃键", "max_self_per_day" not in sched and "max_wake_per_day" not in sched
-          and "max_per_subject" not in cfg["memory"])
+          and "max_per_subject" not in cfg["memory"]
+          and "max_writes_per_day" not in cfg["life"])
     check("迁移记忆整库旧默认对齐到 1024", cfg["memory"]["max_memories"] == 1024)
     check("迁移保留非 ASCII 原值", cfg["web"]["token"] == "本机令牌", cfg["web"])
 

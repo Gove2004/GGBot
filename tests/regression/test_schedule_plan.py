@@ -107,8 +107,8 @@ def test_manual_write_syncs_plans() -> None:
     day_script.ensure_day(st, day2)
     s2, e2 = day_script._day_bounds(day2)
     ids = sorted(int(p["id"]) for p in st.list_day_plans(s2, e2))
-    regen = day_script.regenerate(st, day2, seeds=["她喜欢猫"])
-    assert regen["blocks"] and "她喜欢猫" in " ".join(b["event"] for b in regen["blocks"])
+    regen = day_script.regenerate(st, day2)
+    assert regen["blocks"] and "她喜欢猫" not in " ".join(b["event"] for b in regen["blocks"])
     assert sorted(int(p["id"]) for p in st.list_day_plans(s2, e2)) == ids
     st.close()
 

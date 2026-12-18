@@ -37,7 +37,7 @@ def test_prompt_and_tools() -> None:
         "enabled": True, "api_key": "test-key", "reference_voice_path": "voice_ref.wav",
     }), encoding="utf-8")
     cfg = SimpleNamespace(temp_dir=root / "temp", tool_dir=root / "tool",
-                          life={"enabled": True, "max_writes_per_day": 6})
+                          life={"enabled": True})
     reg = ToolRegistry(ToolRuntime(cfg, st, None, None))
     visible = {t.name: t for t in reg.dispatched()}
     assert not (AI_HIDDEN & set(visible)), AI_HIDDEN & set(visible)
@@ -105,38 +105,26 @@ def test_diary_write_and_query() -> None:
     assert got["block"]["event"] == "喝了杯奶茶", got
     assert day_script.validate(day_script._read_day_blocks(st, day)) is None
     assert day_script.write(st, day, "16:00", "16:10", "又写了一块")["ok"]
-    # 生成新一天时读最近记忆：梦里、走神、夜里各落一处，仍是合法时间线
-    seeds = day_script.memory_seeds(_SeedStore())
-    assert seeds == ["她喜欢猫"], seeds
-    blocks = day_script.generate(day, seeds)
+    # 写日记不设次数/块数上限：连续写 30 块也全部成功
+    for i in range(30):
+        minute = 8 * 60 + i * 2
+        start, end = f"{minute // 60:02d}:{minute % 60:02d}", f"{(minute + 1) // 60:02d}:{(minute + 1) % 60:02d}"
+        assert day_script.write(st, day, start, end, f"第 {i} 块")["ok"]
+    assert len(day_script._read_day_blocks(st, day)) > 24
+    # 生成新一天不读记忆：梦里、走神、夜里都不沾记忆内容，也不调用记忆列表
+    class _NoSeedStore:
+        def list_memories(self, *a, **kw):
+            raise AssertionError("日记生成不该读记忆")
+    blocks = day_script.generate(day)
     assert day_script.validate(blocks) is None
     events = " ".join(b["event"] for b in blocks)
-    assert "梦到" in events and "她喜欢猫" in events, blocks
-    seeded = day_script.ensure_day(_SeedStore(), "2026-12-03")
-    assert any("她喜欢猫" in b["event"] for b in seeded["blocks"]), seeded
-    # 进日记前只去掉 `昵称#id` 尾巴，不截断半句话
-    long_seed = "Gove#54019C24 想让对方替自己保守一个很长的秘密，但最后还是没忍住说了出来"
-    cleaned = day_script.memory_seeds(_SeedStore(long_seed))
-    assert cleaned and "…" not in cleaned[0] and "#54019C24" not in cleaned[0], cleaned
-    assert "Gove" in cleaned[0] and cleaned[0].endswith("说了出来"), cleaned
-    regen = day_script.regenerate(_SeedStore(long_seed), "2026-12-04")
-    assert any("Gove" in b["event"] and "…" not in b["event"] for b in regen["blocks"]), regen
-    day_script.regenerate(st, day, seeds=[long_seed])
-    stored = day_script._read_day_blocks(st, day)
-    assert day_script._writes_of(st, day) == 0, "重新生成把当天已写次数归零"
-    assert any("Gove" in b["event"] and "…" not in b["event"] for b in stored), stored
+    assert "梦到" not in events and "走神" not in events and "脑子里冒出" not in events, blocks
+    seeded = day_script.ensure_day(_NoSeedStore(), "2026-12-03")
+    assert day_script.validate(seeded["blocks"]) is None and "writes" not in seeded, seeded
+    regen = day_script.regenerate(st, day)
+    assert day_script.validate(regen["blocks"]) is None and "writes" not in regen, regen
     st.close()
     shutil.rmtree(root, ignore_errors=True)
-
-
-class _SeedStore:
-    """ensure_day 只需要记忆种子；没有日程存储时生成本身也能跑，只是不落盘。"""
-
-    def __init__(self, content: str = "她喜欢猫"):
-        self.content = content
-
-    def list_memories(self, session_id=None, limit=200, **_kw):
-        return [{"content": self.content}]
 
 
 async def _window() -> None:

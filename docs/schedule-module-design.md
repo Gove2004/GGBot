@@ -302,7 +302,7 @@ current_plan(now):
 
 - 同一 `start_ts`：更新该行；
 - 落在已有块内：切开该块，生成前后两段；
-- 每天写入次数上限继续用 `life.max_writes_per_day`（默认 0，不限；填正数才卡）；
+- 每天写入次数不设上限，由模型自己决定写多少；
 - 已触发的记录是历史事实，不回头改；当前块注入以 plan 最新内容为准。
 
 ### 6.4 睡眠判断
@@ -485,7 +485,7 @@ GET    /api/schedules/day?day=YYYY-MM-DD
 ```
 
 旧 `tool/task/config.json` 的值在迁移时读入并覆盖默认值。
-`life.*` 保留 `enabled` 和 `max_writes_per_day`，生成参数迁到 schedule 配置。
+`life.*` 只保留 `enabled`（不再有写入次数上限），生成参数迁到 schedule 配置。
 
 ---
 

@@ -76,8 +76,7 @@
   },
   "life": {
     "enabled": true,
-    "role": "neutral",
-    "max_writes_per_day": 0
+    "role": "neutral"
   },
   "behavior": {
     "presence": {

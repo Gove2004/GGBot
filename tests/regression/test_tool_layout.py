@@ -18,7 +18,7 @@ ROOT.mkdir(parents=True)
 
 storage = Storage(ROOT / "ggbot.db")
 cfg = SimpleNamespace(db_path=ROOT / "ggbot.db", temp_dir=ROOT / "temp", tool_dir=ROOT / "tool", reply={},
-                      life={"enabled": True, "max_writes_per_day": 6})
+                      life={"enabled": True})
 rt = ToolRuntime(cfg, storage, memory=None, bot=None)
 reg = ToolRegistry(rt)
 

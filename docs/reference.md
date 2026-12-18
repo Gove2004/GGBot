@@ -38,7 +38,7 @@
   },
   "memory": { "max_memories": 1024, "forget_after_days": 30,
               "sweep_every_writes": 50, "reconcile": true },
-  "life": { "enabled": true, "role": "neutral", "max_writes_per_day": 0 },
+  "life": { "enabled": true, "role": "neutral" },
   "behavior": {
     "presence": { "mode": "window", "start_online": true,
                   "wake_interval_min": 60,
@@ -70,7 +70,7 @@
 >
 > `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板都已带；旧配置缺这些键时启动自动回填默认值。
 >
-> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；`message_format` 决定历史消息格式：`pipe`（默认，`时间|会话|用户|消息`）或 `legacy`（旧三段式）。`life.enabled`（默认开）/ `life.max_writes_per_day`（默认 0，即不限）控制预写日记；`life.role` 是预留的角色设定键。
+> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；`message_format` 决定历史消息格式：`pipe`（默认，`时间|会话|用户|消息`）或 `legacy`（旧三段式）。`life.enabled`（默认开）控制预写日记，写作不设次数上限；`life.role` 是预留的角色设定键。
 
 请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking`（`enabled` / `disabled`）按服务商映射：Agnes（`agnes-*` 模型或 `agnes-ai.cn` 端点）发 `chat_template_kwargs.enable_thinking`，其余 OpenAI 兼容网关经 `extra_body` 发 `thinking.type`，不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
@@ -191,7 +191,7 @@ stateDiagram-v2
 | emoji | `send_emoji` | 用一句话说明想表达什么（`query`），向量在素材库里找最贴的一张发出去；低于 `min_score` 就没有贴合的，改用说话 | `emoji/config.json`、`emoji/index.json`、`emoji/vectors.json`、`emoji/` 里的图片本体 |
 | emoji | `list_emoji` / `save_emoji` | 按同一套检索查看可用素材 / 收藏用户投喂的图（收藏时由识图自动写描述） | 与 `send_emoji` 同组（不单独启停） |
 | life | `diary_at` | 查某天某个时间在做什么（读预写日记） | 无默认配置；由 `life.*` 统一控制，`life.enabled=false` 时不下发 |
-| life | `diary_write` | 把刚发生的事写进今天的日记；`life.max_writes_per_day` 为 0 时不限次数 | 同上（与 `diary_at` 同一开关） |
+| life | `diary_write` | 把刚发生的事写进今天的日记；不设次数上限 | 同上（与 `diary_at` 同一开关） |
 | schedule | `schedule_add` | 排日程（L4 心腹）：到点按 `what` **真去做一件事**，不是念一句台词——那一轮会跑完整的模型 + 工具，能 `fetch` / `search` 查网页、`kv_get` / `kv_set` 比上次再决定要不要汇报。`when` 认 `+30m` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`，`repeat` 认 `daily` / `weekdays` / `weekly` / `monthly` / `every:30m`（不填就是一次性），`times` 只在填了 `repeat` 时生效（0 或不填=一直排到被取消）；到点就在排它的那个会话里说话，要知会谁把名字写进 `what` 就行 | `schedule/config.json`（巡检间隔、过期宽限、每会话在飞条数、最远天数、正文长度、`every:` 最短间隔、连着失败几次就停、周期项最多排几场、历史保留） |
 | schedule | `schedule_self` | AI 给自己排一条稍后再做的事（L4 心腹）：写库时 `source=ai`、`origin=ai_inline`，到点同样跑一轮，用来「现在说不清、过会儿再查一遍再决定说不说」。不是替用户排提醒（那用 `schedule_add`） | 与 `schedule_add` 同组（不单独启停） |
 | schedule | `schedule_list` / `schedule_del` | 看本会话挂着哪些日程（默认只列待触发，带编号、「还有多久」，周期项带「每天/每30分…」与已跑几场，连着失败的带上次数与原因）/ 按编号或唯一关键词取消（置 `cancelled`，行仍留在历史里；周期项一取消就是整条停下；只能撤自己设的那条） | 与 `schedule_add` 同组（不单独启停） |

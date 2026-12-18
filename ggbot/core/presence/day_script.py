@@ -1,19 +1,16 @@
 """预写日记：一天一条时间线，块只有 start / end / event。
 
 0 点后第一次用到时生成；白天可追加/改写；当前块只给请求尾部一行。
-生成时读最近几条长期记忆做种子：醒来、走神、睡前各落一处，像是把记得的事
-带进了一场梦。仍然是纯规则 + 日期种子，不调模型，稳定、可复现、零运行时成本。
+生成只看日期种子，不读记忆、不调模型：稳定、可复现、零运行时成本。
 """
 
 from __future__ import annotations
 
 import random
-import re
 from datetime import datetime
 
 DAY_FMT = "%Y-%m-%d"
 MINUTE_FMT = "%H:%M"
-_ID_TAG_RE = re.compile(r"#[0-9A-Fa-f]{4,}")
 
 
 def today(now: datetime | None = None) -> str:
@@ -75,57 +72,18 @@ def _read_day_blocks(storage, day: str) -> list[dict] | None:
     return _rows_to_blocks(rows) if rows else None
 
 
-def _writes_of(storage, day: str) -> int:
-    """当天已手写次数：存在 meta 表，和 plan 日程一起按天归零。"""
-    getter = getattr(storage, "get_meta", None)
-    if getter is None:
-        return 0
-    try:
-        return int(getter(f"schedule_writes:{day}") or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _save_day_blocks(storage, day: str, blocks: list[dict], writes: int) -> None:
-    """把一天的时间线同步成 plan 日程，并记下当天已写次数。"""
+def _save_day_blocks(storage, day: str, blocks: list[dict]) -> None:
+    """把一天的时间线同步成 plan 日程。"""
     sync = getattr(storage, "sync_day_plans", None)
     if sync is not None:
         start, end = _day_bounds(day)
         items = [{"start_ts": _block_ts(day, b["start"]), "end_ts": _block_ts(day, b["end"]),
                   "content": b["event"]} for b in blocks]
         sync(start, end, items)
-    setter = getattr(storage, "set_meta", None)
-    if setter is not None:
-        setter(f"schedule_writes:{day}", str(max(0, int(writes))))
 
 
-def _seed_text(text) -> str:
-    """记忆原文进日记前先清理：去掉 `昵称#id` 的稳定 id 尾巴，压平空白。
-
-    不截断——日记是给自己看的，半句话比长一点更难受；记忆本身已有长度上限。
-    """
-    s = _ID_TAG_RE.sub("", " ".join(str(text or "").split()))
-    return " ".join(s.split()).strip()
-
-
-def memory_seeds(storage, limit: int = 12) -> list[str]:
-    """取最近几条记忆当生成种子；存储没这一层或读失败就退回纯模板。"""
-    lister = getattr(storage, "list_memories", None)
-    if lister is None:
-        return []
-    try:
-        rows = lister(None, limit)
-    except Exception:  # noqa: BLE001 - 日记生成失败不能拖垮作息
-        return []
-    return [s for s in (_seed_text(r.get("content")) for r in rows or []) if s]
-
-
-def _template(day: str, seeds: list[str] | None = None) -> list[dict]:
-    """按日期种子挑一套低细节生活，不写学校/公司/城市/亲友。
-
-    有记忆种子时，挑三条分别放进睡觉、上午和夜里：不是复述记忆，而是让它
-    出现在走神和梦里，像人带着昨天的事醒过来。
-    """
+def _template(day: str) -> list[dict]:
+    """按日期种子挑一套低细节生活，不写学校/公司/城市/亲友；不读记忆。"""
     rng = random.Random(day)
     lunch = rng.choice(["土豆粉", "盖饭", "面", "饺子", "炒饭"])
     dinner = rng.choice(["家常菜", "面", "粥和小菜", "剩饭热一下"])
@@ -147,15 +105,6 @@ def _template(day: str, seeds: list[str] | None = None) -> list[dict]:
     # 周末把上午那块松一点，仍然不写具体身份
     if datetime.strptime(day, DAY_FMT).weekday() >= 5:
         blocks[2] = _block("08:30", "12:00", "上午没什么事，赖了会儿")
-    pool = [s for s in (seeds or []) if s]
-    if pool:
-        rng.shuffle(pool)
-        picks = pool[:3]
-        blocks[0] = _block("00:00", "07:50", f"睡觉，梦到一些旧事：{picks[0]}")
-        if len(picks) > 1:
-            blocks[2] = _block("08:30", "12:00", f"上午有些走神，想起{picks[1]}")
-        if len(picks) > 2:
-            blocks[8] = _block("19:30", "23:30", f"{evening}，脑子里冒出{picks[2]}")
     return blocks
 
 
@@ -179,37 +128,29 @@ def validate(blocks: list[dict]) -> str | None:
     return None
 
 
-def generate(day: str, seeds: list[str] | None = None) -> list[dict]:
-    blocks = _template(day, seeds)
+def generate(day: str) -> list[dict]:
+    blocks = _template(day)
     err = validate(blocks)
     if err:
         raise ValueError(err)
     return blocks
 
 
-def ensure_day(storage, day: str, seeds: list[str] | None = None) -> dict:
-    """当天没有就生成；已有直接返回。重复调用只落一次库。
-
-    seeds 不给时现读最近记忆：新的一天第一次被用到时，把记得的事带进预写稿。
-    生成结果写成当天的 plan 日程。
-    """
+def ensure_day(storage, day: str) -> dict:
+    """当天没有就生成；已有直接返回。重复调用只落一次库。"""
     blocks = _read_day_blocks(storage, day)
     if blocks:
-        return {"day": day, "blocks": blocks, "writes": _writes_of(storage, day)}
-    if seeds is None:
-        seeds = memory_seeds(storage)
-    blocks = generate(day, seeds)
-    _save_day_blocks(storage, day, blocks, 0)
-    return {"day": day, "blocks": blocks, "writes": 0}
+        return {"day": day, "blocks": blocks}
+    blocks = generate(day)
+    _save_day_blocks(storage, day, blocks)
+    return {"day": day, "blocks": blocks}
 
 
-def regenerate(storage, day: str, seeds: list[str] | None = None) -> dict:
+def regenerate(storage, day: str) -> dict:
     """按当前规则重写一整天；会覆盖当天已写内容，调用方负责确认。"""
-    if seeds is None:
-        seeds = memory_seeds(storage)
-    blocks = generate(day, seeds)
-    _save_day_blocks(storage, day, blocks, 0)
-    return {"day": day, "blocks": blocks, "writes": 0}
+    blocks = generate(day)
+    _save_day_blocks(storage, day, blocks)
+    return {"day": day, "blocks": blocks}
 
 
 def current(storage, now: datetime | None = None) -> dict | None:
@@ -282,12 +223,11 @@ def is_sleeping(storage, now: datetime | None = None) -> bool:
     return bool(b and "睡" in str(b.get("event") or ""))
 
 
-def write(storage, day: str, start: str, end: str, event: str,
-          *, max_writes: int = 0) -> dict:
+def write(storage, day: str, start: str, end: str, event: str) -> dict:
     """写一条今天的事件：同 start 替换，否则插入；落在单个已有块里就切开那一段。
 
     预写时间线覆盖 24 小时，所以新事件必然与某块相交；切开后前后两段保留原事件。
-    跨多个块、超出每日次数（max_writes>0 时才卡）或时间非法才拒绝。
+    跨多个块或时间非法才拒绝；写入条数不设上限，由模型自己决定写多少。
     """
     event = (event or "").strip()
     if not event:
@@ -304,10 +244,6 @@ def write(storage, day: str, start: str, end: str, event: str,
     if row_blocks is None:
         row_blocks = ensure_day(storage, day)["blocks"]
     blocks = list(row_blocks)
-    writes = _writes_of(storage, day)
-    # max_writes<=0 表示不限：写几条日记是它自己的事，不按天卡
-    if max_writes > 0 and writes >= max_writes:
-        return {"ok": False, "error": f"今天最多写 {max_writes} 次"}
     # 预写时间线覆盖 24 小时，新事件一定落在某块里：把那一块切开，而不是拒绝。
     hits = []
     for i, b in enumerate(blocks):
@@ -328,14 +264,12 @@ def write(storage, day: str, start: str, end: str, event: str,
             pieces.append(_block(_clock(e), _clock(be), blocks[i]["event"]))
         blocks[i:i + 1] = pieces
     blocks.append(_block(start, end, event))
-    if len(blocks) > 24:
-        return {"ok": False, "error": "今天的块太多了，先整理一下"}
     blocks.sort(key=lambda b: _minutes(str(b.get("start", "00:00"))))
     err = validate(blocks)
     if err:
         return {"ok": False, "error": err}
-    _save_day_blocks(storage, day, blocks, writes + 1)
-    return {"ok": True, "block": _block(start, end, event), "writes": writes + 1}
+    _save_day_blocks(storage, day, blocks)
+    return {"ok": True, "block": _block(start, end, event)}
 
 
 def delete(storage, day: str, start: str) -> dict:
@@ -343,12 +277,11 @@ def delete(storage, day: str, start: str) -> dict:
     row_blocks = _read_day_blocks(storage, day)
     if not row_blocks:
         return {"ok": False, "error": "这一天还没有日记"}
-    writes = _writes_of(storage, day)
     blocks = [b for b in row_blocks if b.get("start") != start]
     if len(blocks) == len(row_blocks):
         return {"ok": False, "error": "没有这个时间块"}
     err = validate(blocks)
     if err:
         return {"ok": False, "error": err}
-    _save_day_blocks(storage, day, blocks, writes)
+    _save_day_blocks(storage, day, blocks)
     return {"ok": True}

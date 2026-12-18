@@ -103,7 +103,7 @@
 | 在场与窗口 | `behavior.presence.mode`（window / legacy）、唤醒间隔、默认在线、每轮续期、单次上限、会话间隔、每轮读几条、过期阈值、名字、各类立即开窗开关、回复闸门、允许主动发送 |
 | 回复节奏 | `behavior.reply.segment_gap_sec` / `debounce_sec` / `debounce_max_sec` |
 | 上下文与积压 | `models.chat.context.*`（历史窗口、tokens 预算、归档、消息格式）、`behavior.backlog.*`、`web.log_level` |
-| 生活日记 | `life.enabled` / `life.max_writes_per_day` |
+| 生活日记 | `life.enabled` |
 
 保存走 `POST /api/config`：只接受 `ggbot/core/config.py → ALLOWED_SETTINGS` 白名单里的键，逐项校验类型与范围，返回 `updated` / `rejected`；`models.*` 的连接字段走 `POST /api/models` 专用入口。
 

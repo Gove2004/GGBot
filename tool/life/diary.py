@@ -49,13 +49,10 @@ class DiaryWrite(Tool):
     }
 
     async def run(self, args: dict, ctx: dict) -> dict:
-        life = getattr(self.rt.cfg, "life", {}) or {}
-        # 0 = 不限：写几条日记是它自己的事
-        cap = max(0, int(life.get("max_writes_per_day", 0) or 0))
         return day_script.write(
             self.rt.storage, day_script.today(),
             str(args.get("start") or ""), str(args.get("end") or ""),
-            str(args.get("event") or ""), max_writes=cap,
+            str(args.get("event") or ""),
         )
 
 

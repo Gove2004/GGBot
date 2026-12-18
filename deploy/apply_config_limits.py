@@ -25,7 +25,6 @@ MIGRATIONS = [
     ("db/config.json", ("behavior", "presence", "proactive_per_day"), 1000, 0),
     ("db/config.json", ("behavior", "presence", "max_unread_per_turn"), 8, 30),
     ("db/config.json", ("behavior", "backlog", "online_max_messages"), 16, 50),
-    ("db/config.json", ("life", "max_writes_per_day"), 6, 0),
     ("tool/schedule/config.json", ("min_interval_sec",), 300, 60),
     ("tool/schedule/config.json", ("max_pending",), 20, 50),
     ("tool/emoji/config.json", ("max_per_turn",), 1, 0),
@@ -40,6 +39,7 @@ MIGRATIONS = [
 # 代码已经不再读的残留键：留着只会让看配置的人以为它还有用
 DROPS = [
     ("db/config.json", ("memory", "max_per_subject")),
+    ("db/config.json", ("life", "max_writes_per_day")),
     ("tool/schedule/config.json", ("max_self_per_day",)),
     ("tool/schedule/config.json", ("max_wake_per_day",)),
 ]

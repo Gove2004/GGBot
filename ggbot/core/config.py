@@ -77,8 +77,7 @@ ALLOWED_SETTINGS = [
     "models.chat.context.archive_enabled",
     "life.enabled",
     "life.role",
-    "life.max_writes_per_day",
-    "models.vision.enabled",
+        "models.vision.enabled",
     "models.vision.thinking",
     "models.vision.prompt",
     "models.vision.max_chars",
@@ -354,8 +353,6 @@ class Config:
             self.data["life"] = {
                 "enabled": True,
                 "role": "neutral",
-                # 0 = 不限：一天写几条日记是它自己的事，不该按天卡次数
-                "max_writes_per_day": 0,
             }
             changed = True
         # 消息保留策略默认全关：存量配置只补键不改变行为，用户显式改大才清理
