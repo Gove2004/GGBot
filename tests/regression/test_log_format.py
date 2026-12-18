@@ -306,12 +306,9 @@ def check_image_lines(cap):
     assert sum("一只橘猫" in t for t in cap.texts()) == 1, cap.texts()
     assert all(s == LABEL for s in cap.sessions()), cap.rows
 
-    # 识图 tokens/费用行：只报数字，不重复描述
+    # 识图 tokens 行：只报数字，不重复描述
     v = object.__new__(VisionClient)
-    v.cfg = SimpleNamespace(
-        vision={"model": "vision-mini"},
-        llm={"pricing": {"currency": "¥", "input_per_mtok": 2, "output_per_mtok": 8}},
-    )
+    v.cfg = SimpleNamespace(vision={"model": "vision-mini"}, llm={})
     resp = SimpleNamespace(usage=SimpleNamespace(
         prompt_tokens=1000, completion_tokens=20,
         prompt_tokens_details=SimpleNamespace(cached_tokens=800)))
@@ -320,7 +317,7 @@ def check_image_lines(cap):
     got = cap.find("识图 vision-mini")
     assert len(got) == 1, got
     assert got[0].startswith("识图 vision-mini 请求 1000 | 输出 20 | 命中 800/1000 (80%)"), got
-    assert "一只橘猫" not in got[0], got
+    assert "费用" not in got[0] and "一只橘猫" not in got[0], got
     assert cap.sessions() == [LABEL], cap.rows
     print("[PASS] image_lines")
 

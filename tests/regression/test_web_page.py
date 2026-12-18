@@ -215,7 +215,19 @@ assert shell["status"]["state"] == "offline"
 assert {"oldest_ts", "db_bytes"} <= set(shell["stats"]), sorted(shell["stats"])
 assert shell["stats"]["db_bytes"] > 0, "DB 体积读数为 0"
 assert presence.calls - before == 1, "在线态又被算了两遍：合并 shell 的意义就没了"
-print("[PASS] shell merged（status + stats，presence 一次）")
+# 运行环境与运行情况：主机、进程、模型接入、面板监听与存储版本都随 shell 下发
+env = shell["stats"]["env"]
+assert {"app_version", "python_version", "os_name", "machine", "hostname", "pid",
+        "cpu_count", "rss_bytes", "threads", "web_bind", "web_auth", "root",
+        "tools_total", "tools_enabled", "db_schema", "memory_limit",
+        "aux_mode", "log_file", "log_bytes"} <= set(env), sorted(env)
+assert env["web_bind"] == "127.0.0.1:11028" and env["web_auth"] is True, env
+rt = shell["stats"]["runtime"]
+assert {"started_at", "last_activity_ts", "llm_avg_ms", "llm_max_ms"} <= set(rt), sorted(rt)
+assert not ({"cost", "cost_text", "currency"} & set(rt)), sorted(rt)
+index_html = (STATIC / "index.html").read_text(encoding="utf-8")
+assert "pricing" not in index_html and "费用单价" not in index_html, "费用估计配置还在页面里"
+print("[PASS] shell runtime env detail")
 
 # ---- 6) 读只剩两条：按资源的 GET 全删了，写入照旧 ----
 from fastapi.routing import APIRoute  # noqa: E402

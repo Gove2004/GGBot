@@ -162,11 +162,11 @@
               </button>
               <button class="ws-item" data-action="ws-select" data-id="runtime">
                 <span class="ws-item-title">本次启动</span>
-                <span class="ws-item-sub">调用次数与开销估算</span>
+                <span class="ws-item-sub">调用、用量与进程</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="env">
                 <span class="ws-item-title">运行环境</span>
-                <span class="ws-item-sub">实际生效的模型与路径</span>
+                <span class="ws-item-sub">模型、主机与路径</span>
               </button>
             </div>
           </aside>
@@ -228,12 +228,21 @@
               </div>
             </div>
             <div class="rt-group">
-              <div class="rt-group-head"><h3>开销</h3><span class="muted small" id="rt-price-hint">按 config.llm.pricing 估算</span></div>
+              <div class="rt-group-head"><h3>模型用量</h3><span class="muted small">服务商 usage 口径</span></div>
               <div class="runtime-grid">
                 <div class="rt-item"><span>Tokens 合计</span><strong id="rt-tokens">—</strong></div>
                 <div class="rt-item"><span>输入 / 输出</span><strong id="rt-io">—</strong></div>
                 <div class="rt-item"><span>缓存命中</span><strong id="rt-cache">—</strong></div>
-                <div class="rt-item"><span>费用</span><strong id="rt-cost">—</strong></div>
+                <div class="rt-item"><span>LLM 平均延迟</span><strong id="rt-llm-avg">—</strong></div>
+                <div class="rt-item"><span>LLM 最大延迟</span><strong id="rt-llm-max">—</strong></div>
+              </div>
+            </div>
+            <div class="rt-group">
+              <div class="rt-group-head"><h3>活动</h3><span class="muted small">本进程</span></div>
+              <div class="runtime-grid">
+                <div class="rt-item"><span>启动时间</span><strong id="rt-started">—</strong></div>
+                <div class="rt-item"><span>最近活动</span><strong id="rt-last">—</strong></div>
+                <div class="rt-item"><span>活跃会话</span><strong id="rt-sessions">—</strong></div>
               </div>
             </div>
                 </div>
@@ -244,17 +253,37 @@
               <div class="detail-scroll">
                 <div class="card env-card">
             <div class="card-head">
-              <div><h2>运行环境</h2><p class="card-sub">实际生效的模型与路径</p></div>
+              <div><h2>运行环境</h2><p class="card-sub">实际生效的模型、主机与路径</p></div>
             </div>
-            <div class="env-list">
-              <div class="env-item"><span class="env-label">对话模型</span><span class="env-value" id="env-chat">—</span><span class="env-note" id="env-chat-host">—</span></div>
-              <div class="env-item"><span class="env-label">识图模型</span><span class="env-value" id="env-vision">—</span><span class="env-note" id="env-vision-host">—</span></div>
-              <div class="env-item"><span class="env-label">记忆检索</span><span class="env-value" id="env-memory">—</span><span class="env-note" id="env-memory-model">—</span></div>
-              <div class="env-item"><span class="env-label">在场模式</span><span class="env-value" id="env-mode">—</span><span class="env-note" id="env-mode-note">—</span></div>
-              <div class="env-item"><span class="env-label">此刻</span><span class="env-value" id="env-schedule">—</span><span class="env-note" id="env-schedule-note">—</span></div>
-              <div class="env-item"><span class="env-label">日志等级</span><span class="env-value" id="env-log">—</span><span class="env-note" id="env-log-file">—</span></div>
-              <div class="env-item"><span class="env-label">数据规模</span><span class="env-value" id="env-data">—</span><span class="env-note" id="env-data-note">—</span></div>
-              <div class="env-item"><span class="env-label">数据位置</span><span class="env-value mono" id="env-db">—</span><span class="env-note mono" id="env-temp">—</span></div>
+            <div class="env-group">
+              <div class="rt-group-head"><h3>模型与行为</h3></div>
+              <div class="env-list">
+                <div class="env-item"><span class="env-label">对话模型</span><span class="env-value" id="env-chat">—</span><span class="env-note" id="env-chat-host">—</span></div>
+                <div class="env-item"><span class="env-label">辅助模型</span><span class="env-value" id="env-aux">—</span><span class="env-note" id="env-aux-host">—</span></div>
+                <div class="env-item"><span class="env-label">识图模型</span><span class="env-value" id="env-vision">—</span><span class="env-note" id="env-vision-host">—</span></div>
+                <div class="env-item"><span class="env-label">记忆检索</span><span class="env-value" id="env-memory">—</span><span class="env-note" id="env-memory-model">—</span></div>
+                <div class="env-item"><span class="env-label">在场模式</span><span class="env-value" id="env-mode">—</span><span class="env-note" id="env-mode-note">—</span></div>
+                <div class="env-item"><span class="env-label">此刻</span><span class="env-value" id="env-schedule">—</span><span class="env-note" id="env-schedule-note">—</span></div>
+              </div>
+            </div>
+            <div class="env-group">
+              <div class="rt-group-head"><h3>运行主机</h3></div>
+              <div class="env-list">
+                <div class="env-item"><span class="env-label">操作系统</span><span class="env-value" id="env-os">—</span><span class="env-note" id="env-os-note">—</span></div>
+                <div class="env-item"><span class="env-label">Python</span><span class="env-value" id="env-python">—</span><span class="env-note" id="env-python-note">—</span></div>
+                <div class="env-item"><span class="env-label">进程</span><span class="env-value" id="env-process">—</span><span class="env-note" id="env-process-note">—</span></div>
+                <div class="env-item"><span class="env-label">项目目录</span><span class="env-value mono" id="env-root">—</span><span class="env-note mono" id="env-config">—</span></div>
+                <div class="env-item"><span class="env-label">Web 面板</span><span class="env-value" id="env-web">—</span><span class="env-note" id="env-web-note">—</span></div>
+              </div>
+            </div>
+            <div class="env-group">
+              <div class="rt-group-head"><h3>日志与数据</h3></div>
+              <div class="env-list">
+                <div class="env-item"><span class="env-label">日志</span><span class="env-value" id="env-log">—</span><span class="env-note" id="env-log-file">—</span></div>
+                <div class="env-item"><span class="env-label">数据规模</span><span class="env-value" id="env-data">—</span><span class="env-note" id="env-data-note">—</span></div>
+                <div class="env-item"><span class="env-label">工具</span><span class="env-value" id="env-tools">—</span><span class="env-note" id="env-tools-note">—</span></div>
+                <div class="env-item"><span class="env-label">数据位置</span><span class="env-value mono" id="env-db">—</span><span class="env-note mono" id="env-temp">—</span></div>
+              </div>
             </div>
           </div>
         </div>
@@ -360,10 +389,6 @@
               <button class="ws-item" data-action="ws-select" data-id="vision">
                 <span class="ws-item-title">识图</span>
                 <span class="ws-item-sub">描述、字数与超时</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="pricing">
-                <span class="ws-item-title">费用单价</span>
-                <span class="ws-item-sub">用于仪表盘费用估算</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="presence">
                 <span class="ws-item-title">在场与窗口</span>
@@ -480,18 +505,6 @@
               <label class="field"><span>max_tokens</span><input class="input" data-path="models.vision.max_tokens" data-kind="int" type="number" step="10" min="1"></label>
               <label class="field"><span>超时 (s)</span><input class="input" data-path="models.vision.timeout_sec" data-kind="int" type="number" step="1" min="1"></label>
               <label class="field wide"><span>提示词</span><input class="input" data-path="models.vision.prompt" data-kind="str"></label>
-            </div>
-          </div>
-
-          <div class="card hidden" data-panel="pricing">
-            <div class="card-head"><div><h2>费用单价</h2><p class="card-sub">每百万 tokens 计价，用于仪表盘费用估算（闲时倍率仅影响之后的调用）</p></div></div>
-            <div class="form-grid">
-              <label class="field"><span>货币符号</span><input class="input" data-path="models.chat.pricing.currency" data-kind="str"></label>
-              <label class="field"><span>输入 / Mtok</span><input class="input" data-path="models.chat.pricing.input_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
-              <label class="field"><span>缓存输入 / Mtok</span><input class="input" data-path="models.chat.pricing.cached_input_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
-              <label class="field"><span>输出 / Mtok</span><input class="input" data-path="models.chat.pricing.output_per_mtok" data-kind="float" type="number" step="0.01" min="0"></label>
-              <label class="field"><span>闲时倍率</span><input class="input" data-path="models.chat.pricing.off_peak_multiplier" data-kind="float" type="number" step="0.05" min="0"></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="models.chat.pricing.peak_weekdays_only" data-kind="bool"><span>高峰仅工作日</span></label>
             </div>
           </div>
 

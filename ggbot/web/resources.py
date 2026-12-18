@@ -99,7 +99,7 @@ async def shell(request: Request):
     out["online_sessions"] = live.get("online_sessions", 0)
     out["state"] = live.get("state", "offline")
     out["runtime"] = runtime.snapshot()
-    out["env"] = p.env()
+    out["env"] = await asyncio.to_thread(p.env)
     return {"status": live, "stats": out}
 
 

@@ -31,7 +31,6 @@ BASE = {
             "context": {"max_history_messages": 128, "token_budget": 2000,
                         "archive_batch_messages": 32, "archive_overflow_messages": 200,
                         "archive_enabled": True},
-            "pricing": {"currency": "¥", "input_per_mtok": 2.0, "output_per_mtok": 8.0},
         },
         "aux": {}, "embedding": {},
         "vision": {
@@ -131,11 +130,9 @@ panel_set(cfg2, "models.vision.prompt", "新提示词")
 panel_set(cfg2, "models.vision.max_chars", 80)
 panel_set(cfg2, "models.vision.max_tokens", 90)
 panel_set(cfg2, "models.vision.model", "vision-model")
-panel_set(cfg2, "models.chat.pricing.input_per_mtok", 1.5)
 check("vision_live_reads",
       v.enabled is True and v.prompt == "新提示词" and v.max_chars == 80
-      and v.max_tokens == 90 and v.model == "vision-model"
-      and v.pricing["input_per_mtok"] == 1.5,
+      and v.max_tokens == 90 and v.model == "vision-model",
       (v.enabled, v.prompt, v.max_chars, v.max_tokens, v.model))
 panel_set(cfg2, "models.vision.enabled", False)
 check("vision_switch_off", v.enabled is False)

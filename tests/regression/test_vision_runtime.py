@@ -25,7 +25,7 @@ def check(name, cond, detail=""):
 class FakeCfg:
     def __init__(self, vision):
         self.vision = vision
-        self.llm = {"pricing": {"currency": "¥", "input_per_mtok": 2, "output_per_mtok": 8}}
+        self.llm = {}
 
 
 def vision_cfg(**over):
@@ -59,7 +59,7 @@ class FakeClient:
         self.chat = SimpleNamespace(completions=completions)
 
 
-# 1. VisionClient：data URL 请求、清洗描述、usage/费用记账、失败重试
+# 1. VisionClient：data URL 请求、清洗描述、usage 记账、失败重试
 with tempfile.TemporaryDirectory() as td:
     img = Path(td) / "cat.png"
     img.write_bytes(b"\x89PNG\r\n\x1a\nfake")
@@ -88,8 +88,7 @@ with tempfile.TemporaryDirectory() as td:
     after = runtime.snapshot()
     check("runtime_vision_calls", after["vision_calls"] - before["vision_calls"] == 2)
     check("runtime_tokens", after["tokens"] - before["tokens"] == 1100)
-    check("runtime_cost", abs((after["cost"] - before["cost"]) - 0.0028) < 1e-9,
-          after["cost"] - before["cost"])
+    check("runtime_no_cost", "cost" not in after and "cost_text" not in after, sorted(after))
 
     fail_comp = FakeCompletions("", fail=2)
     vc2 = VisionClient(FakeCfg(vision_cfg()), client=FakeClient(fail_comp))
@@ -187,7 +186,9 @@ check("runtime_received", after["received"] - before["received"] == 3)
 check("runtime_sent", after["sent"] - before["sent"] == 1)
 check("runtime_tool_calls", after["tool_calls"] - before["tool_calls"] == 1)
 check("runtime_snapshot_fields",
-      {"uptime_sec", "sessions", "received", "sent", "tool_calls", "llm_calls",
-       "vision_calls", "tokens", "cost_text"} <= set(after))
+      {"started_at", "last_activity_ts", "uptime_sec", "sessions", "received", "sent",
+       "tool_calls", "llm_calls", "vision_calls", "tokens", "prompt_tokens",
+       "completion_tokens", "cached_tokens", "llm_avg_ms", "llm_last_ms", "llm_max_ms"}
+      <= set(after))
 
 print("ALL PASS")

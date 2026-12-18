@@ -378,7 +378,7 @@ class QQBot(botpy.Client):
                 continue
             a["description"] = desc
             content = content.replace(marker, f"[图片]（{desc}）", 1)
-            # 描述只在这一行出现（识图行只报 tokens/费用），截断显式加省略号
+            # 描述只在这一行出现（识图行只报 tokens），截断显式加省略号
             mid = media_id(a.get("filename")) or Path(local).stem[:8]
             logger.debug("图片已识别 %s: %s", mid, clip(desc, 120), extra={"session": label})
         return content

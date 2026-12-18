@@ -21,9 +21,7 @@ from ggbot.prompts.memory import (
 )
 # 旧调用方仍从本模块取这些名字（识图等）；实现已下沉到 usage/tokens 两个叶子模块
 from ggbot.llm.tokens import estimate_messages_tokens, estimate_tokens
-from ggbot.llm.usage import (  # noqa: F401
-    cost_value, format_cost, price_factor, read_usage, session_extra,
-)
+from ggbot.llm.usage import read_usage, session_extra
 
 logger = logging.getLogger("ggbot.llm")
 
@@ -41,12 +39,6 @@ class LLMClient:
         self.models = models or ModelSet.from_config(cfg)
         self.chat_provider = self.models.chat
         self.aux_provider = self.models.aux or self.models.chat
-        self.aux_pricing = {}
-        if getattr(self.models, "aux", None) is not None:
-            aux_cfg = getattr(cfg, "aux", None)
-            if isinstance(aux_cfg, dict):
-                pricing = aux_cfg.get("pricing")
-                self.aux_pricing = pricing if isinstance(pricing, dict) else {}
         self.model = self.chat_provider.model
         self.request = self.chat_provider.request
 
@@ -61,16 +53,19 @@ class LLMClient:
 
         base_len：messages 中属于「历史」的前缀长度，其余视为「新增」
         （本轮消息与工具往返），用于请求行的三段拆解；
-        session 是会话标签（`群聊#1A2B`），让 tokens/费用行归到同一会话。
+        session 是会话标签（`群聊#1A2B`），让 tokens 行归到同一会话。
         """
         parts = self._request_parts(messages, tools, base_len)
         last_err: Exception | None = None
         for attempt in range(retries):
             try:
+                t0 = time.perf_counter()
                 resp = self.chat_provider.complete(
                     messages, tools=tools, tool_choice=tool_choice
                 )
-                self._log_usage(getattr(resp, "usage", None), parts, session)
+                elapsed_ms = int((time.perf_counter() - t0) * 1000)
+                self._log_usage(getattr(resp, "usage", None), parts, session,
+                                elapsed_ms=elapsed_ms)
                 return resp
             except Exception as e:  # noqa: BLE001
                 last_err = e
@@ -86,9 +81,11 @@ class LLMClient:
         last_err: Exception | None = None
         for attempt in range(retries):
             try:
+                t0 = time.perf_counter()
                 resp = self.aux_provider.complete(messages)
+                elapsed_ms = int((time.perf_counter() - t0) * 1000)
                 self._log_usage(getattr(resp, "usage", None), parts, session,
-                                pricing=self.aux_pricing)
+                                elapsed_ms=elapsed_ms)
                 return resp
             except Exception as e:  # noqa: BLE001
                 last_err = e
@@ -113,24 +110,23 @@ class LLMClient:
         return tool_tokens, ctx_tokens, new_tokens
 
     def _log_usage(self, usage, parts: tuple[int, int, int] = (0, 0, 0),
-                   session: str | None = None, pricing: dict | None = None) -> None:
+                   session: str | None = None, elapsed_ms: int | None = None) -> None:
         """请求量以服务商 usage 为准，三段按估算比例缩放、和等于实际。
 
-        口径：请求行 = 服务商输入 tokens + 工具/历史/新增，响应行 = 输出 tokens + 缓存命中 + 费用。
+        口径：请求行 = 服务商输入 tokens + 工具/历史/新增，响应行 = 输出 tokens + 缓存命中。
         """
         extra = session_extra(session)
         if usage is None:
-            runtime.llm(None, None, None, None, self._currency(pricing))
+            runtime.llm(None, None, None, elapsed_ms=elapsed_ms)
             self._log_request_estimate(*parts, session=session)
             return
         prompt, done, cached = read_usage(usage)
         if done is None:
-            runtime.llm(prompt, None, None, None, self._currency(pricing))
+            runtime.llm(prompt, None, None, elapsed_ms=elapsed_ms)
             return
         done = int(done)
-        fee = self._cost_value(prompt, cached, done, pricing)
         runtime.llm(int(prompt) if prompt is not None else None, done, cached,
-                    fee, self._currency(pricing))
+                    elapsed_ms=elapsed_ms)
         if prompt is None:
             self._log_request_estimate(*parts, session=session)
         else:
@@ -139,9 +135,7 @@ class LLMClient:
             logger.debug("LLM 请求 %d tokens (工具 %d | 历史 %d | 新增 %d)",
                          prompt, tool_t, ctx_t, new_t, extra=extra)
         hit = f"{cached}/{prompt} ({cached * 100 // prompt}%)" if cached is not None and prompt else "-"
-        cost = self._format_cost(fee, pricing)
-        bits = [f"命中 {hit}", f"费用 {cost or '-'}"]
-        logger.debug("LLM 响应 %d tokens (%s)", done, " | ".join(bits), extra=extra)
+        logger.debug("LLM 响应 %d tokens (命中 %s)", done, hit, extra=extra)
 
     def _log_request_estimate(self, tool_tokens: int, ctx_tokens: int, new_tokens: int,
                               session: str | None = None) -> None:
@@ -165,32 +159,6 @@ class LLMClient:
             out_ctx = max(0, out_ctx + out_new)
             out_new = 0
         return out_tool, out_ctx, out_new
-
-    def _pricing(self, pricing: dict | None = None) -> dict:
-        if isinstance(pricing, dict):
-            return pricing
-        val = self.cfg.llm.get("pricing") or {}
-        return val if isinstance(val, dict) else {}
-
-    def _cost(self, prompt: int | None, cached: int | None, done: int) -> str | None:
-        """按 models.chat.pricing（辅助任务用 models.aux.pricing）的每百万 tokens 单价估算费用；未配置单价时返回 None。"""
-        return self._format_cost(self._cost_value(prompt, cached, done))
-
-    def _currency(self, pricing: dict | None = None) -> str:
-        return str(self._pricing(pricing).get("currency") or "¥")
-
-    def _format_cost(self, fee: float | None, pricing: dict | None = None) -> str | None:
-        return format_cost(self._pricing(pricing), fee)
-
-    def _cost_value(self, prompt: int | None, cached: int | None, done: int,
-                    pricing: dict | None = None) -> float | None:
-        """费用数值（用于运行统计）；未配置单价时返回 None。"""
-        return cost_value(self._pricing(pricing), prompt, cached, done)
-
-    @staticmethod
-    def _price_factor(pricing: dict) -> float:
-        return price_factor(pricing)
-
 
     def estimate_tokens(self, text: str) -> int:
         """粗略 token 估算：中文约 1 字 ≈ 1 token，英文约 4 字符 ≈ 1 token。"""

@@ -1,6 +1,6 @@
 """验证 LLM 请求/响应 usage 日志与会话列归属（本地临时）。
 
-口径：请求行 = 服务商总数 + 工具/历史/新增三段（和等于总数），响应行 = 输出 + 命中 + 费用；
+口径：请求行 = 服务商总数 + 工具/历史/新增三段（和等于总数），响应行 = 输出 + 命中；
 字样里不出现「估算拆分」，也不出现第 N 次。
 """
 import logging
@@ -44,9 +44,9 @@ class FakeProvider:
         return self.client.chat.completions.create(messages=messages)
 
 
-def make_client(usage, pricing=None):
+def make_client(usage):
     c = object.__new__(LLMClient)
-    c.cfg = SimpleNamespace(llm={"pricing": pricing or {}})
+    c.cfg = SimpleNamespace(llm={})
     c.model = "test-model"
     c.request = {}
     c.chat_provider = FakeProvider(usage)
@@ -71,8 +71,7 @@ def main():
         prompt_tokens=1000, completion_tokens=20,
         prompt_tokens_details=SimpleNamespace(cached_tokens=800),
     )
-    c = make_client(usage, {"currency": "¥", "input_per_mtok": 2,
-                            "cached_input_per_mtok": 0.5, "output_per_mtok": 8})
+    c = make_client(usage)
     resp = c.chat(messages, tools, base_len=len(messages) - 1, session="群聊AAAAAAAA")
     assert resp is not None
 
@@ -84,7 +83,7 @@ def main():
     parts = [int(x.split()[1]) for x in tail.rstrip(")").split(" | ")]
     assert [x.split()[0] for x in tail.rstrip(")").split(" | ")] == ["工具", "历史", "新增"], req
     assert sum(parts) == 1000, (parts, req)
-    assert res == "LLM 响应 20 tokens (命中 800/1000 (80%) | 费用 ¥0.00096)", res
+    assert res == "LLM 响应 20 tokens (命中 800/1000 (80%))", res
     assert not any("估算拆分" in x or "第 " in x for x in h.lines), h.lines
     # 会话列：显式传入 session 时，请求/响应两行都归到同一会话（不再落 系统00000000）
     assert h.sessions[req] == "群聊AAAAAAAA" and h.sessions[res] == "群聊AAAAAAAA", h.sessions
@@ -99,14 +98,14 @@ def main():
     assert h.sessions[req0] is None, h.sessions
     print("[PASS] session_optional")
 
-    # DeepSeek 风格缓存字段 + 未配置单价
+    # DeepSeek 风格缓存字段
     h.lines.clear()
     usage2 = SimpleNamespace(prompt_tokens=500, completion_tokens=10, prompt_cache_hit_tokens=400)
-    c2 = make_client(usage2, {})
+    c2 = make_client(usage2)
     c2.chat(messages, tools, base_len=1)
     res2 = next(x for x in h.lines if x.startswith("LLM 响应"))
-    assert res2 == "LLM 响应 10 tokens (命中 400/500 (80%) | 费用 -)", res2
-    print("[PASS] deepseek_cache_no_price", res2)
+    assert res2 == "LLM 响应 10 tokens (命中 400/500 (80%))", res2
+    print("[PASS] deepseek_cache", res2)
 
     # 无 usage / 无缓存字段
     h.lines.clear()
@@ -118,7 +117,7 @@ def main():
     h.lines.clear()
     make_client(SimpleNamespace(prompt_tokens=100, completion_tokens=5)).chat(messages, tools)
     res3 = next(x for x in h.lines if x.startswith("LLM 响应"))
-    assert "命中 -" in res3 and "费用 -" in res3, res3
+    assert "命中 -" in res3 and "费用" not in res3, res3
     print("[PASS] missing_fields", est, "|", res3)
 
     logger.removeHandler(h)

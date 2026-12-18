@@ -93,16 +93,16 @@
 .rt-group-head { display: flex; align-items: baseline; gap: var(--s-2); margin-bottom: var(--s-2); }
 .rt-group-head h3 { margin: 0; font: 600 var(--fs-2)/1.4 var(--sans); letter-spacing: 0; color: var(--muted); text-transform: none; }
 
+.env-group + .env-group { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border-soft); }
 .env-list { display: flex; flex-direction: column; gap: var(--s-2); }
 .env-item {
-  display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s-3); align-items: center;
-  padding: 9px var(--s-3); border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
-  background: var(--recess);
+  display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: var(--s-3); row-gap: 2px;
+  align-items: start; padding: 9px var(--s-3); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm); background: var(--recess);
 }
-.env-label { color: var(--muted); font-size: var(--fs-2); white-space: nowrap; }
-.env-value { min-width: 0; font-size: var(--fs-3); font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
-/* 主机 / 路径这类补充信息收进 value 的 title：卡片上只留一行，避免每格两行小字 */
-.env-note { display: none; }
+.env-label { color: var(--muted); font-size: var(--fs-2); white-space: nowrap; line-height: 1.5; }
+.env-value { grid-column: 2; min-width: 0; font-size: var(--fs-3); font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
+.env-note { grid-column: 2; min-width: 0; display: block; color: var(--muted); font-size: var(--fs-1); line-height: 1.45; overflow-wrap: anywhere; }
 
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--s-3); align-items: start; }
 .stack { display: grid; gap: var(--s-3); }

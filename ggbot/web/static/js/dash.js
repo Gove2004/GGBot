@@ -10,6 +10,14 @@ function remainText(sec) {
   return [`${Math.floor(n / 3600)}:${p(Math.floor((n % 3600) / 60))}`, "时:分"];
 }
 
+function fmtClockTs(ts) {
+  const n = Number(ts);
+  if (!n) return "—";
+  const d = new Date(n * 1000);
+  const p = (x) => String(x).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 /* 值班带：轨道是「这一轮的名义窗口」，填充是走过的比例。
  * 回复续期把截止点往后推的时候面板拿不到窗口起点，所以续出来的那截只显示在右侧标签上。 */
 function renderDuty(s, online) {
@@ -109,10 +117,13 @@ function renderStats(d) {
     cache.textContent = promptToks > 0 ? `${Math.round((cachedToks / promptToks) * 100)}%` : "—";
     cache.title = `缓存命中 ${fmtNum(cachedToks)} / 输入 ${fmtNum(promptToks)} tokens`;
   }
-  const priced = rt.cost_text && rt.cost_text !== "-";
-  qs("#rt-cost").textContent = priced ? rt.cost_text : "—";
-  const hint = qs("#rt-price-hint");
-  if (hint) hint.textContent = priced ? "按 llm.pricing 单价估算" : "未配置单价 · 见设置页";
+  const ms = (v) => (v == null ? "—" : `${fmtNum(v)} ms`);
+  qs("#rt-llm-avg").textContent = ms(rt.llm_avg_ms);
+  qs("#rt-llm-avg").title = `最近 ${ms(rt.llm_last_ms)} · 最大 ${ms(rt.llm_max_ms)}`;
+  qs("#rt-llm-max").textContent = ms(rt.llm_max_ms);
+  qs("#rt-started").textContent = fmtClockTs(rt.started_at);
+  qs("#rt-last").textContent = fmtClockTs(rt.last_activity_ts);
+  qs("#rt-sessions").textContent = fmtNum(rt.sessions);
   renderEnv(d.env);
   renderData(d);
 }
@@ -147,21 +158,46 @@ function renderEnv(env) {
     el.textContent = text == null ? "—" : String(text);
     if (title !== undefined) el.title = title;
   };
-  set("#env-chat", env.chat_model, env.chat_host);
-  set("#env-chat-host", env.chat_host);
+  set("#env-chat", env.chat_model, `${env.chat_provider || "openai"} · ${env.chat_host}`);
+  set("#env-chat-host", `${env.chat_provider || "openai"} · ${env.chat_host}`);
+  const auxMode = env.aux_mode || "inherit";
+  if (auxMode === "custom") {
+    set("#env-aux", env.aux_model || "—", env.aux_host);
+    set("#env-aux-host", env.aux_host || "独立辅助模型");
+  } else if (auxMode === "disabled") {
+    set("#env-aux", "已关闭", "models.aux.enabled=false");
+    set("#env-aux-host", "models.aux.enabled=false");
+  } else {
+    set("#env-aux", "继承主模型", "models.aux 未单独配置");
+    set("#env-aux-host", "models.aux 未单独配置");
+  }
   set("#env-vision", env.vision_model || "未启用",
       env.vision_model ? env.vision_host : "vision.enabled=false 或未填模型");
   set("#env-vision-host", env.vision_model ? env.vision_host : "vision.enabled=false 或未填模型");
-  set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索",
-      env.memory_model || "未配置向量服务，记忆改用关键词检索");
-  set("#env-memory-model", env.memory_model || "未配置向量服务，记忆改用关键词检索");
+  const memNote = env.memory_model
+    ? `${env.memory_model}${env.memory_limit ? ` · 上限 ${fmtNum(env.memory_limit)}` : ""}`
+    : "未配置向量服务，记忆改用关键词检索";
+  set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索", memNote);
+  set("#env-memory-model", memNote);
   const windowMode = env.presence_mode === "window";
   set("#env-mode", windowMode ? "窗口模式" : "逐会话模式", "behavior.presence.mode");
-  set("#env-mode-note", windowMode ? "上线驱动 · 平时只收消息" : "旧版按会话倒计时");
-  set("#env-log", env.log_level, `${env.temp}/logs/ggbot.log`);
-  set("#env-log-file", `${env.temp}/logs/ggbot.log`);
+  set("#env-mode-note", `${windowMode ? "上线驱动 · 平时只收消息" : "旧版按会话倒计时"} · 预写生活${env.life_enabled ? "已启用" : "未启用"}`);
+  set("#env-os", `${env.os_name || "—"} ${env.os_release || ""}`.trim(), env.machine);
+  set("#env-os-note", `${env.machine || "—"} · ${fmtNum(env.cpu_count)} 核${env.load_avg && env.load_avg.length ? ` · 负载 ${env.load_avg.map((x) => Number(x).toFixed(2)).join(" / ")}` : ""}`);
+  set("#env-python", `${env.python_impl || "Python"} ${env.python_version || ""}`.trim(), env.python_version);
+  set("#env-python-note", `PID ${env.pid != null ? env.pid : "—"} · ${env.hostname || "—"}`);
+  set("#env-process", env.rss_bytes != null ? fmtBytes(env.rss_bytes) : "—", "进程常驻内存");
+  set("#env-process-note", `线程 ${fmtNum(env.threads)} · 磁盘可用 ${env.disk_free_bytes != null ? fmtBytes(env.disk_free_bytes) : "—"} / ${env.disk_total_bytes != null ? fmtBytes(env.disk_total_bytes) : "—"}`);
+  set("#env-root", env.root || "—", env.root);
+  set("#env-config", env.config ? `配置 ${env.config}` : "配置文件路径未知");
+  set("#env-web", env.web_bind || "—", env.web_bind);
+  set("#env-web-note", `鉴权${env.web_auth ? "已启用" : "未启用"} · ${env.web_trust_proxy ? "信任反代" : "不信任反代"}`);
+  set("#env-log", env.log_level, env.log_file);
+  set("#env-log-file", `${env.log_file || "日志"}${env.log_bytes != null ? ` · ${fmtBytes(env.log_bytes)}` : ""}`);
+  set("#env-tools", env.tools_total ? `${fmtNum(env.tools_enabled)} / ${fmtNum(env.tools_total)} 已启用` : "未加载", "工具注册表");
+  set("#env-tools-note", env.tools_total ? `共 ${fmtNum(env.tools_total)} 个工具 · 数据库结构 v${env.db_schema != null ? env.db_schema : "—"}` : "工具执行器尚未就绪");
   set("#env-db", env.db, env.db);
-  set("#env-temp", env.temp);
+  set("#env-temp", `临时目录 ${env.temp}`);
 }
 
 /* 仪表盘的日记读数：只在进入/刷新仪表盘时拉一次，不跟着每秒的 shell 轮询。 */

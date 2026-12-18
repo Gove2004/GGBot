@@ -23,7 +23,6 @@ BASE = {
         "chat": {
             "base_url": "https://chat.example/v1", "api_key": "ck", "model": "chat-m",
             "request": {"temperature": 0.6},
-            "pricing": {"currency": "¥", "input_per_mtok": 2},
             "context": {"max_history_messages": 256},
         },
         "aux": {},
@@ -52,7 +51,7 @@ cfg = Config(path)
 saved = json.loads(path.read_text(encoding="utf-8"))
 check("chat_shape_complete", cfg.llm.get("provider") == "openai"
       and set(cfg.llm) >= {"provider", "base_url", "api_key", "model",
-                           "system_prompt", "request", "pricing", "context"},
+                           "system_prompt", "request", "context"},
       sorted(cfg.llm))
 check("chat_fields_saved", saved["models"]["chat"]["provider"] == "openai")
 check("chat_read", cfg.model == "chat-m" and cfg.llm["request"]["temperature"] == 0.6)
@@ -72,14 +71,13 @@ data = fresh()
 data["models"]["aux"] = {
     "enabled": True, "provider": "openai", "base_url": "https://aux.example/v1",
     "api_key": "ak", "model": "aux-m",
-    "request": {"max_tokens": 512}, "pricing": {"output_per_mtok": 1}}
+    "request": {"max_tokens": 512}}
 cfg = Config(write("aux_full.json", data))
 aux = cfg.aux
 check("aux_full", aux and aux["model"] == "aux-m" and aux["api_key"] == "ak", aux)
 check("aux_request_merge", aux["request"]["temperature"] == 0.6
       and aux["request"]["max_tokens"] == 512, aux["request"])
-check("aux_pricing_merge", aux["pricing"]["input_per_mtok"] == 2
-      and aux["pricing"]["output_per_mtok"] == 1, aux["pricing"])
+check("chat_no_pricing_key", "pricing" not in cfg.llm, sorted(cfg.llm))
 
 # 3. aux 半配置继承 chat；关闭时回退
 data["models"]["aux"] = {"enabled": True, "model": "aux-m2"}

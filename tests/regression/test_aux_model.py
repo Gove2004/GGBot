@@ -39,8 +39,7 @@ def make_cfg(aux):
     data = {
         "models": {
             "chat": {"base_url": "https://chat.example/v1", "api_key": "ck",
-                     "model": "chat-m", "request": {}, "pricing": {},
-                     "context": {}},
+                     "model": "chat-m", "request": {}, "context": {}},
             "aux": aux,
             "vision": {"enabled": False},
             "embedding": {"enabled": False},
@@ -72,11 +71,10 @@ llm.extract_memories("随便一段", session="s")
 check("fallback_to_chat", len(chat.calls) == 1 and len(aux.calls) == 0,
       (len(chat.calls), len(aux.calls)))
 
-# 3. aux 价格覆盖只影响 aux 记账（这里只校验解析结果，不抓日志）
-cfg = make_cfg({"enabled": True, "model": "aux-m",
-                "pricing": {"input_per_mtok": 0.5, "output_per_mtok": 1}})
+# 3. aux 只配了 request 也算显式配置：会单独走 aux 模型
+cfg = make_cfg({"enabled": True, "model": "aux-m", "request": {"max_tokens": 256}})
 chat, aux = FakeProvider("chat"), FakeProvider("aux")
 llm = LLMClient(cfg, models=SimpleNamespace(chat=chat, aux=aux, embedding=None))
-check("aux_pricing_resolved", llm.aux_pricing.get("input_per_mtok") == 0.5,
-      llm.aux_pricing)
+check("aux_request_only_explicit", cfg.aux is not None
+      and cfg.aux["request"]["max_tokens"] == 256, cfg.aux)
 print("ALL PASS")

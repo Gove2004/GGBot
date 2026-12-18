@@ -18,17 +18,13 @@
       "system_prompt": "",               // 人设整段；留空用代码里的内置默认，面板「人设」页可改
       "request": { "thinking": "", "temperature": 1.0, "top_p": 1.0,
                    "max_tokens": 2048, "stop": [] },
-      "pricing": { "currency": "¥", "input_per_mtok": 2,
-                   "cached_input_per_mtok": 0.04, "output_per_mtok": 8,
-                   "peak_hours": ["09:00-12:00", "14:00-18:00"],
-                   "peak_weekdays_only": true, "off_peak_multiplier": 0.5 },
       "context": { "max_history_messages": 1024, "history_slide_ratio": 0.5,
                    "token_budget": 128000,
                    "archive_overflow_messages": 512, "archive_batch_messages": 64,
                    "archive_enabled": true }
     },
     "aux": { "enabled": true, "provider": "openai", "base_url": "", "api_key": "",
-             "model": "", "request": {}, "pricing": {} },   // 空字段继承 chat；只跑记忆提炼与合并
+             "model": "", "request": {} },   // 空字段继承 chat；只跑记忆提炼与合并
     "vision": { "enabled": true, "provider": "openai", "base_url": "", "api_key": "", "model": "",
                 "thinking": "",
                 "prompt": "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。",
@@ -74,9 +70,9 @@
 
 请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking`（`enabled` / `disabled`）按服务商映射：Agnes（`agnes-*` 模型或 `agnes-ai.cn` 端点）发 `chat_template_kwargs.enable_thinking`，其余 OpenAI 兼容网关经 `extra_body` 发 `thinking.type`，不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
-`pricing` 是**每百万 tokens 的单价**（按服务商计费页填写，留 0 表示不估算）：`input_per_mtok`（未命中缓存的输入）、`cached_input_per_mtok`（缓存命中输入，缺省等于 input）、`output_per_mtok`（输出），`currency` 只影响日志里的符号。当前本机按 Agnes 3.0 Flash 刊例价填写（输入 ¥0.35 / 缓存命中 ¥0.035 / 输出 ¥1.00，不分时计价）；`peak_hours` 是高峰时段（工作日、本地时间），时段外按 `off_peak_multiplier`（默认 0.5）折算，不需要分时计价就留空 `peak_hours` 并把倍率设 1。DEBUG 日志按服务商返回的 `usage` 记录实际 token 与缓存命中（OpenAI 兼容字段 `prompt_tokens_details.cached_tokens`）；`prompt_tokens` 缺失时才退回本地估算，缓存字段缺失时命中显示 `-` 而不是 0。未配置单价时费用显示 `-`。识图请求同样按这套单价与分时规则计费，日志单独标注「识图」。
+费用估计系统已移除：配置里不再有 `pricing` 段（旧键由一次性迁移 `0004_remove_pricing` 删除），DEBUG 日志与面板只按服务商返回的 `usage` 记录实际 token 与缓存命中（OpenAI 兼容字段 `prompt_tokens_details.cached_tokens`）；`prompt_tokens` 缺失时才退回本地估算，缓存字段缺失时命中显示 `-` 而不是 0。识图请求同样记录 tokens 并单独标注「识图」。
 
-`models.aux` 只承担记忆提炼与记忆合并这两个后台任务，不做主模型故障备用：`enabled=false` 或 `base_url` / `api_key` / `model` 全空时 `LLMClient` 直接把请求发给主聊天模型；只填了部分字段时空白字段各自继承 `models.chat`，`request` / `pricing` 与 chat 同名键浅合并。配置不完整（例如只填了 base_url）按未启用处理并打一条 warning。
+`models.aux` 只承担记忆提炼与记忆合并这两个后台任务，不做主模型故障备用：`enabled=false` 或 `base_url` / `api_key` / `model` 全空且 `request` 为空时 `LLMClient` 直接把请求发给主聊天模型；只填了部分字段时空白字段各自继承 `models.chat`，`request` 与 chat 同名键浅合并。配置不完整（例如只填了 base_url）按未启用处理并打一条 warning。
 
 `models.embedding` 的 `api_key` / `base_url` / `model` 任一为空，或 `enabled=false` 时，不启用向量检索：`memory_add` 照常入库，`memory_search` 退化为字符/二元组关键词匹配，不再请求外部服务；写入去重与遗忘合并同样生效（按 bigram 包含度，口径同向量模式的阈值）。
 
@@ -482,7 +478,7 @@ GGBot/
 │   │   ├── storage.py    #   SQLite 组合入口：连接管理 + 跨域 reset/stats + 把各域 DAO 组合成 Storage（一次操作一个连接，用完即关）
 │   │   ├── storage_meta.py   #   表结构 SCHEMA、状态常量与纯函数 helpers（各域 DAO 共享，不碰 sqlite3）
 │   │   ├── storage_dao/  #   按域拆的 mixin：sessions / messages / sends / actors / schedules / memories
-│   │   ├── runtime_stats.py  # 本次启动内存统计（会话/收发/工具/LLM/token/费用，不落库）
+│   │   ├── runtime_stats.py  # 本次启动内存统计（会话/收发/工具/LLM/token/延迟/最近活动，不落库）
 │   │   ├── outbox.py     #   出站：被动回复锚点账本 + 主动频控闸门 + 发送回执 + 富媒体来源判定
 │   │   ├── outbound.py   #   正文发送通道（模型的话由这里发出；不是 Tool，面板/统计里也不叫工具）
 │   │   └── presence/     #   消息流主循环，按职责切块，各块只依赖自己那一份知识、可单独测
@@ -497,14 +493,14 @@ GGBot/
 │   ├── llm/
 │   │   ├── providers.py  #   模型角色 → OpenAI client（chat / embedding；单次请求，不重试不记账）
 │   │   ├── models.py     #   ModelSet：从 config.models 解析 chat / aux / embedding
-│   │   ├── llm.py        #   主聊天客户端（重试 / usage / 费用）与辅助模型 _aux_chat
+│   │   ├── llm.py        #   主聊天客户端（重试 / usage / 延迟）与辅助模型 _aux_chat
 │   │   ├── vision.py     #   识图（图片→文字描述，缺省沿用 chat 端点）
 │   │   ├── memory.py     #   记忆（两类：人物档案/事件流水；取代判定 + 遗忘扫描 + 关键词降级）
 │   │   ├── tokens.py     #   token 估算（叶子模块，不依赖本包其它模块）
-│   │   ├── usage.py      #   usage 解析 / 计价 / 日志前缀（叶子模块）
+│   │   ├── usage.py      #   usage 解析 / 会话标签（叶子模块）
 │   │   └── memory_types.py  # 记忆类别契约（叶子模块）
 │   ├── prompts/          # 提示词文案层：identity / schedule / context / memory / vision / tools（只放文案常量）
-│   ├── migrations/       # 一次性迁移系统：runner/context + versions/（配置对齐、记忆身份、工具目录搬迁）
+│   ├── migrations/       # 一次性迁移系统：runner/context + versions/（配置对齐、记忆身份、工具目录搬迁、费用配置移除）
 │   ├── qq/
 │   │   └── bot.py        #   QQ 网关（botpy 连接 / 事件解析 / 富媒体落地）
 │   ├── util/

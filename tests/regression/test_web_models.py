@@ -24,7 +24,7 @@ CFG = tmp / "config.json"
 CFG.write_text(json.dumps({
     "appid": "a", "appsecret": "s",
     "models": {"chat": {"base_url": "https://chat.example/v1", "api_key": "chat-secret",
-                        "model": "chat-m", "request": {}, "pricing": {}, "context": {}},
+                        "model": "chat-m", "request": {}, "context": {}},
                "aux": {}, "vision": {}, "embedding": {}},
     "web": {"host": "127.0.0.1", "port": 1, "token": TOKEN, "log_level": "INFO"},
     "storage": {"temp_dir": "temp/_wm", "db_path": "db/_wm.db"},

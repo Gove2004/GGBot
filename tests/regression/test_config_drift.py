@@ -29,7 +29,7 @@ INDEX = ROOT / "ggbot" / "web" / "static" / "index.html"
 
 
 def leaves(node, prefix=""):
-    """展开 dict 的所有叶子路径；列表按叶子处理（stop / peak_hours 都是列表值）。"""
+    """展开 dict 的所有叶子路径；列表按叶子处理（stop 是列表值）。"""
     for key, value in node.items():
         path = f"{prefix}.{key}" if prefix else key
         if isinstance(value, dict):
@@ -60,7 +60,7 @@ print(f"[PASS] {len(allowed)} 个白名单路径都在模板里")
 # 直接取“前两段”会把 life.enabled 当成前缀 key，模板新增 life.foo 时反而漏检；
 # 这里按 section 枚举，vision / life 是整段可编辑（凭据除外）。
 EDITABLE_SECTIONS = {
-    "models.chat.request", "models.chat.context", "models.chat.pricing",
+    "models.chat.request", "models.chat.context",
     "behavior.presence", "behavior.reply", "behavior.backlog",
 }
 # 识图只有行为字段还在通用设置里；provider/base_url/api_key/model 归模型卡片（专用接口）
@@ -125,9 +125,8 @@ with tempfile.TemporaryDirectory() as td:
             bad.append(p)
     assert not bad, f"白名单路径加载后不可用/类型不稳定: {bad}"
     # 列表型键只接受字符串列表：字符串/数字必须被拒绝，避免消费方逐字符迭代
-    assert cfg.apply_setting("models.chat.pricing.peak_hours", "09:00-12:00") is False
     assert cfg.apply_setting("models.chat.request.stop", 5) is False
-    assert cfg.apply_setting("models.chat.pricing.peak_hours", ["09:00-12:00"]) is True
+    assert cfg.apply_setting("models.chat.request.stop", "09:00-12:00") is False
     assert cfg.apply_setting("models.chat.request.stop", ["\n\n"]) is True
     assert cfg.data["storage"]["message_retention_days"] == 0
     assert cfg.data["storage"]["max_messages"] == 0

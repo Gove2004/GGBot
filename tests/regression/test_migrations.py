@@ -56,8 +56,8 @@ CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
 def test_registry_order():
     ids = [m.id for m in runner.discover()]
-    check("registry_order", ids[:3] == ["0001_config_limits", "0002_memory_identity",
-                                        "0003_tool_dirs"], ids)
+    check("registry_order", ids[:4] == ["0001_config_limits", "0002_memory_identity",
+                                        "0003_tool_dirs", "0004_remove_pricing"], ids)
     check("registry_has_desc", all(m.description for m in runner.discover()))
 
 
@@ -77,7 +77,11 @@ def test_dry_run_and_full(tmp: Path):
                                   "max_unread_per_turn": 8},
                      "backlog": {"online_max_messages": 16}},
         "life": {"max_writes_per_day": 6},
-        "models": {"chat": {"context": {"message_format": "pipe"}}},
+        "models": {
+            "chat": {"context": {"message_format": "pipe"},
+                     "pricing": {"currency": "¥", "input_per_mtok": 2}},
+            "aux": {"pricing": {}},
+        },
         "memory": {"max_memories": 800, "max_per_subject": 12},
         "web": {"token": "本机令牌"},
     }, ensure_ascii=False), encoding="utf-8")
@@ -95,7 +99,7 @@ def test_dry_run_and_full(tmp: Path):
     with redirect_stdout(buf):
         res = runner.run(root, dry_run=True)
     out = buf.getvalue()
-    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 3, res)
+    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 4, res)
     check("dry_run_output", "proactive_per_minute 6 -> 20" in out and "[dry-run]" in out)
     check("dry_run_no_write", json.loads(cfg_path.read_text(encoding="utf-8"))
           ["behavior"]["presence"]["proactive_per_minute"] == 6)
@@ -108,7 +112,7 @@ def test_dry_run_and_full(tmp: Path):
         res = runner.run(root)
     out = buf.getvalue()
     check("full_applied", res["applied"] == ["0001_config_limits", "0002_memory_identity",
-                                             "0003_tool_dirs"], res)
+                                             "0003_tool_dirs", "0004_remove_pricing"], res)
     check("backup_copied", res["backup"] and (Path(res["backup"]) / "db" / "config.json").is_file()
           and (Path(res["backup"]) / "db" / "ggbot.db").is_file()
           and (Path(res["backup"]) / "tool" / "schedule" / "config.json").is_file(), res["backup"])
@@ -118,6 +122,8 @@ def test_dry_run_and_full(tmp: Path):
           and "message_format" not in cfg["models"]["chat"]["context"]
           and "max_writes_per_day" not in cfg["life"]
           and "max_per_subject" not in cfg["memory"]
+          and "pricing" not in cfg["models"]["chat"]
+          and "pricing" not in cfg["models"]["aux"]
           and cfg["web"]["token"] == "本机令牌", cfg)
     sched = json.loads(sched_path.read_text(encoding="utf-8"))
     check("sched_drop_and_levels", sched["min_interval_sec"] == 60 and sched["max_pending"] == 50
@@ -141,7 +147,7 @@ def test_dry_run_and_full(tmp: Path):
 
     ledger = runner.load_ledger(root)
     check("ledger_recorded", sorted(ledger["applied"]) ==
-          ["0001_config_limits", "0002_memory_identity", "0003_tool_dirs"]
+          ["0001_config_limits", "0002_memory_identity", "0003_tool_dirs", "0004_remove_pricing"]
           and all(v.get("checksum") for v in ledger["applied"].values()), ledger)
     buf = io.StringIO()
     with redirect_stdout(buf):

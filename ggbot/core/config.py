@@ -3,7 +3,7 @@
 config.json 实际结构（与文件保持一致）：
 - 顶层 appid / appsecret：QQ 机器人凭据
 - models：四个模型角色
-  - chat：主对话（OpenAI 兼容，含 request / pricing / context / 人设）
+  - chat：主对话（OpenAI 兼容，含 request / context / 人设）
   - aux：辅助聊天模型（记忆提炼/合并；留空继承 chat）
   - vision：识图（空字段继承 chat）
   - embedding：向量化（可选；不配置则记忆退回关键词检索）
@@ -81,13 +81,6 @@ ALLOWED_SETTINGS = [
     "models.vision.max_chars",
     "models.vision.max_tokens",
     "models.vision.timeout_sec",
-    "models.chat.pricing.currency",
-    "models.chat.pricing.input_per_mtok",
-    "models.chat.pricing.cached_input_per_mtok",
-    "models.chat.pricing.output_per_mtok",
-    "models.chat.pricing.peak_weekdays_only",
-    "models.chat.pricing.peak_hours",
-    "models.chat.pricing.off_peak_multiplier",
     "web.log_level",
 ]
 
@@ -113,7 +106,6 @@ DEFAULT_AUX = {
     "api_key": "",
     "model": "",
     "request": {},
-    "pricing": {},
 }
 DEFAULT_VISION = {
     "enabled": True,
@@ -157,7 +149,7 @@ def _as_number(cast, value):
 def coerce_setting(current, value):
     """按当前配置的类型校验/转换；不合法返回 _INVALID。
 
-    数值一律不接受负值：白名单里全是时长、条数、概率与单价，负数没有对应语义，
+    数值一律不接受负值：白名单里全是时长、条数、概率与比例，负数没有对应语义，
     而写进去的代价是运行期才炸（比如负的在线时长）。
     """
     if isinstance(current, bool):
@@ -172,7 +164,7 @@ def coerce_setting(current, value):
     elif isinstance(current, int):
         out = _as_number(int, value)
     elif isinstance(current, list):
-        # 列表型键（llm.request.stop / llm.pricing.peak_hours）：只接受字符串列表。
+        # 列表型键（models.chat.request.stop）：只接受字符串列表。
         # 否则一个字符串会被消费方当数组逐字符迭代，静默算出错误结果。
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             out = _INVALID
@@ -263,7 +255,7 @@ class Config:
             chat = models["chat"] = {}
             changed = True
         fill(chat, {"provider": "openai", "base_url": "", "api_key": "", "model": "",
-                    "system_prompt": "", "request": {}, "pricing": {}, "context": {}})
+                    "system_prompt": "", "request": {}, "context": {}})
         context = chat.setdefault("context", {})
         if not isinstance(context, dict):
             context = chat["context"] = {}
@@ -388,7 +380,7 @@ class Config:
 
         返回解析后的完整连接配置；以下情况返回 None（调用方回退主模型）：
         - enabled=false；
-        - 整个 aux 段没有任何显式内容（连接、request、pricing 都空）；
+        - 整个 aux 段没有任何显式内容（连接、request 都空）；
         - 继承主模型后仍缺 base_url / api_key / model。
         """
         a = (self.data.get("models") or {}).get("aux") or {}
@@ -397,7 +389,7 @@ class Config:
         chat = self.llm or {}
         explicit = any(str(a.get(k) or "").strip()
                        for k in ("base_url", "api_key", "model"))
-        explicit = explicit or bool(a.get("request")) or bool(a.get("pricing"))
+        explicit = explicit or bool(a.get("request"))
         if not explicit:
             return None
 
@@ -410,7 +402,7 @@ class Config:
         if not all(merged[k] for k in ("base_url", "api_key", "model")):
             logger.warning("辅助模型继承主模型后仍不完整，回退主模型")
             return None
-        for key in ("request", "pricing"):
+        for key in ("request",):
             base = chat.get(key) if isinstance(chat.get(key), dict) else {}
             extra = a.get(key) if isinstance(a.get(key), dict) else {}
             merged[key] = {**base, **extra}

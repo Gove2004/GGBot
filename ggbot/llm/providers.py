@@ -3,7 +3,7 @@
 provider 只负责“一次请求”的参数拼装与发送：
 
 - 不重试（主聊天 / 识图 / embedding 的重试策略不同，留在各自客户端层）；
-- 不写 usage/费用日志（由客户端层按自己的口径记账）；
+- 不写 usage 日志（由客户端层按自己的口径记账）；
 - 返回仍是 OpenAI 原始 response，业务层继续用 ``resp.choices[0].message``。
 
 将来接非 OpenAI 协议时，实现同样的 ``complete()`` / ``embed_batch()``

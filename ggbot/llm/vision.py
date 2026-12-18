@@ -10,11 +10,12 @@ import base64
 import logging
 import mimetypes
 import re
+import time
 from pathlib import Path
 
 from ggbot.core.runtime_stats import runtime
 from ggbot.llm.providers import build_chat_provider
-from ggbot.llm.usage import cost_value, format_cost, read_usage, session_extra
+from ggbot.llm.usage import read_usage, session_extra
 
 logger = logging.getLogger("ggbot.vision")
 
@@ -92,10 +93,6 @@ class VisionClient:
     def max_tokens(self) -> int:
         return self.cfg.vision["max_tokens"]
 
-    @property
-    def pricing(self) -> dict:
-        return self.cfg.llm.get("pricing") or {}
-
     def describe(self, path: Path | str, session: str | None = None) -> str | None:
         """同步调用（由调用方放进线程池）；返回纯文字描述，失败返回 None。"""
         if not self.enabled or self._provider is None:
@@ -126,9 +123,11 @@ class VisionClient:
             overrides["thinking"] = self.thinking
         for attempt in range(2):
             try:
+                t0 = time.perf_counter()
                 resp = self._provider.complete(messages, overrides=overrides)
+                elapsed_ms = int((time.perf_counter() - t0) * 1000)
                 text = self._clean((resp.choices[0].message.content or ""))
-                self._record(resp, session)
+                self._record(resp, session, elapsed_ms=elapsed_ms)
                 return text or None
             except Exception as e:  # noqa: BLE001
                 last_err = e
@@ -141,18 +140,15 @@ class VisionClient:
         text = re.sub(r"\s+", " ", (text or "").strip()).strip("\"'“”")
         return text[: self.max_chars]
 
-    def _record(self, resp, session: str | None) -> None:
-        """识图的 tokens/费用单独计一行；描述正文由「图片已识别」行输出，避免重复。"""
+    def _record(self, resp, session: str | None, elapsed_ms: int | None = None) -> None:
+        """识图的 tokens 单独计一行；描述正文由「图片已识别」行输出，避免重复。"""
         prompt, done, cached = read_usage(getattr(resp, "usage", None))
-        fee = cost_value(self.pricing, prompt, cached, int(done or 0)) if done is not None else None
-        runtime.llm(prompt, done, cached, fee, str(self.pricing.get("currency") or "¥"),
-                    vision=True)
-        cost = format_cost(self.pricing, fee)
+        runtime.llm(prompt, done, cached, vision=True, elapsed_ms=elapsed_ms)
         hit = (f"{cached}/{prompt} ({int(cached) * 100 // int(prompt)}%)"
                if cached is not None and prompt else "-")
-        logger.debug("识图 %s 请求 %s | 输出 %s | 命中 %s | 费用 %s",
+        logger.debug("识图 %s 请求 %s | 输出 %s | 命中 %s",
                      self.model,
                      prompt if prompt is not None else "-",
                      done if done is not None else "-",
-                     hit, cost or "-",
+                     hit,
                      extra={"session": session} if session else {})

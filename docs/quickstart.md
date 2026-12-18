@@ -56,7 +56,7 @@ Copy-Item db\config.example.json db\config.json
 
 四个模型角色（chat / aux / vision / embedding）都不绑定厂商：DeepSeek、OpenAI、通义、SiliconFlow、自建网关等只要兼容 OpenAI 接口，改对应 `base_url` / `api_key` / `model` 即可。`models.chat.request.thinking` 是 DeepSeek 扩展，不支持的厂商留空（不发该字段）。
 
-识图默认复用 `models.chat` 的连接与模型；如果聊天模型本身不支持图片输入，在 `models.vision.model` 里单独填多模态模型（DeepSeek 用 `deepseek-flash`）。收到图片时先由该模型生成一句描述，原文替换为 `[图片]（描述）` 入库再交给聊天模型，因此历史里能像普通文本一样检索；识图 tokens 与费用单独计入日志和启动统计，单价沿用 `models.chat.pricing`。四个角色的连接字段在面板「设置 → 模型接入」里改（api_key 只写不读，保存后不显示明文），连接参数需重启；行为字段仍热更新：`models.vision.*`（除 `base_url` / `api_key` / `provider`）与 `models.chat.pricing.*`（除 `peak_hours`）保存即生效，识图的模型、提示词、字数、max_tokens 每次识别现读，启动时关着的识图被面板打开后自动补建连接——只有 `models.vision.timeout_sec`（建连时固定）在面板上标了「需重启」。
+识图默认复用 `models.chat` 的连接与模型；如果聊天模型本身不支持图片输入，在 `models.vision.model` 里单独填多模态模型（DeepSeek 用 `deepseek-flash`）。收到图片时先由该模型生成一句描述，原文替换为 `[图片]（描述）` 入库再交给聊天模型，因此历史里能像普通文本一样检索；识图 tokens 单独计入日志和启动统计。四个角色的连接字段在面板「设置 → 模型接入」里改（api_key 只写不读，保存后不显示明文），连接参数需重启；行为字段仍热更新：`models.vision.*`（除 `base_url` / `api_key` / `provider`）保存即生效，识图的模型、提示词、字数、max_tokens 每次识别现读，启动时关着的识图被面板打开后自动补建连接——只有 `models.vision.timeout_sec`（建连时固定）在面板上标了「需重启」。
 
 ### 4. Tool 配置与素材
 

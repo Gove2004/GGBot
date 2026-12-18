@@ -13,7 +13,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
+import platform
 import secrets
+import shutil
+import socket
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -79,6 +84,51 @@ def _rel(path) -> str:
         return resolved.relative_to(BASE_DIR).as_posix()
     except ValueError:
         return resolved.as_posix()
+
+
+def _rss_bytes() -> int | None:
+    """当前进程常驻内存：Linux 读 /proc，Windows 走 psapi；拿不到返回 None。"""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _Counters(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi.GetProcessMemoryInfo.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(_Counters), wintypes.DWORD]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            counters = _Counters()
+            counters.cb = ctypes.sizeof(_Counters)
+            handle = kernel32.GetCurrentProcess()
+            if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                return int(counters.WorkingSetSize)
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+    try:
+        with open("/proc/self/status", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError):
+        return None
+    return None
 
 
 class Panel:
@@ -168,20 +218,93 @@ class Panel:
     # ---------- 运行环境摘要 ----------
 
     def env(self) -> dict:
-        """面板「运行环境」摘要：模型名、服务域名与相对路径，不含任何密钥。"""
+        """面板「运行环境」摘要：模型、进程、主机与路径，不含任何密钥。"""
+        from ggbot import __version__
+        from ggbot.core.storage_meta import DB_SCHEMA_VERSION
+
         cfg = self.cfg
         vision = cfg.vision
         embedding = cfg.embedding
+        web = getattr(cfg, "web_cfg", None) or {}
+        llm = getattr(cfg, "llm", None) or {}
+        aux = getattr(cfg, "aux", None)
+        aux_cfg = (getattr(cfg, "models", None) or {}).get("aux") or {}
+        if isinstance(aux, dict) and aux.get("model"):
+            aux_mode, aux_model = "custom", str(aux.get("model") or "")
+            aux_host = urlparse(str(aux.get("base_url") or "")).netloc or ""
+        elif aux_cfg.get("enabled") is False:
+            aux_mode, aux_model, aux_host = "disabled", "", ""
+        else:
+            aux_mode, aux_model, aux_host = "inherit", "", ""
+
+        log_file = getattr(cfg, "log_file", None)
+        log_bytes = 0
+        if log_file is not None:
+            try:
+                log_bytes = Path(log_file).stat().st_size
+            except OSError:
+                log_bytes = 0
+        cfg_path = getattr(cfg, "path", None)
+        memory_cfg = getattr(cfg, "memory", None) or {}
+        host = str(web.get("host") or "127.0.0.1")
+        port = int(web.get("port") or 11028)
+        token = str(web.get("token") or "").strip()
+
+        ex = self.executor
+        registry = getattr(ex, "registry", None) if ex is not None else None
+        tools = getattr(registry, "tools", None) or {}
+        tools_total = len(tools)
+        tools_enabled = sum(1 for t in tools.values() if t.is_enabled())
+
+        try:
+            disk = shutil.disk_usage(BASE_DIR)
+            disk_free, disk_total = disk.free, disk.total
+        except OSError:
+            disk_free, disk_total = None, None
+        try:
+            load_avg = list(os.getloadavg()) if hasattr(os, "getloadavg") else None
+        except OSError:
+            load_avg = None
+
         return {
+            "app_version": __version__,
             "chat_model": cfg.model or "-",
-            "chat_host": urlparse(str(cfg.llm.get("base_url") or "")).netloc or "-",
+            "chat_host": urlparse(str(llm.get("base_url") or "")).netloc or "-",
+            "chat_provider": str(llm.get("provider") or "openai"),
+            "aux_mode": aux_mode,
+            "aux_model": aux_model,
+            "aux_host": aux_host,
             "vision_model": vision["model"] if vision["enabled"] else "",
             "vision_host": urlparse(str(vision["base_url"] or "")).netloc or "",
             "memory_model": embedding["model"] if embedding["enabled"] else "",
             "memory_mode": "向量" if embedding["enabled"] else "关键词",
-            "log_level": str(cfg.web_cfg.get("log_level", "DEBUG")),
+            "memory_limit": memory_cfg.get("max_memories"),
+            "log_level": str(web.get("log_level", "DEBUG")),
+            "log_file": _rel(log_file) if log_file is not None else "",
+            "log_bytes": log_bytes,
             "presence_mode": str((getattr(cfg, "presence", None) or {}).get("mode") or "legacy"),
             "life_enabled": bool((getattr(cfg, "life", None) or {}).get("enabled")),
+            "os_name": platform.system() or "-",
+            "os_release": platform.release() or "",
+            "machine": platform.machine() or "-",
+            "python_version": platform.python_version(),
+            "python_impl": platform.python_implementation(),
+            "hostname": socket.gethostname() or "-",
+            "pid": os.getpid(),
+            "cpu_count": os.cpu_count() or 0,
+            "rss_bytes": _rss_bytes(),
+            "threads": threading.active_count(),
+            "load_avg": load_avg,
+            "disk_free_bytes": disk_free,
+            "disk_total_bytes": disk_total,
+            "root": str(BASE_DIR),
+            "config": _rel(cfg_path) if cfg_path is not None else "",
+            "web_bind": f"{host}:{port}",
+            "web_auth": bool(token),
+            "web_trust_proxy": bool(web.get("trust_proxy", False)),
+            "tools_total": tools_total,
+            "tools_enabled": tools_enabled,
+            "db_schema": DB_SCHEMA_VERSION,
             "db": _rel(cfg.db_path),
             "temp": _rel(cfg.temp_dir),
         }

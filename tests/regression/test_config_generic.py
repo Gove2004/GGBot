@@ -35,7 +35,7 @@ def test_defaults_fill(tmp: Path):
     assert set(saved["models"]) >= {"chat", "aux", "vision", "embedding"}
     assert cfg.llm.get("provider") == "openai"
     assert set(cfg.llm) >= {"provider", "base_url", "api_key", "model",
-                            "system_prompt", "request", "pricing", "context"}
+                            "system_prompt", "request", "context"}
     assert "message_format" not in cfg.context, cfg.context
     assert "max_writes_per_day" not in cfg.life
     print("[PASS] missing keys backfilled to current shape")

@@ -16,18 +16,6 @@
         "stop": [],
         "thinking": ""
       },
-      "pricing": {
-        "currency": "¥",
-        "input_per_mtok": 2,
-        "cached_input_per_mtok": 0.04,
-        "output_per_mtok": 8,
-        "peak_hours": [
-          "09:00-12:00",
-          "14:00-18:00"
-        ],
-        "peak_weekdays_only": true,
-        "off_peak_multiplier": 0.5
-      },
       "context": {
         "max_history_messages": 1024,
         "history_slide_ratio": 0.5,
@@ -43,8 +31,7 @@
       "base_url": "",
       "api_key": "",
       "model": "",
-      "request": {},
-      "pricing": {}
+      "request": {}
     },
     "vision": {
       "enabled": true,

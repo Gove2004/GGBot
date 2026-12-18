@@ -12,6 +12,7 @@ import time
 class RuntimeStats:
     def __init__(self) -> None:
         self.started_at = time.time()
+        self.last_activity_ts = self.started_at
         self._lock = threading.Lock()
         self._sessions: set[str] = set()
         self.received = 0
@@ -22,27 +23,34 @@ class RuntimeStats:
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.cached_tokens = 0
-        self.cost = 0.0
-        self.priced = False
-        self.currency = "¥"
+        self.llm_total_ms = 0
+        self.llm_timed_calls = 0
+        self.llm_last_ms: int | None = None
+        self.llm_max_ms = 0
+
+    def _touch(self) -> None:
+        self.last_activity_ts = time.time()
 
     def inbound(self, session_id: str | None) -> None:
         with self._lock:
             self.received += 1
             if session_id:
                 self._sessions.add(session_id)
+            self._touch()
 
     def outbound(self) -> None:
         with self._lock:
             self.sent += 1
+            self._touch()
 
     def tool(self) -> None:
         with self._lock:
             self.tool_calls += 1
+            self._touch()
 
     def llm(self, prompt: int | None, completion: int | None,
-            cached: int | None, cost: float | None, currency: str,
-            vision: bool = False) -> None:
+            cached: int | None, vision: bool = False,
+            elapsed_ms: int | None = None) -> None:
         with self._lock:
             self.llm_calls += 1
             if vision:
@@ -50,19 +58,22 @@ class RuntimeStats:
             self.prompt_tokens += max(0, int(prompt or 0))
             self.completion_tokens += max(0, int(completion or 0))
             self.cached_tokens += max(0, int(cached or 0))
-            if cost is not None:
-                self.cost += float(cost)
-                self.priced = True
-            if currency:
-                self.currency = currency
+            if elapsed_ms is not None:
+                ms = max(0, int(elapsed_ms))
+                self.llm_total_ms += ms
+                self.llm_timed_calls += 1
+                self.llm_last_ms = ms
+                self.llm_max_ms = max(self.llm_max_ms, ms)
+            self._touch()
 
     def snapshot(self) -> dict:
         with self._lock:
             tokens = self.prompt_tokens + self.completion_tokens
-            cost_text = "-"
-            if self.priced:
-                cost_text = f"{self.currency}{self.cost:.6f}".rstrip("0").rstrip(".")
+            avg_ms = (round(self.llm_total_ms / self.llm_timed_calls)
+                      if self.llm_timed_calls else None)
             return {
+                "started_at": int(self.started_at),
+                "last_activity_ts": int(self.last_activity_ts),
                 "uptime_sec": int(time.time() - self.started_at),
                 "sessions": len(self._sessions),
                 "received": self.received,
@@ -74,9 +85,9 @@ class RuntimeStats:
                 "completion_tokens": self.completion_tokens,
                 "cached_tokens": self.cached_tokens,
                 "tokens": tokens,
-                "cost": round(self.cost, 6),
-                "cost_text": cost_text,
-                "currency": self.currency,
+                "llm_avg_ms": avg_ms,
+                "llm_last_ms": self.llm_last_ms,
+                "llm_max_ms": self.llm_max_ms if self.llm_timed_calls else None,
             }
 
 
