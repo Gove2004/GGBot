@@ -93,7 +93,7 @@
 | 机制 | 配置 | 说明 |
 |---|---|---|
 | 调度模式 | `presence.mode`（默认 `window`） | `window`：一个进程只有一个全局在线窗口，会话排队；`legacy`：回到逐会话上下线倒计时 |
-| 立即开窗 | `presence.wake_on_at_message` / `wake_on_private` / `wake_on_name` + `self_names` / 任务到点 | @ 本机器人、私聊消息、正文喊名字（默认「童心然」）、日程到点都会立即开窗；名字列表留空 = 不认名字，只认 @ |
+| 立即开窗 | `presence.wake_on_at_message` / `wake_on_private` / `wake_on_name` + `self_names` / 任务到点 | @ 本机器人、私聊消息、正文喊名字（默认「童心然」）、日程到点都会立即开窗；名字列表留空 = 不认名字，只认 @。日程到点不直接抢一轮，而是把任务触发排进窗口队列，优先于积压批次、与消息批次串行 |
 | 窗口时长 | `presence.online_window_min`（默认 1）/ `online_extend_per_turn_min`（默认 1）/ `online_max_min`（默认 60） | 开窗初始 1 分钟；每完成一次**会话回复**（真发出去一条）延长 1 分钟；单次开窗最长 60 分钟。不是每条消息都续，也不是每次模型请求都续 |
 | 自然唤醒 | `presence.wake_interval_min`（默认 60） | 离线时普通消息只入库；每隔 60 分钟尝试开一次窗。生成/读取预写日记后若处于睡眠时段，这次跳过 |
 | 会话轮转 | `presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec`（默认 5 / 10） | 窗口内每轮只处理一个会话，处理完随机等 5–10 秒再挑下一个；同一会话不并发 |
@@ -103,7 +103,7 @@
 | 分段发送 | `reply.segment_gap_sec` | 正文通道遇到换行自动拆成多条，按间隔逐条发送（msg_seq 递增） |
 | legacy 作息 | `presence.online_duration_sec`（默认 60）/ `offline_interval_sec`（默认 600）/ `renew_on_reply` + `renew_per_reply_sec` / `renew_max_sec` | 只在 `mode=legacy` 下生效：每会话独立定时上下线，每真发出一条消息续期 `renew_per_reply_sec`，本轮累计封顶 `renew_max_sec`；`start_online` 仍控制重启后首条消息是否直接上线 |
 
-> **一个窗口，多个会话**：window 模式下进程只有一个在线窗口，所有群 / 私聊的待处理消息进同一张队列表。挑会话的顺序是：有 @ 或私聊的会话优先（P0），其次是最近 24 小时有过消息的（P1），最后是更旧的（P2）；同优先级里优先挑最久没被服务的。窗口到期时如果还有 @ / 私聊没轮到，5 秒后再开，不等下一个整点。
+> **一个窗口，多个会话**：window 模式下进程只有一个在线窗口，所有群 / 私聊的待处理消息进同一张队列表。挑会话的顺序是：有 @ 或私聊的会话优先（P0），其次是最近 24 小时有过消息的（P1），最后是更旧的（P2）；同优先级里优先挑最久没被服务的。窗口到期时如果还有 @ / 私聊 / 排队任务没轮到，5 秒后再开，不等下一个整点。日程到点的任务触发排在同一个消费者里、优先于积压批次，同一时刻仍只有一个回合在跑（不会与消息批次并发抢锚点）。所有触发最终都收成一份 `TurnTrigger`（`presence/trigger.py`），经 `TurnDecider.run` 走同一条 `open_turn → 组上下文 → agent_loop → 落账` 路径。
 >
 > legacy 模式下每个会话才是独立状态机：私聊被@只唤醒私聊，A 群唤醒不影响 B 群；两套模式共用同一个出站、上下文和记忆层，只是“什么时候处理”的调度不同。
 
@@ -113,8 +113,8 @@
 stateDiagram-v2
     [*] --> offline
     offline --> offline: 普通消息只入库（按会话挂 waiting）
-    offline --> online: @ / 私聊 / 喊名字 / 任务到点（立即）<br/>或唤醒间隔到期（默认 60min；睡眠时段跳过）
-    online --> online: 每 5–10s 挑一个会话 → 读≤8 条 → 回复闸门 → LLM 决策<br/>真发出回复则窗口 +1min（封顶 60min）
+    offline --> online: @ / 私聊 / 喊名字 / 任务到点（排进队列）<br/>或唤醒间隔到期（默认 60min；睡眠时段跳过）
+    online --> online: 每 5–10s 挑一件活（先排队的任务触发，再挑会话）→ 读≤30 条 → 回复闸门 → LLM 决策<br/>真发出回复则窗口 +1min（封顶 60min）
     online --> offline: 窗口到期
     offline --> online: 到期时仍有 @ / 私聊积压 → 5s 后再开
 ```

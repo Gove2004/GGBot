@@ -1,13 +1,14 @@
-"""发言决策：一批消息摆在这儿，决定说不说、怎么说、说完记什么账。
+"""发言决策：所有触发都收成一份 TurnTrigger，走同一条回合路径。
 
-三条路径共用同一条出站（outbox）：
-- process_batch：在线窗口聚合好的一批；
-- reply_now：被@唤醒，单条直接回；
-- run_schedule：日程到点，没有本轮消息也要能跑（模型自己查、自己比、自己决定说什么）。
+触发源（谁来开口）：
+- 在线窗口聚合好的一批消息（process_batch）；
+- 被@/喊名/私聊唤醒的单条消息（reply_now，legacy 模式用）；
+- 日程到点，没有本轮消息也要能跑（run_schedule，window 模式进窗口队列，legacy 直接提交）。
 
-三条都是 outbox.open_turn（有锚点走被动回复，没锚点才问过主动频控闸门）→
-上下文组装 + agent 循环（模型自己决定说还是调 silence）→ 把结果记回 messages 的
-reply_state → outbox.commit_turn 落锚点序号与频控计数。
+不管哪种，执行都只有 run(trigger) 这一条：
+会话锁 → outbox.open_turn（有锚点走被动回复，没锚点先过主动频控闸门）→ 权限主体解析 →
+上下文组装 + agent 循环（模型自己决定说还是调 silence）→ 落账（messages.reply_state /
+outbox.commit_turn 锚点序号与频控计数）→ 返回 TurnStatus。
 作息的记账挂在出站 ctx 上，当场发生：真发出去一条就续一次期（本轮累计封顶），
 向模型发一次请求只保命不续期，见 _open_turn。
 """
@@ -23,6 +24,7 @@ from ggbot.core.storage import REPLY_ANSWERED, REPLY_FAILED, REPLY_SKIPPED
 from ggbot.util.session import session_label
 
 from ggbot.core.presence.state import SessionState
+from ggbot.core.presence.trigger import TurnKind, TurnStatus, TurnTrigger
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -47,7 +49,82 @@ class TurnDecider:
             self._session_locks[sid] = lock
         return lock
 
-    # ---------- 三条发言路径 ----------
+    # ---------- 统一回合 ----------
+
+    async def run(self, trigger: TurnTrigger, st: SessionState | None = None) -> TurnStatus:
+        """执行一场回合。三条触发入口最终都落到这里，记账口径只此一份。"""
+        sid = trigger.sid
+        label = session_label(sid)
+        rid = 0
+        if trigger.kind is TurnKind.SCHEDULE:
+            # 日程到点没有触发者，权限主体是当初排下它的人，不是模型
+            rid = int((trigger.schedule or {}).get("id") or 0)
+            actor = await asyncio.to_thread(
+                self.perms.resolve, (trigger.schedule or {}).get("owner"),
+                (trigger.schedule or {}).get("owner_name"))
+            if actor["level"] <= 0:
+                logger.warning("日程 #%d 跑不了：创建者权限为禁止", rid, extra={"session": label})
+                return TurnStatus.DENIED
+        elif not trigger.msgs:
+            return TurnStatus.SILENCE
+        async with self._lock_for(sid):
+            ctx, blocked = self._open_turn(sid, trigger.msgs, st)
+            if ctx is None:
+                if trigger.kind is TurnKind.SCHEDULE:
+                    logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
+                else:
+                    logger.debug("在线普通消息批次跳过回复（%s）%d 条", blocked, len(trigger.msgs),
+                                 extra={"session": label})
+                return TurnStatus.BLOCKED
+            return await self._execute(trigger, ctx)
+
+    async def _execute(self, trigger: TurnTrigger, ctx: dict) -> TurnStatus:
+        """跑完 agent 循环并按结果落账。任何失败只落状态，不向上抛。
+
+        结果只看两件事：回合里有没有真的发出去（ctx.sent_any，正文或媒体都算），
+        以及有没有工具报错。没发出去也没报错 = 模型选择沉默/没话可说。
+        续期不在这里补记——发出去那一下由 ctx 上的钩子当场记。
+        """
+        sid = trigger.sid
+        label = session_label(sid)
+        ids = trigger.msg_ids
+        n = len(trigger.msgs)
+        is_sched = trigger.kind is TurnKind.SCHEDULE
+        rid = int((trigger.schedule or {}).get("id") or 0) if is_sched else 0
+        try:
+            await self._agent_loop(sid, trigger.msgs, ctx, schedule=trigger.schedule)
+        except Exception as e:  # noqa: BLE001
+            if is_sched:
+                logger.warning("日程 #%d 执行失败: %s", rid, e, extra={"session": label})
+            else:
+                logger.warning("回复生成失败 n=%d: %s", n, e, extra={"session": label})
+            # 失败前已成功发出的段落要落锚点进度，避免下一轮复用同一个 msg_seq
+            await asyncio.to_thread(self.outbox.commit_anchor, sid, ctx)
+            if ids:
+                await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
+            return TurnStatus.ERROR
+        if ctx.get("sent_any"):
+            if ids:
+                await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_ANSWERED)
+            await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
+            return TurnStatus.SENT
+        if ctx.get("tool_error"):
+            if is_sched:
+                logger.warning("日程 #%d 工具执行失败: %s", rid, ctx["tool_error"],
+                               extra={"session": label})
+            elif ctx.get("passive"):
+                logger.warning("工具执行失败 n=%d: %s", n, ctx["tool_error"], extra={"session": label})
+            else:
+                logger.warning("主动回复失败 n=%d（群主需开启「机器人主动在群聊内发言」）: %s",
+                               n, ctx["tool_error"], extra={"session": label})
+            if ids:
+                await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
+            return TurnStatus.ERROR
+        if ids:
+            await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_SKIPPED)
+        return TurnStatus.SILENCE
+
+    # ---------- 三条触发入口（薄封装，保留原签名） ----------
 
     async def process_batch(self, msgs: list[dict], st: SessionState | None = None) -> bool:
         """在线批次：聚合成一轮决策，先试被动回复，回不去才看主动闸门。
@@ -56,65 +133,23 @@ class TurnDecider:
         主动发送受平台 20 条/分钟、1000 条/天（群主需开启「机器人主动在群聊内发言」）
         与本地 proactive_per_minute/proactive_per_day 约束，被闸门拦下则本轮不回复。
         """
-        sid = msgs[-1].get("session_id") or ""
-        async with self._lock_for(sid):
-            ctx, blocked = self._open_turn(sid, msgs, st)
-            if ctx is None:
-                label = st.label if st else session_label(sid)
-                logger.debug("在线普通消息批次跳过回复（%s）%d 条", blocked, len(msgs),
-                             extra={"session": label})
-                return False
-            return await self._run_turn(msgs, ctx)
+        return await self.run(TurnTrigger.for_messages(msgs), st) == TurnStatus.SENT
 
     async def reply_now(self, inbound: dict, st: SessionState | None = None) -> bool:
         """唤醒即时回复：单条消息直接走一个回合。"""
-        sid = inbound.get("session_id") or ""
-        async with self._lock_for(sid):
-            ctx, _blocked = self._open_turn(sid, [inbound], st)
-            if ctx is None:
-                return False
-            return await self._run_turn([inbound], ctx)
+        return await self.run(TurnTrigger.for_messages([inbound], reason="wake"), st) == TurnStatus.SENT
 
     async def run_schedule(self, sid: str, schedule: dict,
                            st: SessionState | None = None) -> str:
-        """日程到点：跑一个完整回合，返回这一场的结果状态（巡检按它落账）。
+        """日程到点：跑一个完整回合，返回 sent / silence / blocked / error / denied。
 
         - sent：真发出去了（正文或媒体都算）；
         - silence：模型跑完了但判断没什么可说（数据没变就不吵人），同样算跑过一场；
         - blocked：锚点用尽且主动被闸门拦下，这一场什么都没做，下一轮再试；
         - error：生成失败或工具报错，由调用方记失败次数；
         - denied：创建者权限已降为禁止，这条日程再也跑不了。
-
-        权限主体是**当初排下这条日程的人**，不是模型：日程里要调什么工具，按他的等级校验。
         """
-        label = session_label(sid)
-        rid = int(schedule.get("id") or 0)
-        actor = await asyncio.to_thread(self.perms.resolve, schedule.get("owner"),
-                                        schedule.get("owner_name"))
-        if actor["level"] <= 0:
-            logger.warning("日程 #%d 跑不了：创建者权限为禁止", rid, extra={"session": label})
-            return "denied"
-        async with self._lock_for(sid):
-            ctx, blocked = self._open_turn(sid, [], st)
-            if ctx is None:
-                logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked,
-                             extra={"session": label})
-                return "blocked"
-            try:
-                await self._agent_loop(sid, [], ctx, schedule=schedule)
-            except Exception as e:  # noqa: BLE001
-                logger.warning("日程 #%d 执行失败: %s", rid, e, extra={"session": label})
-                # 已经发出去的那几段仍要推进锚点，否则下一轮从旧 seq 重发撞平台
-                await asyncio.to_thread(self.outbox.commit_anchor, sid, ctx)
-                return "error"
-            if ctx.get("sent_any"):
-                await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
-                return "sent"
-            if ctx.get("tool_error"):
-                logger.warning("日程 #%d 工具执行失败: %s", rid, ctx["tool_error"],
-                               extra={"session": label})
-                return "error"
-            return "silence"
+        return str(await self.run(TurnTrigger.for_schedule(sid, schedule), st))
 
     # ---------- 出站与回合 ----------
     def _open_turn(self, sid: str, msgs: list[dict],
@@ -136,45 +171,11 @@ class TurnDecider:
         target, scene = self.outbox.target_for(sid)
         return m.get("target") or target, m.get("scene") or scene
 
-    async def _run_turn(self, msgs: list[dict], ctx: dict) -> bool:
-        """跑一个回合并把结果记账。任何失败只落状态，不向上抛（免得单条失效群打崩整轮积压）。
-
-        结果只看两件事：回合里有没有真的发出去（ctx.sent_any，正文或媒体都算），
-        以及有没有工具报错。没发出去也没报错 = 模型选择沉默/没话可说。
-        续期不在这里补记——发出去那一下由 ctx 上的钩子当场记。
-        """
-        sid = ctx["session_id"]
-        label = session_label(sid)
-        ids = [m["msg_id"] for m in msgs if m.get("msg_id")]
-        try:
-            await self._agent_loop(sid, msgs, ctx)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("回复生成失败 n=%d: %s", len(msgs), e, extra={"session": label})
-            # 失败前已成功发出的段落要落锚点进度，避免下一轮复用同一个 msg_seq
-            await asyncio.to_thread(self.outbox.commit_anchor, sid, ctx)
-            await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
-            return False
-        if ctx.get("sent_any"):
-            await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_ANSWERED)
-            await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)
-            return True
-        if ctx.get("tool_error"):
-            if ctx.get("passive"):
-                logger.warning("工具执行失败 n=%d: %s", len(msgs), ctx["tool_error"],
-                               extra={"session": label})
-            else:
-                logger.warning("主动回复失败 n=%d（群主需开启「机器人主动在群聊内发言」）: %s",
-                               len(msgs), ctx["tool_error"], extra={"session": label})
-            await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
-            return False
-        await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_SKIPPED)
-        return False
-
     async def _agent_loop(self, sid: str, msgs: list[dict], ctx: dict,
                           schedule: dict | None = None) -> str:
         """组装上下文并交给 agent 循环：模型写正文、调工具，实际发送由运行时完成。"""
         if schedule is not None:
-            # 日程到点没有触发者，权限主体是当初排下它的人（run_schedule 已先校验过等级）
+            # 日程到点没有触发者，权限主体是当初排下它的人（run 已先校验过等级）
             actor = await asyncio.to_thread(
                 self.perms.resolve, schedule.get("owner"), schedule.get("owner_name"))
         else:

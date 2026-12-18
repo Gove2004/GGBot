@@ -11,6 +11,7 @@ import logging
 import random
 import re
 import time
+from collections import deque
 from datetime import datetime
 
 from ggbot.core.runtime_stats import runtime
@@ -18,6 +19,7 @@ from ggbot.core.storage import REPLY_SKIPPED
 from ggbot.util.session import session_label
 
 from ggbot.core.presence import day_script
+from ggbot.core.presence.trigger import TurnStatus, TurnTrigger
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -49,6 +51,12 @@ class WindowOrchestrator:
         self._last_served: dict[str, float] = {}
         self._priority: dict[str, str] = {}
         self._last_sid = ""
+        # 任务触发与消息批次共用这一条队列：任务到点不再绕过窗口抢一轮，
+        # 而是排进来由同一个消费者按 P0 优先处理。元素是 (TurnTrigger, Future)。
+        self._task_queue: deque[tuple[TurnTrigger, asyncio.Future]] = deque()
+        # 同一时刻只允许一个回合在跑：tick 的定时巡检与 run_schedule 的即时泵
+        # 可能同时来推，之前 window 模式靠「tick 单飞」保证串行，队列化后要显式加锁。
+        self._serve_lock = asyncio.Lock()
         # 当天预写日记只 ensure 一次：每拍（2 秒）都查一遍 list_day_plans + meta 是白跑，
         # 而且计划行万一缺失，那一拍会顺手写一次库。失败不记账，下一拍照样重试。
         self._day_ensured = ""
@@ -116,6 +124,8 @@ class WindowOrchestrator:
             return False
 
     def _has_urgent(self) -> bool:
+        if self._task_queue:
+            return True
         try:
             rows = self.storage.backlog_sessions()
         except Exception:  # noqa: BLE001
@@ -219,6 +229,14 @@ class WindowOrchestrator:
         await self._serve_one()
 
     async def _serve_one(self) -> None:
+        async with self._serve_lock:
+            await self._serve_one_locked()
+
+    async def _serve_one_locked(self) -> None:
+        """队列里先取任务触发（P0，FIFO），没有才从积压里挑一个会话跑批次。"""
+        if self._task_queue:
+            await self._serve_task_locked()
+            return
         rows = await asyncio.to_thread(self.storage.backlog_sessions)
         if not rows:
             self._next_action = time.monotonic() + 5
@@ -248,6 +266,26 @@ class WindowOrchestrator:
         lo = float(self.p.get("session_turn_gap_min_sec", 5) or 5)
         hi = float(self.p.get("session_turn_gap_max_sec", 10) or 10)
         self._next_action = time.monotonic() + random.uniform(min(lo, hi), max(lo, hi))
+
+    async def _serve_task_locked(self) -> None:
+        """跑队列头那份任务触发（已是 TurnTrigger），结果写回调用方的 Future。"""
+        trigger, fut = self._task_queue.popleft()
+        if fut.cancelled():
+            return
+        sid = trigger.sid
+        self._last_sid = sid
+        self._last_served[sid] = time.monotonic()
+        try:
+            status = await self.decision.run(trigger, None)
+        except Exception as e:  # noqa: BLE001 - 单场任务炸了不能让队列卡死
+            logger.warning("任务回合执行失败: %s", e, extra={"session": session_label(sid)})
+            status = TurnStatus.ERROR
+        if not fut.done():
+            fut.set_result(str(status))
+        if status == TurnStatus.SENT:
+            self._extend()
+        if not await asyncio.to_thread(self.storage.count_backlog, sid):
+            self._priority.pop(sid, None)
 
     def _pick(self, rows: list[dict]) -> str:
         recent_cut = time.time() - 24 * 3600
@@ -301,9 +339,24 @@ class WindowOrchestrator:
     async def forget_session(self, sid: str) -> None:
         self._priority.pop(sid, None)
         self._last_served.pop(sid, None)
+        self._drop_tasks(sid, TurnStatus.BLOCKED)
 
     async def stop(self) -> None:
+        # 停机时把还在排队的任务触发以 blocked 交回去：巡检那边会释放租约，重启后重试，
+        # 而不是让调用方一直等到 max_runtime_sec 超时被记成失败。
+        self._drop_tasks(None, TurnStatus.BLOCKED)
         self._priority.clear()
+
+    def _drop_tasks(self, sid: str | None, status: TurnStatus) -> None:
+        """把（指定会话的）排队任务触发摘掉，并把结果交回等待中的调用方。"""
+        kept: deque[tuple[TurnTrigger, asyncio.Future]] = deque()
+        for trig, fut in self._task_queue:
+            if sid is not None and trig.sid != sid:
+                kept.append((trig, fut))
+                continue
+            if not fut.done():
+                fut.set_result(str(status))
+        self._task_queue = kept
 
     async def go_online_with_backlog(self, st=None) -> None:
         await self.open("scheduled")
@@ -312,12 +365,23 @@ class WindowOrchestrator:
         ids = self.storage.list_backlog_ids(sid, exclude_msg_id)
         return self.storage.mark_backlog_read(ids)
 
+    async def submit(self, trigger: TurnTrigger) -> str:
+        """把一份触发排进窗口队列并等它跑完。任务到点与消息共用这一条队伍。"""
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        self._task_queue.append((trigger, fut))
+        await self.open("task", trigger.sid)
+        self._next_action = min(self._next_action, time.monotonic())
+        while not fut.done():
+            async with self._serve_lock:
+                if fut.done():
+                    break
+                await self._serve_one_locked()
+        return fut.result()
+
     async def run_schedule(self, sid: str, schedule: dict) -> str:
-        await self.open("schedule", sid)
-        state = await self.decision.run_schedule(sid, schedule, None)
-        if state == "sent":
-            self._extend()
-        return state
+        """日程到点 → 排进窗口队列（reason=task），由同一个消费者跑完整回合。"""
+        return await self.submit(TurnTrigger.for_schedule(sid, schedule))
 
     # ---------- 面板 ----------
 

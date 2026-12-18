@@ -181,11 +181,12 @@ async def _window() -> None:
     assert pm.inbound._gate("group:G", [{"content": "嗯", "ts": "2026-12-01 10:00:00"}])
     assert not pm.inbound._gate("group:G", [{"content": "嗯", "is_at": True,
                                              "ts": "2026-12-01 10:00:00"}])
-    # 日程到点也开窗并续期
+    # 日程到点也开窗并续期（window 模式走统一队列：run_schedule 排队 → 同一个消费者跑 decision.run）
     pm.inbound._state = "offline"
-    pm.decision.run_schedule = lambda sid, schedule, st=None: asyncio.sleep(0, result="sent")
+    pm.decision.run = lambda trigger, st=None: asyncio.sleep(0, result="sent")
     await pm.run_schedule("group:G", {"id": 1, "content": "到点看看"})
     assert pm.inbound.window_online
+    assert pm.inbound._reason == "task"
     storage.close()
     shutil.rmtree(root, ignore_errors=True)
 
