@@ -76,7 +76,7 @@ async def main():
     check("timeline_order", order, list(range(order[0], order[0] + 5)))
     check("tail_is_current_session", "A-2" in contents[-2], True)
     check("no_repeat_when_tail_current", sum("A-2" in c for c in contents), 1)
-    check("no_repeat_hint", any("便于衔接" in c for c in contents), False)
+    check("no_repeat_hint", any("【便于衔接】下面是当前会话" in c for c in contents), False)
     st.close()
 
     # ---------- 场景二：别群消息排在当前会话之后 → 尾部重复当前会话最近一段 ----------
@@ -99,7 +99,7 @@ async def main():
             "content": "新消息", "ts": "2026-11-30 00:14:00", "msg_id": "cur2"}
     asm2 = await ctx2.assemble(sid_x, [cur2], overflow=0)
     contents2 = [m["content"] for m in asm2.messages]
-    hint_at = next(i for i, c in enumerate(contents2) if "便于衔接" in c)
+    hint_at = next(i for i, c in enumerate(contents2) if "【便于衔接】下面是当前会话" in c)
     check("tail_scene_last_history_is_other", "Y-2" in contents2[hint_at - 1], True)
     check("tail_repeat_has_hint", True, True)
     check("tail_repeat_current_repeated",

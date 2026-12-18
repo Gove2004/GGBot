@@ -1,7 +1,8 @@
 """AI 请求装置：OpenAI 兼容的 Chat Completions（openai SDK）。
 
 - base_url / model / api_key 全部取自 config.json 的 llm 段，不绑定具体厂商
-- request 子对象按服务商支持取舍（thinking 属于 DeepSeek 扩展，配置了才会透传）
+- request 子对象按服务商支持取舍（temperature/top_p/max_tokens/stop 原样透传；
+  thinking 按厂商映射：Agnes 用 chat_template_kwargs.enable_thinking，其余走 extra_body.thinking）
 - 内置重试（网络抖动退避）
 """
 

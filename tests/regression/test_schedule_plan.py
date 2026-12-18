@@ -80,7 +80,7 @@ def test_context_injects_plan_once() -> None:
     assert str(sys_msgs[0]["msg_id"]).startswith("sched:"), sys_msgs[0]
     asyncio.run(once())
     assert len(st.get_recent_messages(SYSTEM_SESSION_ID, 10)) == 1, "同一块只记一次"
-    # 系统记录不进模型历史：只在 start 注入一次，不和历史重复
+    # 系统记录不进模型历史：只在最后一条 user 里注入一次，不和历史重复
     assert text.count("|系统#0000|日程状态|") == 1, text
     st.close()
 

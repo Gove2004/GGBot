@@ -63,6 +63,7 @@ class ChatProvider:
         self.role = role
         self.provider = _provider_name(spec)
         self.model = str(spec.get("model") or "").strip()
+        self.base_url = str(spec.get("base_url") or "").strip()
         request = spec.get("request")
         self.request = dict(request) if isinstance(request, dict) else {}
         self.timeout = timeout
@@ -80,16 +81,25 @@ class ChatProvider:
         kwargs: dict = {"model": model, "messages": messages, "stream": False}
         for key in ("temperature", "top_p", "max_tokens", "stop"):
             val = req.get(key)
-            if val is not None:
-                kwargs[key] = val
+            if val is None or (key == "stop" and not val):
+                continue
+            kwargs[key] = val
         if tools:
             kwargs["tools"] = tools
         if tool_choice:
             kwargs["tool_choice"] = tool_choice
-        # thinking：OpenAI 兼容层通过 extra_body 传递（enabled / disabled）
+        # thinking：按厂商各自的兼容字段传，配置了才会透传
+        # - Agnes：chat_template_kwargs.enable_thinking（true / false）
+        # - 其它 OpenAI 兼容网关（DeepSeek 等）：extra_body.thinking = {type}
         thinking = req.get("thinking")
         if thinking:
-            kwargs["extra_body"] = {"thinking": {"type": thinking}}
+            is_agnes = "agnes" in f"{model} {self.base_url}".lower()
+            if is_agnes:
+                kwargs["extra_body"] = {
+                    "chat_template_kwargs": {"enable_thinking": thinking == "enabled"}
+                }
+            else:
+                kwargs["extra_body"] = {"thinking": {"type": thinking}}
         return kwargs
 
     def complete(self, messages: list, *, tools=None, tool_choice=None,

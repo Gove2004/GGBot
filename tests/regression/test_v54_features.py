@@ -77,8 +77,9 @@ async def _pipe_context() -> None:
     assistant = [m for m in asm.messages if m["role"] == "assistant"]
     assert assistant and assistant[-1]["content"] == "旧回答", assistant
     assert "|系统#0000|日程状态|" in text, text
-    # 日记是 start 时注入的独立消息，排在历史前，但不是历史记录
-    assert text.index("|系统#0000|日程状态|") < text.index("旧消息"), text
+    # 日记是每轮会变的动态状态，拼在最后一条 user 里（稳定历史在前，缓存前缀才不会被截断）
+    assert text.index("|系统#0000|日程状态|") > text.index("旧消息"), text
+    assert "|系统#0000|日程状态|" in asm.messages[-1]["content"], asm.messages[-1]
     # 同一条日程要落进系统会话，重复组装不能重复记录
     sys_msgs = st.get_recent_messages(SYSTEM_SESSION_ID, 10)
     assert len(sys_msgs) == 1, sys_msgs

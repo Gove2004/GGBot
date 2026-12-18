@@ -1,7 +1,9 @@
-"""上下文组装：一次请求 = 全量工具列表 + 静态人设 + 全局合并历史（带时间/群/用户标签）+ 新消息。
+"""上下文组装：一次请求 = 全量工具列表 + 静态人设 + 全局合并历史（带时间/群/用户标签）+ 本轮输入。
 
-前两段所有会话逐字节相同，是厂商上下文缓存的前缀；历史是一条跨会话追加式时间线（同样保前缀），
-新消息每轮都换，排在最后。最后一段有两种：群友发来的新消息，或日程到点的指令。
+请求顺序就是缓存顺序（参考 Prompt 缓存：稳定在前、变化在后）：
+- 工具列表与首条 system（人设）所有会话逐字节相同，是跨请求复用的前缀；
+- 历史是一条跨会话追加式时间线，不重写旧消息；
+- 当前状态（预写日记）、日程到点、新消息、本轮时间都只落在最后一条 user 里，每轮只换尾巴。
 长期记忆不在这里自动注入——模型要回忆时自己调 `memory_search`，上下文里只留对话本身。
 这里只负责"拼出发给模型的 messages"，不决定发不发消息、也不动数据库里的状态。
 """
@@ -299,15 +301,14 @@ class ContextBuilder:
                 messages.append({"role": "assistant",
                                  "content": f"[{stamp}] [{where}] [我] {h['content']}"})
 
-        # v5.5：每次组装上下文时，在 start 注入一条独立消息（不写入历史表、不占历史窗口），
-        # 格式 `时间|系统#0000|日程状态|事件`；同时把它记进系统会话，面板里可以回看。
+        # v5.6：当前预写日记块是每轮会变的动态状态，不再插在历史前（会截断缓存前缀），
+        # 改为和日程/新消息一起拼进最后一条 user；系统会话记录仍照写，面板可回看。
         block, life = self.life_snapshot()
         if life:
             try:
                 await asyncio.to_thread(self._record_life, block, life)
             except Exception:  # noqa: BLE001 - 记录失败不能拖垮本轮回复
                 logger.warning("系统会话记录日程失败", exc_info=True)
-            messages.append({"role": "system", "content": life})
         for h in display:
             add_line(h)
         if display and display[-1].get("session_id") != sid:
@@ -316,12 +317,15 @@ class ContextBuilder:
                 messages.append({"role": "system", "content": tail_bridge(session_label(sid))})
                 for h in recent:
                     add_line(h)
+        tail_parts: list[str] = []
+        if life:
+            tail_parts.append("【当前状态】系统标注，不是群友消息：\n" + life)
         if schedule:
-            tail = SCHEDULE_BLOCK + fmt_schedule(schedule)
+            tail_parts.append(SCHEDULE_BLOCK + fmt_schedule(schedule))
         else:
             body = fmt_user_messages(msgs, pipe=self.pipe_format, prev_date=prev_date)
-            tail = NEW_MESSAGE_PREFIX + body
-        messages.append({"role": "user", "content": tail})
+            tail_parts.append(NEW_MESSAGE_PREFIX + body)
+        messages.append({"role": "user", "content": "\n\n".join(tail_parts)})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。
         # 128k 预算装 1024 条历史足够，这里只留一行做观测，不再按它压缩历史。
         total = await asyncio.to_thread(self.llm.estimate_messages_tokens, messages)

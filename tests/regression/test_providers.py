@@ -44,6 +44,27 @@ provider.complete([], overrides={"model": "vision-m", "max_tokens": 12})
 kw = client.seen[1]
 check("chat_overrides", kw["model"] == "vision-m" and kw["max_tokens"] == 12, kw)
 
+# Agnes：thinking 走 chat_template_kwargs.enable_thinking，空的 stop 不发
+agnes = ChatProvider(
+    {"model": "agnes-3.0-flash", "base_url": "https://api.agnes-ai.cn/v1",
+     "request": {"thinking": "disabled", "stop": []}},
+    role="chat", client=client,
+)
+agnes.complete([{"role": "user", "content": "hi"}])
+kw = client.seen[-1]
+check("agnes_thinking_disabled",
+      kw.get("extra_body") == {"chat_template_kwargs": {"enable_thinking": False}}
+      and "stop" not in kw, kw)
+agnes_on = ChatProvider(
+    {"model": "agnes-3.0-flash", "base_url": "https://api.agnes-ai.cn/v1",
+     "request": {"thinking": "enabled"}},
+    role="chat", client=client,
+)
+agnes_on.complete([{"role": "user", "content": "hi"}])
+check("agnes_thinking_enabled",
+      client.seen[-1].get("extra_body") == {"chat_template_kwargs": {"enable_thinking": True}},
+      client.seen[-1].get("extra_body"))
+
 # 未知 provider 回退到 openai 兼容，不抛错
 unknown = build_chat_provider({"provider": "some-vendor", "model": "m"}, client=client)
 check("unknown_provider_fallback", unknown.provider == "openai")

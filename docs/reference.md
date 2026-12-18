@@ -72,9 +72,9 @@
 >
 > `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；`message_format` 决定历史消息格式：`pipe`（默认，`时间|会话|用户|消息`）或 `legacy`（旧三段式）。`life.enabled`（默认开）/ `life.max_writes_per_day`（默认 0，即不限）控制预写日记；`life.role` 是预留的角色设定键。
 
-请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking` 是 DeepSeek 扩展（`enabled` / `disabled`，经 `extra_body` 发送），不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
+请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking`（`enabled` / `disabled`）按服务商映射：Agnes（`agnes-*` 模型或 `agnes-ai.cn` 端点）发 `chat_template_kwargs.enable_thinking`，其余 OpenAI 兼容网关经 `extra_body` 发 `thinking.type`，不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
-`pricing` 是**每百万 tokens 的单价**（按服务商计费页填写，留 0 表示不估算）：`input_per_mtok`（未命中缓存的输入）、`cached_input_per_mtok`（缓存命中输入，缺省等于 input）、`output_per_mtok`（输出），`currency` 只影响日志里的符号。模板默认按 DeepSeek `deepseek-flash` 高峰价（输入 ¥2 / 缓存 ¥0.04 / 输出 ¥8）；`peak_hours` 是高峰时段（工作日、本地时间），时段外按 `off_peak_multiplier`（默认 0.5）折算，不需要分时计价就删掉这两个字段。DEBUG 日志按服务商返回的 `usage` 记录实际 token 与缓存命中；`prompt_tokens` 缺失时才退回本地估算。未配置单价时费用显示 `-`。识图请求同样按这套单价与分时规则计费，日志单独标注「识图」。
+`pricing` 是**每百万 tokens 的单价**（按服务商计费页填写，留 0 表示不估算）：`input_per_mtok`（未命中缓存的输入）、`cached_input_per_mtok`（缓存命中输入，缺省等于 input）、`output_per_mtok`（输出），`currency` 只影响日志里的符号。当前本机按 Agnes 3.0 Flash 刊例价填写（输入 ¥0.35 / 缓存命中 ¥0.035 / 输出 ¥1.00，不分时计价）；`peak_hours` 是高峰时段（工作日、本地时间），时段外按 `off_peak_multiplier`（默认 0.5）折算，不需要分时计价就留空 `peak_hours` 并把倍率设 1。DEBUG 日志按服务商返回的 `usage` 记录实际 token 与缓存命中（OpenAI 兼容字段 `prompt_tokens_details.cached_tokens`）；`prompt_tokens` 缺失时才退回本地估算，缓存字段缺失时命中显示 `-` 而不是 0。未配置单价时费用显示 `-`。识图请求同样按这套单价与分时规则计费，日志单独标注「识图」。
 
 `models.aux` 只承担记忆提炼与记忆合并这两个后台任务，不做主模型故障备用：`enabled=false` 或 `base_url` / `api_key` / `model` 全空时 `LLMClient` 直接把请求发给主聊天模型；只填了部分字段时空白字段各自继承 `models.chat`，`request` / `pricing` 与 chat 同名键浅合并。配置不完整（例如只填了 base_url）按未启用处理并打一条 warning。
 
@@ -416,23 +416,23 @@ flowchart LR
 
 数据流：QQ 事件 → 网关归一化 → 入站（权限闸门 → 入库）→ window 模式的全局窗口：立即开窗（@/私聊/喊名/任务）或等唤醒间隔 → 窗口内每 5–10 秒挑一个会话、读最多 8 条 → 发言决策（组装上下文 → LLM 自己决定说或调 `silence`）→ 出站（有还能用的锚点就被动回复，没有才问过主动频控闸门）→ 正文/媒体发送 → 结果与回执各自落库；全链路事件同步推送到 Web 面板。legacy 模式把“全局窗口”换回逐会话作息与抖动聚合，其余不变。
 
-**核心循环**：一次请求 = `tools` 数组 + messages。`tools` 是全部启用的工具（21 个 schema，排序固定），与首条 system（静态人设）一起构成跨会话逐字节一致的前缀，厂商的 prompt 缓存才命中得了。messages 的实际顺序是：
+**核心循环**：一次请求 = `tools` 数组 + messages。`tools` 是全部启用的工具（排序固定：门槛 → 分类 → 名称），与首条 system（静态人设）一起构成跨会话逐字节一致的前缀，厂商的 prompt 缓存才命中得了。messages 按「稳定在前、变化在后」的实际顺序是：
 
 ```
-system     人设（models.chat.system_prompt，留空用内置默认）
-system     当前预写日记块（life.enabled 时注入，不写入历史、不占窗口）
-history    全局合并历史（最近 max_history_messages 条，带 [时:分] + 群/用户标签）
-user       本轮新消息（或日程到点指令）
+system     人设（models.chat.system_prompt，留空用内置默认；只放长期不变的规则与输出规范）
+history    全局合并历史（最近 max_history_messages 条，带 [时:分] + 群/用户标签；只追加不重写）
+system     （仅当前会话被别群挤到中间时）【便于衔接】当前会话最近 12 条的衔接说明
+user       本轮输入：可选【当前状态】预写日记块 + 日程到点指令 或 新消息（时间、状态、本轮内容都只在最后一条）
 ```
 
-历史做了短期分层：保留时间顺序，去掉**其它会话的助手消息**（它们也标 `[我]`，最容易被误当成本会话说过的话）；如果当前会话已经被后面的别群消息挤到中间，在尾部重复最近一小段做衔接，并加一条 system 提示。长期记忆不自动注入，由模型调 `memory_search` 查。Tool 层由 LLM 的 function calling 实现，插件在项目根 `tool/<分类>/` 下自动发现，启用的工具不分等级一律下发。这一轮里四件事各有归属，细节不在这里复述：
+历史做了短期分层：保留时间顺序，去掉**其它会话的助手消息**（它们也标 `[我]`，最容易被误当成本会话说过的话）；如果当前会话已经被后面的别群消息挤到中间，在尾部重复最近一小段做衔接，并加一条 `【便于衔接】` 提示。**每轮会变的内容不放在前缀里**：预写日记块（`life.enabled`）以前是在历史前注入的独立 system 消息，内容一变就会截断后面的历史缓存；现在与日程到点/新消息一起拼进最后一条 user，历史消息本身不改写。长期记忆不自动注入，由模型调 `memory_search` 查。Tool 层由 LLM 的 function calling 实现，插件在项目根 `tool/<分类>/` 下自动发现，启用的工具不分等级一律下发。这一轮里四件事各有归属，细节不在这里复述：
 
 - **说话**：模型只有回复正文一条通道，运行时按行经 `ggbot/core/outbound.py` 代发；不想接话得显式调 `silence`（见「Tool 管理」与「关键行为」）。
 - **记账**：这批消息的 `reply_state`（已回 / 回复失败 / 没接话）+ `sends` 表里每一次发送尝试的回执（见「关键行为」的两条时间线）。
 - **鉴权**：身份只取自消息发送者的 openid，门槛在执行器分发时校验——下发列表多也换不来权限（见「权限与工具门槛」）。
 - **记忆**：`memory_add` 写入前先判取代、`memory_search` 命中算"想起来过"、窗口满时最旧一段由 LLM 分批提炼进记忆并缩窗（见「记忆管理」）。
 
-system prompt 是一段「感觉」型人设，不带任何每轮变量（整段存 `models.chat.system_prompt`，面板「人设」页可改，留空即回到 `ggbot/prompts/identity.py` 里的内置默认；提示词文案统一住在 `ggbot/prompts/`，业务代码只引用常量），工具怎么用只写在各自的 `description` 里。内置默认分六段——【你是个真人】【感觉】【怎么说话】【输入长什么样】【在场与边界】【怎么行动】：只写「是个真人」这一层，她叫**童心然**，群里就是个普通女生，有自己的生活、心情和脾气；问怎么称呼就应这个名，来历一句不留，其余不自我介绍、不编年龄住处、被追问是不是机器人打个哈哈岔开。【输入长什么样】集中解释六种入站标记（`[时:分]`、`[昵称#短id]`、`[引用 被引内容]`、`[图片]（描述）`、`[语音]（转写）`、`[表情:名字]`），并写明时间只精确到分、没描述/没转写就是没看到/没听到、别编。说话口气有一层真实来源：心软念旧、敏感又自嘲「矫情」的底子，加上「呀/啊」收尾、「可是可是」叠转折、「好像」试探、纠结时自问自答这几条口癖，提炼自一封真实信件——只取口气，不取信里的经历。研发者、版本、赞助那几句仍然不在人设里：面板标题和日志里叫 GGBot，那是给操作者看的标识，不是她眼里的自己。v3.4 换过一轮工具后把这段重收了一遍：同一条规则不再在两段各说一次（@ 与引用、占位词不等于媒体、别先说做不到这三处原来各有重复），说话方式、断句、语气、防注入口径保持原样，另把「到点的事排 schedule、读数存 kv」补进【怎么行动】。2026-11-28 又简化一轮：感觉/说话两段重复的 trait（不端着、自嘲、纠结嘀咕）合并到一处，「想不起来」改成「先查记忆、查不到再认想不起」，语气词补「混着来别每句都挂」的对冲，kv 的键名细节交回 `kv_set` 的 description 与 `SCHEDULE_BLOCK`；全部工具的 description 同步删冗（保留触发场景、边界与返回值语义），人设 2133→1883 字、工具描述合计 2496→2147 字。
+system prompt 是一份按 Agnes Prompt 建议组织的静态说明（整段存 `models.chat.system_prompt`，面板「人设」页可改，留空即回到 `ggbot/prompts/identity.py` 里的内置默认；提示词文案统一住在 `ggbot/prompts/`，业务代码只引用常量），不含任何每轮变量，分六块：角色与目标、说话方式与输出通道、输入格式、工具与办事、边界、验收。她叫**童心然**，群里就是个普通女生；问怎么称呼就应这个名，不自我介绍、不编年龄住处、被追问是不是机器人就岔开。输入格式写明历史行的 `时间|会话|用户|消息` 与 `【当前状态】/【日程到点】/【便于衔接】` 系统标注的区分；说话规则收成「正文是唯一通道、一行一句、媒体靠工具、沉默用 silence」；工具用法只写触发场景，细节交给各自的 `description`。后台的记忆提炼与取代判定提示词同样拆成两层：固定角色、口径、约束与 JSON 输出规范放 system（稳定前缀，可复用缓存），本轮的聊天记录或记忆条目放 user 末尾。
 
 ---
 
