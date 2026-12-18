@@ -9,6 +9,9 @@
 - *.db-shm
 - *.db.bak-*
 - *.bak-models-*
+- db/migrations.json
+- db/.migrate.lock
+- db/backups/
 - db/memory_identity_migration_*.json
 - .bot.lock
 - temp/

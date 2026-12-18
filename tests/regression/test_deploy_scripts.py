@@ -249,13 +249,12 @@ check("nohup 分支才 tail stdout.log", m is not None)
 check("探活按配置决定端口", "web_probe db/config.json" in deploy_sh)
 check("新机器没有 .venv 也能部署", "python3 -m venv .venv" in deploy_sh)
 
-# ---------- 9. 上限配置迁移：只换「仍停在旧默认」的键，主人调过的一律不动 ----------
-# 线上配置文件不在 rsync 范围内，代码默认值改不到它们，靠这个脚本在部署收尾时对齐。
-MIGR = ROOT / "deploy" / "apply_config_limits.py"
+# ---------- 9. 统一迁移入口：配置对齐由 deploy/migrate.py 跑，只换「仍停在旧默认」的键 ----------
+MIGR = ROOT / "deploy" / "migrate.py"
 
 
 def run_migrate(root_dir, *flags):
-    return subprocess.run([sys.executable, str(MIGR), str(root_dir), *flags],
+    return subprocess.run([sys.executable, str(MIGR), "up", "--root", str(root_dir), *flags],
                           capture_output=True, text=True, encoding="utf-8")
 
 
@@ -282,7 +281,7 @@ with tempfile.TemporaryDirectory() as td:
     # 表情配置不存在：跳过这个文件，不能因为少一份就失败
     r = run_migrate(proj, "--dry-run")
     check("迁移 --dry-run 退出码", r.returncode == 0, r.stderr.strip())
-    check("迁移 --dry-run 列出改动", "proactive_per_minute 6 -> 20" in r.stdout, r.stdout)
+    check("迁移 dry-run 列出改动", "proactive_per_minute 6 -> 20" in r.stdout, r.stdout)
     check("迁移 --dry-run 不落盘", json.loads(cfg_path.read_text(encoding="utf-8"))
           ["behavior"]["presence"]["proactive_per_minute"] == 6)
 
@@ -309,9 +308,10 @@ with tempfile.TemporaryDirectory() as td:
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     r = run_migrate(proj)
     again = json.loads(cfg_path.read_text(encoding="utf-8"))
-    check("迁移跳过已调过的值", r.returncode == 0 and "无改动" in r.stdout
+    check("迁移跳过已调过的值", r.returncode == 0 and "没有待执行的迁移" in r.stdout
           and again["behavior"]["presence"]["proactive_per_minute"] == 3, r.stdout)
+    check("迁移台账已落盘", (proj / "db" / "migrations.json").is_file())
 
-check("deploy_server.sh 部署时执行迁移", "apply_config_limits.py" in deploy_sh)
+check("deploy_server.sh 部署时执行统一迁移", "deploy/migrate.py" in deploy_sh)
 
 print("[PASS] deploy_scripts")

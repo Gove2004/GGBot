@@ -24,6 +24,7 @@ from pathlib import Path
 
 # 再导出：调用方与测试仍从 ggbot.core.storage 取这些名字，拆分不改调用面
 from ggbot.core.storage_meta import (  # noqa: F401
+    DB_SCHEMA_VERSION,
     MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION, MEMORY_SCOPES,
     SCHEMA, READ_READ, READ_UNREAD, REPLY_ANSWERED, REPLY_BACKLOG, REPLY_FAILED,
     REPLY_NONE, REPLY_SKIPPED, REPLY_STATES, _memory_filter, _now, _row_to_dict,
@@ -51,16 +52,36 @@ class _StorageBase:
         self._shared: sqlite3.Connection | None = None  # 只有 :memory: 用
         # 记忆表的写版本：进程内向量矩阵缓存靠它判断要不要重建（见 llm/memory.py）
         self._mem_rev = 0
-        with self._conn() as c:
-            try:
-                c.executescript(SCHEMA)
-            except sqlite3.OperationalError as e:
-                if "subject_id" in str(e) or "no such column" in str(e):
+        try:
+            with self._conn() as c:
+                existing = c.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'"
+                ).fetchone()
+                version = int(c.execute("PRAGMA user_version").fetchone()[0])
+                if existing is not None and version != DB_SCHEMA_VERSION:
+                    if version < DB_SCHEMA_VERSION:
+                        raise RuntimeError(
+                            f"数据库结构版本 v{version}，当前代码要求 v{DB_SCHEMA_VERSION}；"
+                            "请先停服务并运行 `python deploy/migrate.py`"
+                        )
                     raise RuntimeError(
-                        "旧库缺少记忆身份列；请先停服务并运行 "
-                        "`python deploy/migrate_memory_identity.py --db <db路径>`"
-                    ) from e
-                raise
+                        f"数据库结构版本 v{version} 高于当前代码要求的 v{DB_SCHEMA_VERSION}；"
+                        "请更新代码后再启动"
+                    )
+                try:
+                    c.executescript(SCHEMA)
+                except sqlite3.OperationalError as e:
+                    if "subject_id" in str(e) or "no such column" in str(e):
+                        raise RuntimeError(
+                            "库结构与当前代码不一致；请先停服务并运行 "
+                            "`python deploy/migrate.py`"
+                        ) from e
+                    raise
+                if existing is None:
+                    c.execute(f"PRAGMA user_version = {DB_SCHEMA_VERSION}")
+        except Exception:
+            self.close()
+            raise
 
     def _open(self, *, shared: bool = False) -> sqlite3.Connection:
         """新建一条连接并把 PRAGMA 设好（只在建连接时设一次，之后复用）。

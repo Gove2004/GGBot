@@ -355,11 +355,10 @@ AI 临时自排走内部接口或 `schedule_self_add`；夜间编撰整日 plan 
 | `owner/owner_name/session_id` | 同名 |
 | — | `kind=task`, `source=user`, `wake=1` |
 
-迁移脚本要求：
+迁移方式：由统一迁移系统（`ggbot/migrations/versions/`，`python deploy/migrate.py`）一次性执行，启动路径不留旧格式兼容：
 
-- 可重复执行，按 `tasks.id` 记录迁移水位；
-- 先双写/双读一段时间，确认无差异再切主读；
-- 回滚时旧表仍在，不丢数据。
+- 迁移模块幂等、支持 dry-run，执行前自动备份；
+- 迁完写 `PRAGMA user_version`，代码只读写当前结构。
 
 ---
 

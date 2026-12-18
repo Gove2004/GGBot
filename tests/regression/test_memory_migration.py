@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
 spec = importlib.util.spec_from_file_location(
-    "migrate_memory_identity", ROOT / "deploy" / "migrate_memory_identity.py")
+    "m0002_memory_identity",
+    ROOT / "ggbot" / "migrations" / "versions" / "0002_memory_identity.py")
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 

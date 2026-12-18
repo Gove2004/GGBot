@@ -27,6 +27,10 @@ logs/
 db/.bot.lock
 # 数据库备份（含完整对话数据，仅本地保留，切勿提交）
 db/ggbot.db.bak-*
+# 迁移系统台账、锁与执行前备份（运行时数据，仅本地/服务器保留）
+db/migrations.json
+db/.migrate.lock
+db/backups/
 # 记忆迁移报告（含记忆原文/歧义清单，仅本地保留）
 db/memory_identity_migration_*.json
 

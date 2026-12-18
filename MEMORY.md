@@ -27,7 +27,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 ## 配置生效边界
 
-- **不持续兼容旧版，升级只做一次性迁移**：运行期代码只认当前配置/数据/文件格式，不留双格式读取、旧字段回退或兼容 shim；破坏性变更在同一次提交里写幂等的一次性迁移脚本（线上放 `deploy/`，由 `deploy_server.sh` 重启前调用），跑完确认无旧数据后随版本删掉迁移代码。→ 历史兼容分支会一直占着启动路径与心智负担，旧格式又几乎没人再遇到；规范化见 `docs/development.md`。改动时注意：检测到旧库/旧格式直接报错给迁移命令，不静默降级；补默认值只在当前结构上补缺失键。
+- **不持续兼容旧版，升级只做一次性迁移（统一迁移系统）**：运行期代码只认当前配置/数据/文件格式，不留双格式读取、旧字段回退或兼容 shim；破坏性变更放 `ggbot/migrations/versions/`（模块声明 `ID`/`DESCRIPTION`/`apply(ctx)`），统一用 `python deploy/migrate.py` 执行，线上由 `deploy_server.sh` 重启前自动跑。执行器：ID 顺序、`db/migrations.json` 台账去重并校验已执行模块 checksum、执行前备份配置与 SQLite 到 `db/backups/migrate-时间/`（留最近 5 份）、互斥锁、`--dry-run`/`status`、JSON 延迟原子落盘。改表结构同时把 `DB_SCHEMA_VERSION` +1；全部迁移跑完后写 `PRAGMA user_version`，`Storage` 启动版本不符直接拒绝并提示 `deploy/migrate.py`。→ 历史兼容分支会一直占着启动路径与心智负担；迁移统一后每次升级可预演、可回退、可审计。改动时注意：不要改已发布迁移（新增下一个 ID）；旧迁移模块在所有环境执行完成后可随版本删除；台账/锁/备份在 `.gitignore` 与 `deploy/rsync-filter.txt` 都排除。规范见 `docs/development.md「版本迭代与兼容」`。
 - **配置生效边界**：面板改配置=热生效，靠的是常驻对象"每次现读" `cfg`（消息流各模块把配置项挂成 property：作息与上限在
   `pm.inbound.p/r/backlog_limit/online_limit`、上下文在 `pm.context.history_limit/budget_tokens/system_prompt`、
   归档在 `pm.archiver.batch/overflow/enabled`，`VisionClient` 的 model/prompt/max_chars/max_tokens/enabled 现读）。→ 以前在 `__init__` 里抓快照，面板保存了也不动。
@@ -219,7 +219,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 归档：`fmt_archive` 带 `[时:分] [群聊/私聊] [昵称#id]`；提炼 prompt 要求 subject 抄完整标签；单会话批次把来源会话写进 `session_id/source_session`，跨会话批次不硬猜。
   → 检索：向量 + 关键词混合召回，没有 embedding 的行不再被 `with_vec` 分支静默跳过；向量接口失败退回关键词。
   → 上下文分层：历史保持时间顺序、只滤掉其它会话的助手消息；当前会话被别群消息挤离尾部时，尾部重复最近 12 条并加一句衔接提示，不重排整条时间线。
-  → 迁移：`deploy/migrate_memory_identity.py` 一次性执行，先 SQLite backup、再补列/索引、反查 id、只合并确定同一 id 的完全重复；歧义、冲突档案、近似重复只出 JSON 报告。带 meta 标记，默认只跑一次，不接启动路径。
+  → 迁移：统一迁移 `0002_memory_identity` 一次性执行（先 SQLite backup、再补列/索引、反查 id、只合并确定同一 id 的完全重复；歧义、冲突档案、近似重复只出 JSON 报告），已并入 `python deploy/migrate.py`，不接启动路径。
   → 回归：`test_memory_identity`（同名不同 id/profile 收敛/混合召回）、`test_context_layering`、`test_memory_migration`（旧表迁移、歧义清单、幂等、备份）。
 - **记忆不再分个人/全局（2026-11-30 同日）**：用户要求「记忆就是记忆」——`memory_search` 去掉 `scope` 参数、查整本台账；
   CLI 去掉 `--global`；检索与候选池都不再按 `session/scope` 过滤，`_scope` 方法删除。
@@ -253,8 +253,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **目录是唯一真相，三份 JSON 全是它的缓存**：`index.json` v4（`{file, desc, added_at}`，进版本库，描述是人写的）、
   `vectors.json`（描述向量，派生，gitignored，删了能重算）、`usage.json`（发过几次/上次何时，派生，gitignored）。
   → 分开是因为重写代价不同：整包重算向量要几秒，只改一句描述不该连带把别的描述嵌一遍（批量 64 条一次）。
-  改动时注意：写入按脏标记只落改动的那一份；索引格式升版是"读时兼容"（`ensure()` 发现版本号落后就标脏，下次 flush 顺手升级），
-  别加启动迁移脚本。
+  改动时注意：写入按脏标记只落改动的那一份；索引格式升版由迁移系统一次性完成，运行期只认 v4，不在读路径兼容旧版；不要为索引加启动迁移脚本。
 - **浏览是只读路径**：面板列表一行不写盘、一次不嵌入（3000 张实测冷读 141ms、热读 1.1ms）。→ 打开页面不等于改库，
   也不该因为有人看了一眼就重算向量。向量只在真的挑图那一轮补齐。
 - **扫目录缓存 = 3 秒 TTL + 素材根目录 mtime**：目录动过（增删文件）立刻重扫；子目录里塞图仍可能晚 3 秒，所以面板「刷新」走 `?force=1`。
@@ -364,7 +363,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   同一版新增 `kvdb`（`kv_set`/`kv_get`/`kv_list`/`kv_del`，L2）和 `core` 里的 `bash`（L5）。
   → 名字前缀在分类已经存在时是纯噪声（`web.web_search`），面板与日志里读到的应该是能力，不是路径复述。
   改动时注意：换目录要在**每台机器各搬一次**已有数据（素材、参考音频、含密钥的 `config.json`），搬漏一次等于工具"未启用"；
-  换工具名会让 `config.levels` 里的旧键静默失效（回到代码默认门槛），迁移脚本 `deploy/migrate_tool_dirs.sh` 一起做这两件事——
+  换工具名会让 `config.levels` 里的旧键静默失效（回到代码默认门槛），统一迁移 `0003_tool_dirs` 一起做目录搬迁与 levels 改名——
   它按文件搬、目标已存在只跳过不覆盖，可以重复跑，本地和服务器各跑一次。
   只换工具名时数据契约别顺手改：`data_name` 与素材目录留着——它们对应磁盘上真实存在的东西和服务器上已写好的配置，改名等于要搬文件。
   **表情目录现在代码和素材同级**（`tool/emoji/` 里同时有 `emoji.py`、`config.json` 和图片），所以凡是"只准读这个目录"的地方
@@ -541,7 +540,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   对外仍从 `ggbot.core.storage` 取 `Storage/subject_key/REPLY_*/READ_*`（入口再导出），别改调用方 import。
 - **`memories` 身份/来源列（2026-11-30）**：`subject_id`（稳定 openid）、`source_session`、`source_msg_id`、`scope`（历史列，检索已不再按它过滤）
   与 `subject` 并列；`subject` 只做展示，唯一性靠 `subject_id`。旧线上库启动前必须手动跑一次
-  `deploy/migrate_memory_identity.py`（SQLite backup → ALTER TABLE → 索引 → 反查 id），**不接启动路径**；
+  `0002_memory_identity` 统一迁移版本（SQLite backup → ALTER TABLE → 索引 → 反查 id），**不接启动路径**；
   新库由 `SCHEMA` 直接建全。`CREATE TABLE IF NOT EXISTS` 不会给旧表补列，所以迁移脚本和索引必须同批上。
 - **tool/web 按域拆模块，桩点跟着搬家**（2026-11-28）：`web.py` 只留 `WebSearch/WebFetch/get_tools/_with_content`，
   实现拆到 `_ssrf`（公网校验/TLS/USER_AGENT/BLOCK_STATUSES）、`_html`（HTML→纯文本）、`_fetch`（纯 HTTP 通道）、

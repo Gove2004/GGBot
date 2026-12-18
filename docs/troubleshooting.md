@@ -167,7 +167,7 @@ web.token 为空，但 web.host=0.0.0.0 不是本机回环地址：面板拒绝�
 ### 记忆里出现同一个人两条档案
 
 - 按 `subject_id` 收敛；同名不同 openid 不会并档。
-- 旧数据没有 `subject_id` 时先跑一次 `deploy/migrate_memory_identity.py`（见 [运维与部署](ops.md)）。
+- 数据库结构版本不符（旧数据没有 `subject_id` 或 `PRAGMA user_version` 落后）时先跑一次 `python deploy/migrate.py`（见 [运维与部署](ops.md)）。
 
 ---
 
@@ -207,7 +207,7 @@ web.token 为空，但 web.host=0.0.0.0 不是本机回环地址：面板拒绝�
 
 ### 部署后素材 / 表情 / 密钥没了
 
-`rsync --delete` 只保护 `deploy/rsync-filter.txt` 里的条目。表情素材、`tool/media/audio/`、`tool/web/search_usage.json`、数据库与配置都在排除清单里；服务器上手工放的其他文件会被清掉。换工具分类目录后要先跑 `bash deploy/migrate_tool_dirs.sh`。
+`rsync --delete` 只保护 `deploy/rsync-filter.txt` 里的条目。表情素材、`tool/media/audio/`、`tool/web/search_usage.json`、数据库与配置、迁移台账/备份都在排除清单里；服务器上手工放的其他文件会被清掉。换工具分类目录后由统一迁移 0003 在部署时搬数据与 `levels` 旧键（也可手动 `python deploy/migrate.py`）。
 
 ### 服务起来后 fd 用尽（`Errno 24`）
 

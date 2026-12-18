@@ -1,29 +1,24 @@
 """一次性迁移：给 memories 补稳定身份、来源与作用域，并清理完全重复条目。
 
-只在发布新版本时手动跑一次，**不接入启动路径**。流程：
-  1. 备份线上库（SQLite backup API，不是复制正在写的 -wal）；
-  2. 补列/补索引（旧库没有 subject_id/source_session/source_msg_id/scope）；
-  3. subject 里的 `昵称#id` 反查唯一 openid；裸名字按「本会话唯一 → actors 唯一 → 全局消息唯一」
-     依次消歧；任何一步出现多个候选都不合并，写进报告；
-  4. 只对「同一稳定 id 的 profile」和「同一会话的匿名 event」做完全相同的正文去重；
-     近似重复、同 subject 的冲突档案只列报告，不自动删；
-  5. 写 meta 标记，重复执行默认跳过（确要重跑加 --force）。
-
-用法：
-    python deploy/migrate_memory_identity.py --db db/ggbot.db
-    python deploy/migrate_memory_identity.py --db db/ggbot.db --dry-run
+旧脚本 deploy/migrate_memory_identity.py 已并入统一迁移系统（0002_memory_identity）。
+算法保持原样：先备份/补列，再反查唯一 openid、仅对确定同一身份且正文完全相同的条目去重，
+歧义与近似重复只写报告不自动删。重复执行默认因 meta 标记跳过。
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from ggbot.migrations.context import MigrationError
+
+ID = "0002_memory_identity"
+DESCRIPTION = "记忆身份/来源/作用域补齐与完全重复清理"
+
+ROOT = Path(__file__).resolve().parents[3]
 
 # 迁移必须先于新代码部署运行，所以这里不 import ggbot.*：旧树里还没有这些常量与函数。
 # 下面三个小工具与 ggbot/core/storage_meta.py 保持同一口径，改那边时记得同步这一份。
@@ -323,18 +318,22 @@ def migrate(db_path: str | Path, *, backup: bool = True, dry_run: bool = False,
         conn.close()
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="GGBot 记忆身份/来源一次性迁移")
-    ap.add_argument("--db", default=str(ROOT / "db" / "ggbot.db"), help="SQLite 库路径")
-    ap.add_argument("--dry-run", action="store_true", help="只检查缺哪些列，不改库")
-    ap.add_argument("--no-backup", action="store_true", help="跳过备份（不推荐）")
-    ap.add_argument("--force", action="store_true", help="已经有迁移标记也重跑")
-    args = ap.parse_args(argv)
-    out = migrate(args.db, backup=not args.no_backup, dry_run=args.dry_run,
-                  force=args.force)
-    print(json.dumps(out, ensure_ascii=False, indent=2))
-    return 1 if out.get("error") and not out.get("skipped") else 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def apply(ctx):
+    if not ctx.db_path.exists():
+        ctx.log("数据库不存在，跳过")
+        return
+    out = migrate(ctx.db_path, backup=False, dry_run=ctx.dry_run, force=False)
+    if out.get("skipped"):
+        ctx.log(f"跳过：{out.get('error') or '已迁移过'}")
+        return
+    if out.get("error"):
+        raise MigrationError(out["error"])
+    if ctx.dry_run:
+        ctx.log("将补列: " + (", ".join(out.get("columns_added") or []) or "无"))
+        return
+    ctx.log(
+        f"memories={out['memories']} 补列={len(out['columns_added'])} 去重={out['deduped']} "
+        f"歧义={out['ambiguous']} 报告={out['report']}"
+    )

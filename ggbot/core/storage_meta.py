@@ -10,6 +10,10 @@ import json
 import re
 from datetime import datetime
 
+# 数据库结构版本（PRAGMA user_version）：改表结构时 +1，并在 ggbot/migrations/versions/ 配一次性迁移。
+# Storage 启动时版本不符直接拒绝，提示先跑 deploy/migrate.py。
+DB_SCHEMA_VERSION = 1
+
 SCHEMA = """CREATE TABLE IF NOT EXISTS messages(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT,
