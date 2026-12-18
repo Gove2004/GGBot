@@ -52,7 +52,7 @@ Copy-Item db\config.example.json db\config.json
 | `behavior.presence.wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min` | 否 | window 模式：离线时最多每 60 分钟尝试开窗；初始开窗 1 分钟，每完成一次会话回复 +1 分钟，单次封顶 60 分钟 |
 | `behavior.presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` / `stale_min` / `reply_gate_enabled` / `wake_on_private` | 否 | window 模式：会话之间 5–10 秒轮转、每轮默认最多读 30 条（0 = 不限，交给上下文预算）、超过 120 分钟的旧消息与纯表情/收尾语不打扰模型、私聊立即开窗 |
 | `life.enabled` | 否 | 预写日记（默认开）；只看日期模板生成，不读记忆，写入不设次数上限；睡觉时段不主动开窗 |
-| `models.chat.context.history_slide_ratio` / `message_format` | 否 | 历史滑窗比例（模板 0.5，当前窗口按条数截断）与历史格式 `pipe`（时间/会话/用户/消息，默认）/ `legacy`；其余 context 键见参考手册 |
+| `models.chat.context.history_slide_ratio` | 否 | 历史滑窗比例（模板 0.5，当前窗口按条数截断）；其余 context 键见参考手册 |
 
 四个模型角色（chat / aux / vision / embedding）都不绑定厂商：DeepSeek、OpenAI、通义、SiliconFlow、自建网关等只要兼容 OpenAI 接口，改对应 `base_url` / `api_key` / `model` 即可。`models.chat.request.thinking` 是 DeepSeek 扩展，不支持的厂商留空（不发该字段）。
 

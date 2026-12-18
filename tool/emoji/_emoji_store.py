@@ -77,14 +77,6 @@ def _safe_rel(rel: str) -> bool:
         and "\x00" not in rel
 
 
-def _file_version(data: dict | None) -> int:
-    """索引文件里的格式版本；文件不存在按「已是最新、没东西要升级」算。"""
-    if data is None:
-        return 4
-    try:
-        return int(data.get("version") or 0)
-    except (TypeError, ValueError):
-        return 0
 
 
 class EmojiStore:
@@ -97,7 +89,6 @@ class EmojiStore:
         self._usage: tuple[int, dict] | None = None
         self._files: tuple[float, list[str], int] = (0.0, [], 0)  # (扫的时刻, 相对路径, 目录修改时刻)
         self._dirty: set[str] = set()
-        self._index_version = 4  # 读到旧格式时记下它，让写入动作顺手升级回来
         # 素材写入、补索引、记使用都可能在 to_thread 里同时落盘；三份 JSON 的
         # 临时文件原来是固定名，两路 flush 撞上就会互相覆盖。用一把可重入锁串起来。
         self._io_lock = threading.RLock()
@@ -165,7 +156,6 @@ class EmojiStore:
         if self._index and self._index[0] == stamp:
             return self._index[1]
         data = self._read_json(self.index_path) if stamp > 0 else None
-        self._index_version = _file_version(data)
         rows: dict[str, dict] = {}
         raw_rows = (data or {}).get("items", [])
         for raw in raw_rows if isinstance(raw_rows, list) else []:
@@ -174,11 +164,7 @@ class EmojiStore:
             rel = str(raw.get("file") or "")
             if not _safe_rel(rel):
                 continue  # 手改出来的越界路径一律不认
-            desc = str(raw.get("desc") or "")
-            if not desc:
-                # v2 索引只有 moods 词表：拼成一句话当描述，向量重算
-                desc = " ".join(str(m) for m in (raw.get("moods") or []) if m)
-            rows[rel] = {"file": rel, "desc": desc[:DESC_MAX].strip(),
+            rows[rel] = {"file": rel, "desc": str(raw.get("desc") or "")[:DESC_MAX].strip(),
                          "added_at": str(raw.get("added_at") or "")}
         self._index = (stamp, rows)
         return rows
@@ -189,7 +175,7 @@ class EmojiStore:
         if self._vectors and self._vectors[0] == stamp:
             return self._vectors[1]
         data = self._read_json(self.vectors_path) if stamp > 0 else None
-        rows = (data or {}).get("vectors", data) if data else None
+        rows = (data or {}).get("vectors") if data else None
         out: dict[str, tuple[str, np.ndarray]] = {}
         for rel, raw in (rows.items() if isinstance(rows, dict) else []):
             if not isinstance(raw, dict):
@@ -206,7 +192,7 @@ class EmojiStore:
         if self._usage and self._usage[0] == stamp:
             return self._usage[1]
         data = self._read_json(self.usage_path) if stamp > 0 else None
-        rows = (data or {}).get("usage", data) if data else None
+        rows = (data or {}).get("usage") if data else None
         out: dict[str, dict] = {}
         for rel, raw in (rows.items() if isinstance(rows, dict) else []):
             if not isinstance(raw, dict) or not _safe_rel(str(rel)):
@@ -294,7 +280,7 @@ class EmojiStore:
     # ---------- 写入 ----------
 
     def ensure(self, rows: list[dict]) -> int:
-        """让索引跟上目录：新图补一行，删掉的图把三份记录里的残留一起清掉，老格式顺手升级成 v4。"""
+        """让索引跟上目录：新图补一行，删掉的图把三份记录里的残留一起清掉。"""
         idx = self.index()
         alive = set()
         changed = 0
@@ -313,7 +299,7 @@ class EmojiStore:
                 if usage.pop(rel, None) is not None:
                     self._dirty.add("usage")
                 changed += 1
-        if changed or self._index_version != 4:
+        if changed:
             self._dirty.add("index")
         return changed
 
@@ -377,7 +363,6 @@ class EmojiStore:
             if "index" in self._dirty:
                 items = [{"file": r, **self.index()[r]} for r in sorted(self.index())]
                 self._write_json(self.index_path, {"version": 4, "items": items}, "_index")
-                self._index_version = 4
             if "vectors" in self._dirty:
                 vecs = self.vectors()
                 payload = {"vectors": {rel: {"desc": desc, "vec": _encode_vec(v)}

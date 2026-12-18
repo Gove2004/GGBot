@@ -1,4 +1,4 @@
-"""提示词单一来源：defaults 兼容层、记忆提示词、识图默认值与占位提示。"""
+"""提示词单一来源：人设、日程、记忆提示词、识图默认值与占位提示。"""
 import json
 import sys
 import tempfile
@@ -7,8 +7,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from ggbot.core.config import Config
-from ggbot.core.presence.defaults import SCHEDULE_BLOCK as OLD_SCHEDULE
-from ggbot.core.presence.defaults import SYSTEM_TEMPLATE as OLD_SYSTEM
 from ggbot.prompts.context import NEW_MESSAGE_PREFIX, tail_bridge
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
 from ggbot.prompts.memory import EXTRACT_SYSTEM, RECONCILE_SYSTEM, extract_prompt, reconcile_prompt
@@ -23,8 +21,8 @@ def check(name, cond, detail=""):
         raise SystemExit(1)
 
 
-check("identity_shim", OLD_SYSTEM == SYSTEM_TEMPLATE and "童心然" in SYSTEM_TEMPLATE)
-check("schedule_shim", OLD_SCHEDULE == SCHEDULE_BLOCK and "【日程到点】" in SCHEDULE_BLOCK)
+check("identity", "童心然" in SYSTEM_TEMPLATE)
+check("schedule", "【日程到点】" in SCHEDULE_BLOCK)
 check("new_message_prefix", NEW_MESSAGE_PREFIX.startswith("你收到了一条新消息"))
 check("tail_bridge", "当前会话（群聊A）" in tail_bridge("群聊A"))
 

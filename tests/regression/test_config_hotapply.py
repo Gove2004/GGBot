@@ -24,17 +24,20 @@ CFG_PATH = Path(__file__).resolve().parent / "_hotapply_config.json"
 
 BASE = {
     "appid": "app-id", "appsecret": "app-secret",
-    "llm": {
-        "base_url": "https://example.invalid/v1", "api_key": "key", "model": "chat-model",
-        "request": {"temperature": 0.6},
-        "context": {"max_history_messages": 128, "token_budget": 2000,
-                    "archive_batch_messages": 32, "archive_overflow_messages": 200,
-                    "archive_enabled": True},
-        "pricing": {"currency": "¥", "input_per_mtok": 2.0, "output_per_mtok": 8.0},
-    },
-    "vision": {
-        "enabled": False, "base_url": "", "api_key": "", "model": "", "thinking": "",
-        "prompt": "旧提示词", "max_chars": 240, "max_tokens": 200, "timeout_sec": 30,
+    "models": {
+        "chat": {
+            "base_url": "https://example.invalid/v1", "api_key": "key", "model": "chat-model",
+            "request": {"temperature": 0.6},
+            "context": {"max_history_messages": 128, "token_budget": 2000,
+                        "archive_batch_messages": 32, "archive_overflow_messages": 200,
+                        "archive_enabled": True},
+            "pricing": {"currency": "¥", "input_per_mtok": 2.0, "output_per_mtok": 8.0},
+        },
+        "aux": {}, "embedding": {},
+        "vision": {
+            "enabled": False, "base_url": "", "api_key": "", "model": "", "thinking": "",
+            "prompt": "旧提示词", "max_chars": 240, "max_tokens": 200, "timeout_sec": 30,
+        },
     },
     "behavior": {
         "presence": {"online_duration_sec": 300, "wake_on_at_message": True},

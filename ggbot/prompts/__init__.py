@@ -1,7 +1,4 @@
-"""提示词层：只放文案与文案构造函数，不 import 业务实现。
-
-旧的 ggbot.core.presence.defaults 仍作为兼容入口再导出。
-"""
+"""提示词层：只放文案与文案构造函数，不 import 业务实现。"""
 
 from __future__ import annotations
 

@@ -148,7 +148,7 @@ async def main():
                                        "is_at": True, "passive_ok": True}],
                                   {"session_id": C})
     aware = [x for x in captured["messages"]
-             if x["role"] != "system" and "[群聊#61AA]" in x["content"]]
+             if x["role"] != "system" and "|群聊#61AA|" in x["content"]]
     check("global_history_cross_session", len(aware) >= 1, True)
     check("no_digest_block", any(x["content"].startswith("其它会话最近动态")
                                  for x in captured["messages"]), False)

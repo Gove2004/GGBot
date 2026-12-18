@@ -65,11 +65,11 @@ async def main():
     check("first_system", asm.messages[0]["role"], "system")
     check("last_is_tail", asm.messages[-1]["content"].startswith("你收到了一条新消息"), True)
     check("other_session_user_kept",
-          any(c.startswith("[00:02] [群聊#LAYB] [小红#u2] B-1") for c in contents), True)
+          any(c.startswith("00:02|群聊#LAYB|小红#u2|B-1") for c in contents), True)
     check("other_session_assistant_dropped",
           any("B-答" in c for c in contents), False)
     check("current_session_assistant_kept",
-          any("[00:04] [群聊#LAYA] [我] A-答" in c for c in contents), True)
+          any(c == "A-答" for c in contents), True)
     # 时间顺序不重排：A-1 → B-1 → A-答 → B-2 → A-2
     order = [i for i, c in enumerate(contents)
              if "A-1" in c or "A-答" in c or "A-2" in c or "B-1" in c or "B-2" in c]
@@ -103,7 +103,7 @@ async def main():
     check("tail_scene_last_history_is_other", "Y-2" in contents2[hint_at - 1], True)
     check("tail_repeat_has_hint", True, True)
     check("tail_repeat_current_repeated",
-          any(c.startswith("[00:02] [群聊#TAIL] [我] X-答") for c in contents2), True)
+          any(c == "X-答" for c in contents2), True)
     check("tail_repeat_count", sum("X-答" in c for c in contents2), 2)
     check("tail_repeat_other_assistant_dropped", any("Y-答" in c for c in contents2), False)
     st2.close()

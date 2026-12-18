@@ -23,6 +23,9 @@ from ggbot.core.storage import READ_READ, REPLY_ANSWERED, REPLY_NONE, Storage
 _STORES: list = []   # 连接每线程常驻：收尾必须显式关，Windows 才删得掉临时库
 
 
+_HERE = Path(__file__).resolve().parent
+
+
 def _purge():
     while _STORES:
         try:
@@ -30,7 +33,7 @@ def _purge():
         except Exception:  # noqa: BLE001
             pass
     gc.collect()
-    for p in Path(__file__).resolve().parent.glob("_archive_test*.db*"):
+    for p in _HERE.glob("_archive_test*.db*"):
         p.unlink(missing_ok=True)
 
 
@@ -208,7 +211,9 @@ async def main():
     # 下一轮：窗口真的缩到 64，且留下的正是原先最新的一半（尾巴逐字节不动 → 缓存前缀稳定）
     h2 = await run_round(pm, sid)
     assert len(h2) == 64, len(h2)
-    assert h2 == h1[-64:], "缩窗后保留的必须是消化前最新的那一半"
+    # 窗口首条会重新带上日期前缀（`MM-DD HH:MM|…`），其余逐字节不动
+    assert h2[1:] == h1[-63:] and h2[0]["content"].split("|", 1)[1:] == h1[-64]["content"].split("|", 1)[1:], \
+        "缩窗后保留的必须是消化前最新的那一半"
     assert pm.archiver.GLOBAL_KEY not in pm.archiver._tasks, "窗口没满不应再调度"
     assert storage.get_global_cursor() == ids[63], "没满不动游标"
 
@@ -219,7 +224,8 @@ async def main():
     await settle(pm, sid)
     assert storage.get_global_cursor() == ids[127], storage.get_global_cursor()
     h4 = await run_round(pm, sid)
-    assert len(h4) == 64 and h4 == h3[-64:], "第二轮锯齿同样只换最旧的一半"
+    assert len(h4) == 64 and h4[1:] == h3[-63:] \
+        and h4[0]["content"].split("|", 1)[1:] == h3[-64]["content"].split("|", 1)[1:], "第二轮锯齿同样只换最旧的一半"
     print("[PASS] sawtooth", "满窗128→消化最旧64(4批)→窗口64→攒满→再消化，尾巴不变")
 
     # ---------- 某一批写失败：游标停在原地，下一轮从同一批重试 ----------
@@ -294,7 +300,8 @@ async def main():
     assert len(llm8.calls) == 8, len(llm8.calls)
     assert storage.get_global_cursor() == ids8[511], storage.get_global_cursor()
     h8b = await run_round(pm8, sid8)
-    assert len(h8b) == 512 and h8b == h8[-512:], "1024/1024 → 512/1024"
+    assert len(h8b) == 512 and h8b[1:] == h8[-511:] \
+        and h8b[0]["content"].split("|", 1)[1:] == h8[-512]["content"].split("|", 1)[1:], "1024/1024 → 512/1024"
     print("[PASS] default_8_batches", "1024 满窗消化最旧 512 = 8 批 × 64，窗口回到 512/1024")
     storage.close()
 

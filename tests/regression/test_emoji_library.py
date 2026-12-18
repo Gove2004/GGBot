@@ -224,27 +224,6 @@ def scenario_keyword():
     gc.collect()
 
 
-def scenario_v2_migration():
-    """旧索引（v2 的 moods 词表 + source 字段）折成 desc，向量重算，落盘升级为 v4。"""
-    storage, rt, lib, bot, mem = make()
-    root = ROOT / "tool" / "emoji"
-    (root / "stickers").mkdir(parents=True, exist_ok=True)
-    (root / "stickers" / "a.gif").write_bytes(b"GIF89a")
-    (root / "index.json").write_text(
-        '{"version": 2, "items": [{"file": "stickers/a.gif", "moods": ["无语", "翻白眼"],'
-        ' "source": "builtin", "added_at": "2026-01-01T00:00:00"}]}', encoding="utf-8")
-    it = asyncio.run(lib.items())[0]
-    assert it["desc"] == "无语 翻白眼" and it["added_at"] == "2026-01-01T00:00:00", it
-    assert "source" not in it and set(it) == {"file", "desc", "added_at", "vec",
-                                              "use_count", "last_used_at"}, it
-    assert it["vec"] is not None and mem.calls == 1, (it["vec"], mem.calls)
-    out = asyncio.run(SendEmoji(rt, lib).run({"query": "无语"}, ctx_for("m1")))
-    assert out["ok"] and out["emoji"]["name"] == "a.gif", out
-    assert '"version": 4' in (root / "index.json").read_text(encoding="utf-8")
-    storage.close()
-    gc.collect()
-
-
 def scenario_limits():
     """识图没开时用文件名兜底；整库达到 max_stickers 上限后拒收。"""
     storage, rt, lib, bot, _ = make(vision=FakeVision(enabled=False))
@@ -316,12 +295,11 @@ def scenario_usage():
 
 
 def main():
-    scenario_v2_migration()
     scenario_keyword()
     scenario_limits()
     scenario_usage()
     scenario_vector()
-    print("[PASS] sticker_library  向量挑图/只读浏览/使用轮动/邻近项/识图入库/v2 迁移/改描述重算/限流")
+    print("[PASS] sticker_library  向量挑图/只读浏览/使用轮动/邻近项/识图入库/改描述重算/限流")
     print("ALL PASS")
 
 

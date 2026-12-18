@@ -9,7 +9,7 @@ config.json 实际结构（与文件保持一致）：
   - embedding：向量化（可选；不配置则记忆退回关键词检索）
 - behavior / storage / web
 
-旧版顶层 deepseek / llm / vision / embedding 会在加载时一次性迁移进 models。
+配置字段以当前模板为准；缺键在启动时补齐默认值，不保留旧版结构的运行期兼容。
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import logging
 import os
 import shutil
 import threading
-from datetime import datetime
 from pathlib import Path
 
 logger = logging.getLogger("ggbot.config")
@@ -71,7 +70,6 @@ ALLOWED_SETTINGS = [
     "models.chat.context.max_history_messages",
     "models.chat.context.history_slide_ratio",
     "models.chat.context.token_budget",
-    "models.chat.context.message_format",
     "models.chat.context.archive_overflow_messages",
     "models.chat.context.archive_batch_messages",
     "models.chat.context.archive_enabled",
@@ -226,7 +224,7 @@ class Config:
             raise RuntimeError(f"缺少配置文件 {self.path}，请从 {EXAMPLE_NAME} 复制后填写")
         with open(self.path, encoding="utf-8") as f:
             self.data = json.load(f)
-        if self._migrate():
+        if self._ensure_defaults():
             self.save()
 
         # QQ 凭据：config 顶层 appid / appsecret / bot_openid
@@ -244,18 +242,8 @@ class Config:
             "bot_openid": self.data.get("bot_openid", ""),
         }
 
-    def _backup_config(self, suffix: str, *, stamp: bool = False) -> None:
-        """迁移前留一份备份；失败不阻断启动。"""
-        name = f"{self.path}.bak-{suffix}"
-        if stamp:
-            name += f"-{datetime.now():%Y%m%d%H%M%S}"
-        try:
-            shutil.copy2(self.path, name)
-        except OSError:
-            pass
-
-    def _migrate(self) -> bool:
-        """旧版 deepseek/llm/vision/embedding → 统一 models 段；返回是否有改动。"""
+    def _ensure_defaults(self) -> bool:
+        """按当前模板补齐缺失键；不转换旧版字段（旧版升级由一次性迁移脚本完成）。"""
         changed = False
 
         def fill(section: dict, defaults: dict) -> None:
@@ -267,38 +255,20 @@ class Config:
 
         models = self.data.get("models")
         if not isinstance(models, dict):
-            models = {}
+            models = self.data["models"] = {}
             changed = True
-
-        legacy_keys = [k for k in ("deepseek", "llm", "vision", "embedding") if k in self.data]
-        if legacy_keys:
-            self._backup_config("models", stamp=True)
-            changed = True
-        legacy_deepseek = self.data.pop("deepseek", None)
-        legacy_llm = self.data.pop("llm", None)
-        legacy_vision = self.data.pop("vision", None)
-        legacy_embedding = self.data.pop("embedding", None)
 
         chat = models.setdefault("chat", {})
         if not isinstance(chat, dict):
             chat = models["chat"] = {}
             changed = True
-        for source in (legacy_deepseek, legacy_llm):
-            if isinstance(source, dict):
-                for key, value in source.items():
-                    if key not in chat:
-                        chat[key] = value
-                        changed = True
-        # 连接键也给默认值：旧 llm 段一定带 base_url/api_key/model，但 provider 是新键；
-        # 补齐后迁移结果与 config.example.json 的 models.chat 形状一致，面板模型卡片不会空着。
         fill(chat, {"provider": "openai", "base_url": "", "api_key": "", "model": "",
                     "system_prompt": "", "request": {}, "pricing": {}, "context": {}})
         context = chat.setdefault("context", {})
         if not isinstance(context, dict):
             context = chat["context"] = {}
             changed = True
-        for key, default in (("message_format", "pipe"),
-                             ("history_slide_ratio", 0.5),
+        for key, default in (("history_slide_ratio", 0.5),
                              ("archive_overflow_messages", 512)):
             if key not in context:
                 context[key] = default
@@ -308,22 +278,12 @@ class Config:
         if not isinstance(vision, dict):
             vision = models["vision"] = {}
             changed = True
-        if isinstance(legacy_vision, dict):
-            for key, value in legacy_vision.items():
-                if key not in vision:
-                    vision[key] = value
-                    changed = True
         fill(vision, DEFAULT_VISION)
 
         embedding = models.setdefault("embedding", {})
         if not isinstance(embedding, dict):
             embedding = models["embedding"] = {}
             changed = True
-        if isinstance(legacy_embedding, dict):
-            for key, value in legacy_embedding.items():
-                if key not in embedding:
-                    embedding[key] = value
-                    changed = True
         fill(embedding, DEFAULT_EMBEDDING)
 
         aux = models.setdefault("aux", {})
@@ -333,13 +293,6 @@ class Config:
         fill(aux, DEFAULT_AUX)
 
         self.data["models"] = models
-        prompt = str(chat.get("system_prompt") or "")
-        if prompt and "【你是谁】" in prompt and "【行动】" in prompt:
-            # 26.12.3 起人设改成整段口语设定：旧版内置人设曾被面板原样存进配置，
-            # 这里清空让新内置默认接管；先留一份备份，线上重启即生效。
-            self._backup_config("system-prompt")
-            chat["system_prompt"] = ""
-            changed = True
 
         if "memory" not in self.data:
             self.data["memory"] = {

@@ -537,11 +537,6 @@
               <label class="field"><span>满窗一次归档（条）</span><input class="input" data-path="models.chat.context.archive_overflow_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>每批归档条数</span><input class="input" data-path="models.chat.context.archive_batch_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="models.chat.context.archive_enabled" data-kind="bool"><span>自动归档进记忆</span></label>
-              <label class="field"><span>历史消息格式</span>
-                <select class="sel" data-path="models.chat.context.message_format" data-kind="str">
-                  <option value="pipe">时间|会话|用户|消息</option><option value="legacy">旧三段式</option>
-                </select>
-              </label>
               <label class="field"><span>离线积压读取上限（0=不限）</span><input class="input" data-path="behavior.backlog.max_scan_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>在线积压上限（0=不限）</span><input class="input" data-path="behavior.backlog.online_max_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>日志等级</span>

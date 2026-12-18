@@ -63,7 +63,7 @@ def test_context_injects_plan_once() -> None:
     cfg = SimpleNamespace(
         context={"max_history_messages": 10, "token_budget": 10000,
                  "archive_batch_messages": 0, "archive_enabled": False,
-                 "message_format": "pipe"},
+                 "archive_enabled": True},
         life={"enabled": True}, llm={})
     ctx = ContextBuilder(cfg, st, StubLLM())
     msg = {"sender": "u1", "sender_name": "小红", "content": "在吗",

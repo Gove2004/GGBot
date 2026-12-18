@@ -23,7 +23,7 @@
                    "peak_hours": ["09:00-12:00", "14:00-18:00"],
                    "peak_weekdays_only": true, "off_peak_multiplier": 0.5 },
       "context": { "max_history_messages": 1024, "history_slide_ratio": 0.5,
-                   "token_budget": 128000, "message_format": "pipe",
+                   "token_budget": 128000,
                    "archive_overflow_messages": 512, "archive_batch_messages": 64,
                    "archive_enabled": true }
     },
@@ -70,7 +70,7 @@
 >
 > `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板都已带；旧配置缺这些键时启动自动回填默认值。
 >
-> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；`message_format` 决定历史消息格式：`pipe`（默认，`时间|会话|用户|消息`）或 `legacy`（旧三段式）。`life.enabled`（默认开）控制预写日记，写作不设次数上限；`life.role` 是预留的角色设定键。
+> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；历史消息统一为四段式 `时间|会话|用户|消息`（不再有格式开关）。`life.enabled`（默认开）控制预写日记，写作不设次数上限；`life.role` 是预留的角色设定键。
 
 请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking`（`enabled` / `disabled`）按服务商映射：Agnes（`agnes-*` 模型或 `agnes-ai.cn` 端点）发 `chat_template_kwargs.enable_thinking`，其余 OpenAI 兼容网关经 `extra_body` 发 `thinking.type`，不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
@@ -82,7 +82,7 @@
 
 `models.vision` 的 `base_url` / `api_key` / `model` 留空即沿用 `models.chat`；`prompt` 是识图指令，`max_chars` 截断描述长度，`max_tokens` 限制识别输出，`timeout_sec` 为单次请求超时。`thinking` **不跟随对话**：与 `models.chat` 同一个 `base_url` 且未填写时固定 `disabled`（识图只要一句话，而 flash 这类推理模型开着思考会把 `max_tokens` 全花在推理上、正文返空），显式填 `enabled` 仍照发；换成别家识图服务商则默认不发该扩展字段。面板「设置」页的识图行为项留空即走默认禁用，改动保存即生效（识图参数每次现读）。识图失败（网络、额度、非图片）只记录警告并保留 `[图片]` 占位，不影响消息继续处理。
 
-旧配置的顶层 `deepseek` / `llm` / `vision` / `embedding` 段会在启动时迁移进 `models`（chat / vision / embedding 各归其位），迁移前的文件写一份 `.bak-models-<时间>` 备份；`models` 已存在的配置不再改写。
+配置只认当前的 `models` 结构；旧版顶层字段不提供运行期兼容，版本升级所需转换由 `deploy/` 下的一次性迁移脚本完成。
 
 `storage.public_base_url` 是**签名媒体的公网入口**——填 Web 面板对外地址（如 `https://bot.example.com`）。本地图片/表情/语音默认走 QQ 的 base64 `file_data` 直传（不需要公网地址）；只有超过 10MB 的本地文件才退回签名链接，此时未配置 `public_base_url` 会明确报错。Tool 私有配置不在 `db/config.json` 里，见「Tool 管理」。
 
@@ -495,7 +495,6 @@ GGBot/
 │   │       ├── context.py    #     上下文组装：静态人设 + 当前预写日记 + 历史窗口 + 本轮消息；记忆走工具
 │   │       ├── archiver.py   #     满窗归档：把窗口最旧一段后台分批提炼进记忆并推进游标
 │   │       ├── day_script.py #     预写日记：生成 / 读取 / 当前块 / 睡眠判断（纯规则 + 日期种子，不调模型）
-│   │       └── defaults.py   #     兼容 shim：再导出 ggbot/prompts 的 SYSTEM_TEMPLATE / SCHEDULE_BLOCK
 │   ├── llm/
 │   │   ├── providers.py  #   模型角色 → OpenAI client（chat / embedding；单次请求，不重试不记账）
 │   │   ├── models.py     #   ModelSet：从 config.models 解析 chat / aux / embedding

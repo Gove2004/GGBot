@@ -32,7 +32,6 @@
         "max_history_messages": 1024,
         "history_slide_ratio": 0.5,
         "token_budget": 128000,
-        "message_format": "pipe",
         "archive_overflow_messages": 512,
         "archive_batch_messages": 64,
         "archive_enabled": true

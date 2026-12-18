@@ -38,6 +38,7 @@ MIGRATIONS = [
 
 # 代码已经不再读的残留键：留着只会让看配置的人以为它还有用
 DROPS = [
+    ("db/config.json", ("models", "chat", "context", "message_format")),
     ("db/config.json", ("memory", "max_per_subject")),
     ("db/config.json", ("life", "max_writes_per_day")),
     ("tool/schedule/config.json", ("max_self_per_day",)),

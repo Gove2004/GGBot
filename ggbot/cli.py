@@ -69,17 +69,8 @@ def _confirm(prompt: str) -> bool:
         return False
 
 
-def _session_ref(ref: str) -> str:
-    """把旧写法（群聊1A2B3C4D）补成新标签（群聊#1A2B3C4D），其余原样。"""
-    ref = (ref or "").strip()
-    for p in ("群聊", "私聊", "系统"):
-        if ref.startswith(p) and "#" not in ref:
-            return p + "#" + ref[len(p):]
-    return ref
-
-
 def _resolve_session(storage: Storage, ref: str) -> str:
-    ref = _session_ref(ref)
+    ref = (ref or "").strip()
     if not ref:
         raise SystemExit("会话引用不能为空")
     ref_low = ref.lower()

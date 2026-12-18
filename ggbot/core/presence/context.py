@@ -95,38 +95,12 @@ def fmt_pipe_message(m: dict, prev_date: str = "") -> tuple[str, str]:
     return f"{stamp}|{session_tag(m.get('session_id'))}|{who}|{body}", day
 
 
-def fmt_user_messages(msgs: list[dict], *, pipe: bool = False,
-                      prev_date: str = "") -> str:
-    """本轮新消息：旧格式（兼容）或四段式（v5.4）。"""
-    if pipe:
-        lines = []
-        for m in msgs:
-            line, prev_date = fmt_pipe_message(m, prev_date)
-            lines.append(line)
-        return "\n".join(lines)
+def fmt_user_messages(msgs: list[dict], prev_date: str = "") -> str:
+    """本轮新消息：统一四段式 `时间|会话|用户|消息`。"""
     lines = []
     for m in msgs:
-        parts = [f"[{fmt_time(m.get('ts'))}]",
-                 f"[{session_label(m.get('session_id'))}]", f"[{sender_label(m)}]"]
-        if m.get("is_at"):
-            parts.append("(艾特了你)")
-        content = m.get("content") or ""
-        attachments = m.get("attachments", []) or []
-        if content:
-            parts.append(content)
-        elif not attachments:
-            parts.append("（无文本）")
-        for a in attachments:
-            ct = (a.get("content_type") or "").lower()
-            url = a.get("url") or ""
-            local = a.get("local_path") or ""
-            ref = f" url={url}" if url else ""
-            if local:
-                ref += f" local={local}"
-            if not ref:
-                continue
-            parts.append(f"[{media_kind_label(ct)}{ref}]")
-        lines.append(" ".join(parts))
+        line, prev_date = fmt_pipe_message(m, prev_date)
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -199,11 +173,6 @@ class ContextBuilder:
     def budget_tokens(self) -> int:
         """上下文 tokens 预算，只做校验口径记日志；窗口按条数截断，不再按它压缩历史。"""
         return int(self.cfg.context.get("token_budget", 128000))
-
-    @property
-    def pipe_format(self) -> bool:
-        """v5.4 四段式历史：`时间|会话|用户|消息`；旧配置缺省走原格式。"""
-        return str(self.cfg.context.get("message_format") or "legacy").lower() == "pipe"
 
     @property
     def life_enabled(self) -> bool:
@@ -284,22 +253,12 @@ class ContextBuilder:
 
         def add_line(h: dict) -> None:
             nonlocal prev_date
-            if self.pipe_format:
-                if h.get("role") == "assistant":
-                    # 自己的历史回复只放正文：带 `时间|会话|我|` 会让模型把输入格式当输出格式
-                    messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
-                    return
-                line, prev_date = fmt_pipe_message(h, prev_date)
-                messages.append({"role": h["role"], "content": line})
+            if h.get("role") == "assistant":
+                # 自己的历史回复只放正文：带 `时间|会话|我|` 会让模型把输入格式当输出格式
+                messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
                 return
-            where = session_label(h.get("session_id"))
-            stamp = fmt_time(h.get("ts"))
-            if h["role"] == "user":
-                messages.append({"role": "user",
-                                 "content": f"[{stamp}] [{where}] [{sender_label(h)}] {h['content']}"})
-            else:
-                messages.append({"role": "assistant",
-                                 "content": f"[{stamp}] [{where}] [我] {h['content']}"})
+            line, prev_date = fmt_pipe_message(h, prev_date)
+            messages.append({"role": h["role"], "content": line})
 
         # v5.6：当前预写日记块是每轮会变的动态状态，不再插在历史前（会截断缓存前缀），
         # 改为和日程/新消息一起拼进最后一条 user；系统会话记录仍照写，面板可回看。
@@ -323,7 +282,7 @@ class ContextBuilder:
         if schedule:
             tail_parts.append(SCHEDULE_BLOCK + fmt_schedule(schedule))
         else:
-            body = fmt_user_messages(msgs, pipe=self.pipe_format, prev_date=prev_date)
+            body = fmt_user_messages(msgs, prev_date=prev_date)
             tail_parts.append(NEW_MESSAGE_PREFIX + body)
         messages.append({"role": "user", "content": "\n\n".join(tail_parts)})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。

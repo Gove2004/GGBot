@@ -27,7 +27,8 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 ## 配置生效边界
 
-- **面板改配置=热生效**，靠的是常驻对象"每次现读" `cfg`（消息流各模块把配置项挂成 property：作息与上限在
+- **不持续兼容旧版，升级只做一次性迁移**：运行期代码只认当前配置/数据/文件格式，不留双格式读取、旧字段回退或兼容 shim；破坏性变更在同一次提交里写幂等的一次性迁移脚本（线上放 `deploy/`，由 `deploy_server.sh` 重启前调用），跑完确认无旧数据后随版本删掉迁移代码。→ 历史兼容分支会一直占着启动路径与心智负担，旧格式又几乎没人再遇到；规范化见 `docs/development.md`。改动时注意：检测到旧库/旧格式直接报错给迁移命令，不静默降级；补默认值只在当前结构上补缺失键。
+- **配置生效边界**：面板改配置=热生效，靠的是常驻对象"每次现读" `cfg`（消息流各模块把配置项挂成 property：作息与上限在
   `pm.inbound.p/r/backlog_limit/online_limit`、上下文在 `pm.context.history_limit/budget_tokens/system_prompt`、
   归档在 `pm.archiver.batch/overflow/enabled`，`VisionClient` 的 model/prompt/max_chars/max_tokens/enabled 现读）。→ 以前在 `__init__` 里抓快照，面板保存了也不动。
   改动时注意：新增配置项想热生效，就在读取处现读，别加 `refresh()`/缓存/监听这类机制。
@@ -43,9 +44,9 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 ## 模型层与提示词（解耦）
 
 - **一个模型角色一个 provider，客户端只管重试与记账**：`ggbot/llm/providers.py` 的 `ChatProvider` / `EmbeddingProvider` 只负责把一次请求发出去（单次调用，不重试、不记 usage），`llm.py` / `vision.py` / `memory.py` 保留旧的类名与构造签名，内部改成调用 provider；重试、usage 解析与费用日志仍在客户端层。→ 以前 `LLMClient`、`VisionClient`、`MemoryStore` 各自建 `OpenAI(...)`、各自拼 kwargs，多一处改动就得三处同步。改动时注意：provider 不吞异常、也不加退避，否则客户端那层会重试两次；识图的模型名每轮经 `overrides["model"]` 现传，别让 provider 在构造时抓死（否则面板改 `models.vision.model` 不生效）。
-- **配置统一到 `models` 段**：`chat` / `aux` / `vision` / `embedding` 各一块，`Config` 仍保留 `cfg.llm` / `cfg.vision` / `cfg.embedding` 兼容属性，旧代码继续能读；`aux` 空字段继承 chat、`request` / `pricing` 浅合并。→ 键散在四个顶层段时，迁移和面板都得各写一套。改动时注意：旧 `deepseek` / `llm` / `vision` / `embedding` 顶层段在启动时 pop 进 `models`，原文件写 `.bak-models-<时间>`；迁移只在 `models` 不存在时做，已迁移的配置不再改写。
+- **配置统一到 `models` 段**：`chat` / `aux` / `vision` / `embedding` 各一块，`Config` 提供 `cfg.llm` / `cfg.vision` / `cfg.embedding` 读取属性；`aux` 空字段继承 chat、`request` / `pricing` 浅合并。→ 键散在四个顶层段时，面板和测试都得各写一套。改动时注意：配置只认当前 `models` 结构，旧顶层段不再在启动时迁移；`Config._ensure_defaults` 只在当前结构上补缺失键与默认值。
 - **aux 只跑记忆提炼与合并，不做主模型备用**：`_aux_chat` 使用 `aux_provider` 与 aux pricing，`extract_memories` / `reconcile_memories` 是唯一入口。→ 用户明确要「辅助任务专用」；主模型故障时继续重试主模型，不静默降级到别的小模型（回复质量会突然变差且难以察觉）。改动时注意：新增后台任务先想清楚该走 chat 还是 aux，别顺手复用到聊天回合。
-- **提示词独立成 `ggbot/prompts/` 包**：identity / schedule / context / memory / vision / tools 每域一个模块，只放文案常量，业务代码从包根导入；`presence/defaults.py` 只剩再导出的兼容 shim。→ 文案以前散在 `defaults.py`、`llm.py`、`vision.py`、`tool/__init__.py`，改一句人设要翻多个文件。改动时注意：prompts 不许 import 业务模块（保持叶子）；拼接格式（`tail_bridge`、`extract_prompt`）也留在 prompts，调用方只传值。
+- **提示词独立成 `ggbot/prompts/` 包**：identity / schedule / context / memory / vision / tools 每域一个模块，只放文案常量，业务代码从包根导入（不再保留 `presence/defaults.py` 兼容层）。→ 文案以前散在 `defaults.py`、`llm.py`、`vision.py`、`tool/__init__.py`，改一句人设要翻多个文件。改动时注意：prompts 不许 import 业务模块（保持叶子）；拼接格式（`tail_bridge`、`extract_prompt`）也留在 prompts，调用方只传值。
 - **模型卡片走专用写接口，api_key 只写不读**：面板四个角色用 `data-model-role` / `data-model-field` 标字段，保存走 `POST /api/models`；`api_key` 传 `""` / `"***"` 表示保持原值、`clear_api_key=true` 才清空，响应只给脱敏配置。→ 连接字段不进 `ALLOWED_SETTINGS`（通用热更新白名单），否则密钥会出现在批量设置回执与日志里。改动时注意：新增模型角色要同时补 `MODEL_FIELDS`、模板、面板卡片与漂移测试四处。
 
 ## 消息流（拆模块与状态模型）
@@ -103,7 +104,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 前两段字节级跨会话不变，厂商前缀缓存才命中得了；本轮消息每次都变，只能放尾巴上。
   → 长期记忆不进请求（2026-11-30 起）：以前 top-3 固定在尾巴注入，每轮都塞一批可能无关的旧条目，还靠 `touch` 把噪声越喂越长寿；现在只在模型调 `memory_search` 时取。
   改动时注意：想把任何"每次都不同"的东西（动态人设、按等级裁剪的 schema、摘要）往前挪，先想清楚它会不会劈开前缀；别把记忆段加回 `assemble`。
-- **人设在配置里，代码只留兜底**：整段 system prompt = `models.chat.system_prompt`，留空（或全空白）就用 `ggbot/prompts/identity.py` 的 `SYSTEM_TEMPLATE`（`presence/defaults.py` 只是兼容再导出）；
+- **人设在配置里，代码只留兜底**：整段 system prompt = `models.chat.system_prompt`，留空（或全空白）就用 `ggbot/prompts/identity.py` 的 `SYSTEM_TEMPLATE`；
   面板侧栏「人设」页是一整块编辑器，读在 `GET /api/page/persona`、写走独立的 `POST /api/system-prompt`，刻意不进 `POST /api/config` 的白名单。
   → 为什么能改：调语气是日常动作，以前每改一句都要动代码重启。为什么单独一条路由：这段是缓存前缀，存一次就失效一次，
   不该被设置页那套批量保存顺带碰到；一个键只留一条写入路径。
@@ -124,7 +125,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
     → 为什么删由来：它是人设里最后一处「来历」残留，留着模型就有机会往身世上编；名字本身够用。为什么从信里取风格：真人口癖有来源才稳定，凭空写的「语气词随手用」模型执行得很泛；但**只取口气不取经历**——信里的抑郁、休学、朋友名字一个都不进人设，「没经历过的不说成经历过」那道闸门原样。群聊仍是短句：自问自答一两句就打住，不铺成长篇（信是长文体，群聊不是）。
     → 改动时注意：这是缓存前缀，本次改动线上前缀整体失效一次；`test_context_limits` 只钉「无占位符、无来历标识（GGBot/Gove/鹿LwL/v3）」，不锁具体措辞，改口气不用动测试。
       面板标题、日志、项目与包名照旧叫 GGBot——那是给操作者看的标识，不是她眼里的自己。
-  → 改动时注意：`pm.context.system_prompt` 每轮现读，保存即生效不用重启；老配置没这个键要靠 `Config._migrate` 补空串
+  → 改动时注意：`pm.context.system_prompt` 每轮现读，保存即生效不用重启；老配置没这个键要靠 `Config._ensure_defaults` 补空串
   （`set_by_path` 拒绝创建新键，不补就永远存不进去）；20000 字上限前端和后端各挡一道；这页不进 `PAGE_LIVE`，
   编辑器有未保存改动时切页回来也不被后端值覆盖（要丢弃得点「重载」），别把它接进 `PAGE_LIVE`。
 - **不做工具提示词注入**：`prompt_hint` 与 system 里的【工具提示】段删了。→ 好的工具描述写在 schema 的 `description` 里，

@@ -10,13 +10,10 @@ content=正文，attachments=附件JSON（图片URL等），msg_id/msg_seq/event
 两条独立时间线：read_state（有没有读进上下文）/ reply_state（这条要不要回、回合结果）。
 memories 表存长期记忆：type=profile/event（profile 取代判定、event 到期淡出），embedding=向量字节。
 schedules 表统一存日程：plan/task 都先落记录，再由 wake 决定要不要开回合。
-旧版 `tasks` / `life_days` 两张表在首次启动时一次性迁进 schedules，随后删表；
-代码里不再有任何旧表、旧字段的读写路径。
 """
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import threading
@@ -36,14 +33,6 @@ from ggbot.core.storage_dao import (
     ActorDAO, MemoryDAO, MessageDAO, ScheduleDAO, SendDAO, SessionDAO,
     schedule_msg_id,
 )
-
-
-def _minutes(text) -> int:
-    """`HH:MM` → 当天分钟数；迁移 life_days 时用，24:00 记作 1440。"""
-    if str(text) == "24:00":
-        return 1440
-    h, m = str(text).split(":")
-    return int(h) * 60 + int(m)
 
 
 class _StorageBase:
@@ -72,11 +61,6 @@ class _StorageBase:
                         "`python deploy/migrate_memory_identity.py --db <db路径>`"
                     ) from e
                 raise
-        # 旧 tasks / life_days 行一次性迁进 schedules，随后删表。
-        # :memory: 每次 _conn 都是新库（测试只拿它装工具注册表），没有可迁移的数据。
-        if self.db_path != ":memory:":
-            self._migrate_legacy_tables()
-            self._repair_plan_seconds()
 
     def _open(self, *, shared: bool = False) -> sqlite3.Connection:
         """新建一条连接并把 PRAGMA 设好（只在建连接时设一次，之后复用）。
@@ -142,7 +126,7 @@ class _StorageBase:
         finally:
             c.close()
 
-    # ---------- 元数据与旧库迁移 ----------
+    # ---------- 元数据 ----------
 
     def get_meta(self, key: str) -> str | None:
         with self._lock, self._conn() as c:
@@ -164,128 +148,6 @@ class _StorageBase:
         """任何记忆写操作之后递增；只影响缓存是否重建，不落库。"""
         with self._lock:
             self._mem_rev += 1
-
-    def _migrate_legacy_tables(self) -> None:
-        """把旧 tasks / life_days 一次性迁进 schedules，然后删表。
-
-        迁移在同一事务里完成：要么旧表和 schedules 都还在（下次启动重试），
-        要么旧行已全部变成日程、旧表已消失。迁完不再读任何旧字段。
-        """
-        with self._lock, self._conn() as c:
-            names = {r["name"] for r in c.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")}
-            legacy = names & {"tasks", "life_days"}
-            if not legacy:
-                return
-            c.execute("BEGIN IMMEDIATE")
-            if "tasks" in legacy:
-                for r in c.execute("SELECT * FROM tasks ORDER BY id ASC").fetchall():
-                    d = dict(r)
-                    instruction = str(d.get("instruction") or "")
-                    status = "done" if d.get("status") == "fired" else (d.get("status") or "pending")
-                    c.execute(
-                        "INSERT INTO schedules(kind, source, origin, scope, session_id, owner, "
-                        "owner_name, content, action, start_ts, end_ts, due_ts, repeat, times, "
-                        "fired_count, wake, visibility, status, last_fired_at, fail_count, "
-                        "last_error, created_at, updated_at) "
-                        "VALUES('task','user','user','session',?,?,?,?,?,?,NULL,?,?,?,?,1,'public',"
-                        "?,?,?,?,?,?)",
-                        (d.get("session_id"), d.get("owner"), d.get("owner_name"),
-                         instruction[:80], instruction, int(d.get("due_ts") or 0),
-                         int(d.get("due_ts") or 0), d.get("rule") or "",
-                         max(1, int(d.get("times") or 1)), int(d.get("fired_count") or 0),
-                         status, d.get("fired_at"), int(d.get("fail_count") or 0),
-                         d.get("last_error"), d.get("created_at") or _now(), _now()),
-                    )
-            if "life_days" in legacy:
-                for r in c.execute("SELECT * FROM life_days").fetchall():
-                    d = dict(r)
-                    day = str(d.get("day") or "")
-                    try:
-                        base = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
-                        blocks = json.loads(d.get("blocks_json") or "[]")
-                    except (ValueError, TypeError, json.JSONDecodeError):
-                        continue
-                    for b in blocks or []:
-                        try:
-                            start = base + _minutes(b.get("start")) * 60
-                            end = base + _minutes(b.get("end")) * 60
-                        except (KeyError, ValueError, TypeError):
-                            continue
-                        c.execute(
-                            "INSERT INTO schedules(kind, source, origin, scope, content, start_ts, "
-                            "end_ts, due_ts, repeat, times, fired_count, wake, visibility, status, "
-                            "created_at, updated_at) "
-                            "VALUES('plan','ai','ai_nightly','global',?,?,?,?,'',1,0,0,'public',"
-                            "'done',?,?)",
-                            (str(b.get("event") or ""), start, end, start,
-                             d.get("created_at") or _now(), d.get("updated_at") or _now()),
-                        )
-                    if int(d.get("writes") or 0):
-                        c.execute(
-                            "INSERT INTO meta(k, v) VALUES(?, ?) "
-                            "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-                            (f"schedule_writes:{day}", str(int(d.get("writes") or 0))),
-                        )
-            c.execute("DROP TABLE IF EXISTS tasks")
-            c.execute("DROP TABLE IF EXISTS life_days")
-        self._migrate_legacy_meta_keys()
-
-    def _migrate_legacy_meta_keys(self) -> None:
-        """旧 meta 键改名：`life_writes:<day>` → `schedule_writes:<day>`。"""
-        with self._lock, self._conn() as c:
-            rows = c.execute(
-                "SELECT k, v FROM meta WHERE k LIKE 'life_writes:%'").fetchall()
-            for r in rows:
-                old = str(r["k"])
-                new = "schedule_writes:" + old[len("life_writes:"):]
-                c.execute(
-                    "INSERT INTO meta(k, v) VALUES(?, ?) "
-                    "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (new, r["v"]))
-                c.execute("DELETE FROM meta WHERE k=?", (old,))
-
-    def _repair_plan_seconds(self) -> None:
-        """修复一次性迁移写坏的 plan 时间：旧代码把「分钟数」当「秒」加到了当天 0 点。
-
-        坏行的特征很明确：同一天有 3 条以上 plan 都落在前 24 分钟里。
-        已经有正常行的日子直接删掉这些坏行；整天只有坏行的日子把相对秒数 ×60 还原。
-        只跑一次（meta 水位），之后新写入的 plan 都是正确时间。
-        """
-        if self.get_meta("plan_seconds_repaired") == "1":
-            return
-        with self._lock, self._conn() as c:
-            rows = [dict(r) for r in c.execute(
-                "SELECT id, start_ts, end_ts FROM schedules "
-                "WHERE kind='plan' AND start_ts>0").fetchall()]
-            days: dict[str, list[dict]] = {}
-            for r in rows:
-                day = datetime.fromtimestamp(int(r["start_ts"])).strftime("%Y-%m-%d")
-                days.setdefault(day, []).append(r)
-            for day, items in days.items():
-                try:
-                    base = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
-                except ValueError:
-                    continue
-                bad, good = [], []
-                for r in items:
-                    start = int(r["start_ts"]) - base
-                    end = int(r["end_ts"] or 0) - base
-                    (bad if 0 <= start < 1440 and 0 < end <= 1440 else good).append(r)
-                if len(bad) < 3:
-                    continue
-                if good:
-                    c.executemany("DELETE FROM schedules WHERE id=?",
-                                  [(r["id"],) for r in bad])
-                else:
-                    c.executemany(
-                        "UPDATE schedules SET start_ts=?, end_ts=?, due_ts=? WHERE id=?",
-                        [(base + (int(r["start_ts"]) - base) * 60,
-                          base + (int(r["end_ts"] or 0) - base) * 60,
-                          base + (int(r["start_ts"]) - base) * 60,
-                          r["id"]) for r in bad])
-            c.execute(
-                "INSERT INTO meta(k, v) VALUES('plan_seconds_repaired', '1') "
-                "ON CONFLICT(k) DO UPDATE SET v=excluded.v")
 
     # ---------- 跨域清理与统计 ----------
 

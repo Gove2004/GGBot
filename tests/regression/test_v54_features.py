@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ggbot.core.presence import day_script  # noqa: E402
 from ggbot.core.presence.context import ContextBuilder  # noqa: E402
-from ggbot.core.presence.defaults import SYSTEM_TEMPLATE  # noqa: E402
+from ggbot.prompts.identity import SYSTEM_TEMPLATE  # noqa: E402
 from ggbot.core.storage import REPLY_ANSWERED, Storage  # noqa: E402
 from ggbot.util.session import SYSTEM_SESSION_ID  # noqa: E402
 from test_startup_online import StubLLM, inbound, make_pm  # noqa: E402
@@ -63,7 +63,7 @@ async def _pipe_context() -> None:
     cfg = SimpleNamespace(
         context={"max_history_messages": 10, "token_budget": 10000,
                  "archive_batch_messages": 0, "archive_enabled": False,
-                 "message_format": "pipe"},
+                 "archive_enabled": True},
         life={"enabled": True}, llm={})
     ctx = ContextBuilder(cfg, st, StubLLM())
     asm = await ctx.assemble(sid, [{
