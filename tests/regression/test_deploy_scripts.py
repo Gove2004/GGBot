@@ -269,7 +269,7 @@ with tempfile.TemporaryDirectory() as td:
                                   "max_unread_per_turn": 8},
                      "backlog": {"online_max_messages": 16}},
         "life": {"max_writes_per_day": 6},
-        "memory": {"max_memories": 1024, "max_per_subject": 12},
+        "memory": {"max_memories": 800, "max_per_subject": 12},
         "web": {"token": "本机令牌"},  # 非 ASCII 必须原样写回
     }, ensure_ascii=False), encoding="utf-8")
     sched_path = proj / "tool" / "schedule" / "config.json"
@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory() as td:
     check("迁移日程间隔与在飞条数", sched["min_interval_sec"] == 60 and sched["max_pending"] == 50)
     check("迁移清掉废弃键", "max_self_per_day" not in sched and "max_wake_per_day" not in sched
           and "max_per_subject" not in cfg["memory"])
-    check("迁移不碰记忆整库（成本控制，保持 1024）", cfg["memory"]["max_memories"] == 1024)
+    check("迁移记忆整库旧默认对齐到 1024", cfg["memory"]["max_memories"] == 1024)
     check("迁移保留非 ASCII 原值", cfg["web"]["token"] == "本机令牌", cfg["web"])
 
     # 主人自己收紧了主动频控：再部署一次不能把它改回 20

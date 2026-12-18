@@ -30,6 +30,11 @@ MIGRATIONS = [
     ("tool/schedule/config.json", ("max_pending",), 20, 50),
     ("tool/emoji/config.json", ("max_per_turn",), 1, 0),
     ("tool/emoji/config.json", ("min_interval_sec",), 10, 0),
+    # 记忆整库上限统一到 1024：历史上代码默认值先后是 400 / 800 / 4096，
+    # 线上配置只要还停在这些旧默认上，就一次对齐到 1024
+    ("db/config.json", ("memory", "max_memories"), 400, 1024),
+    ("db/config.json", ("memory", "max_memories"), 800, 1024),
+    ("db/config.json", ("memory", "max_memories"), 4096, 1024),
 ]
 
 # 代码已经不再读的残留键：留着只会让看配置的人以为它还有用
