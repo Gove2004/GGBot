@@ -91,9 +91,10 @@ NAV_PAGES = ("dash", "logs", "sessions", "schedule", "context", "memory", "emoji
              "settings", "persona", "permissions", "tools")
 for page in NAV_PAGES:
     assert f'id="page-{page}"' in html, f"缺少页面容器 #page-{page}"
-assert 'id="memory-pane"' in html and 'id="context-pane"' in html and "memory-tab" in html, \
-    "记忆页应保留「长期记忆 / 上下文」子视图切换"
-assert html.count("data-context-live") >= 2, "侧栏上下文页与记忆页上下文子视图应共用同一份实时渲染"
+assert 'id="memory-pane"' not in html and 'id="context-pane"' not in html and "memory-tab" not in html, \
+    "记忆页不再放上下文子视图，只保留长期记忆台账"
+assert 'id="page-memory"' in html and 'id="page-context"' in html, "上下文只放侧栏独立页"
+assert html.count("data-context-live") == 1, "实时上下文只在侧栏上下文页渲染一份"
 print("[PASS] page containers")
 
 # 视图模式契约：只有会话 / 日程保留分栏；其余页面（含上下文）都是单页铺开

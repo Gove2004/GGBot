@@ -198,7 +198,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.locator("#page-dash .dash-overview").count() == 1
                   and page.is_visible("#dash-hero") and page.is_visible("#env-db"))
 
-            # 记忆页只展示、检索、编辑和删除已有条目；上下文是记忆页内的单页子视图
+            # 记忆页只展示、检索、编辑和删除已有条目，不再放上下文子视图
             page.click('.nav-item[data-page="memory"]')
             wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
             check("memory add entry removed",
@@ -206,30 +206,24 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.locator("#mem-add").count() == 0)
             check("memory flat ledger", page.locator("#page-memory .master-detail").count() == 0
                   and page.locator("#memory-detail").count() == 0)
-            check("memory subview tabs",
-                  page.locator('[data-action="memory-tab"]').count() == 2
-                  and page.is_visible("#memory-pane"))
-
-            page.click('[data-action="memory-tab"][data-tab="context"]')
-            page.wait_for_selector("#context-pane .ctx-live-body", timeout=10000)
-            check("context single page", page.is_visible("#context-pane")
-                  and not page.is_visible("#memory-pane")
-                  and page.locator("#page-memory .master-detail").count() == 0
-                  and page.locator(".ctx-pick, .ctx-picker").count() == 0)
-            detail_text = page.locator("#context-pane [data-context-live]").inner_text()
-            check("context live tag", "实时" in detail_text and "上下文" in detail_text)
-            check("context pending input", "你收到了一条新消息" in detail_text
-                  and "e2e message 229" in detail_text)
-            check("context history", "e2e message 228" in detail_text)
-            check("context system prompt", "你是测试人设" in detail_text)
-            check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
+            check("memory no context subview",
+                  page.locator('[data-action="memory-tab"]').count() == 0
+                  and page.locator("#page-memory [data-context-live]").count() == 0
+                  and page.is_visible("#page-memory .mem-ledger"))
 
             page.click('.nav-item[data-page="context"]')
             page.wait_for_selector("#page-context .ctx-live-body", timeout=10000)
             check("context sidebar page", page.is_visible("#page-context")
                   and not page.is_visible("#page-memory")
                   and page.locator("#page-context .master-detail").count() == 0
-                  and "e2e message 229" in page.locator("#page-context [data-context-live]").inner_text())
+                  and page.locator(".ctx-pick, .ctx-picker").count() == 0)
+            detail_text = page.locator("#page-context [data-context-live]").inner_text()
+            check("context live tag", "实时" in detail_text and "上下文" in detail_text)
+            check("context pending input", "你收到了一条新消息" in detail_text
+                  and "e2e message 229" in detail_text)
+            check("context history", "e2e message 228" in detail_text)
+            check("context system prompt", "你是测试人设" in detail_text)
+            check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
 
             # 日程页只喂会话下拉、不重画隐藏的会话列表；这里确认这条新路径能正常出页
             page.click('.nav-item[data-page="schedule"]')

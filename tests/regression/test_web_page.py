@@ -285,8 +285,8 @@ assert live == {"schedule": "5000", "context": "5000", "logs": "1000"}, \
     f"会自己变的页只有这三张：{live}"
 poll = read_js("poll.js")
 assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一次"
-assert "livePageKey()" in poll and "PAGE_LIVE[key]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
-assert "state.memoryTab === \"context\"" in poll, "记忆页的上下文子视图也要挂实时轮询"
+assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
+assert "memoryTab" not in poll and "memory-tab" not in poll, "记忆页不再有上下文子视图轮询"
 assert "tick % 5 !== 0" in poll, "日志页带筛选时没有降频，仍在每秒回溯 2MB"
 assert 'qs("#log-level").value !== "DEBUG"' in poll, \
     "等级门槛也是筛选，没算进日志页降频条件"
