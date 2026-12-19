@@ -57,7 +57,6 @@
     padding-right: max(14px, env(safe-area-inset-right));
     height: 60px; flex-basis: 60px;
   }
-  .page-sub { display: none; }
   .table-wrap.tall { max-height: calc(100dvh - 200px); }
   .small-input { width: 130px; }
   /* 会话页：手机上列表与详情互斥，占满顶栏以下的整屏；不再上下堆两块各自内滚动 */

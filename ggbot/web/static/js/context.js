@@ -18,13 +18,9 @@ function renderContextList() {
   if (!body) return;
   const d = state.context || {};
   const rows = d.requests || [];
-  const sub = qs("#context-sub");
-  if (sub) sub.textContent = rows.length ? `最近 ${d.total || rows.length} 次真实请求` : "每次发给模型的完整请求";
   body.innerHTML = rows.length ? rows.map((r) => `<button class="ws-item${r.id === state.contextSel ? " active" : ""}" data-action="context-view" data-id="${esc(r.id)}">
-    <span class="ws-item-title">${sessChip(r.session_id, "tiny")}${contextKindBadge(r.kind)}</span>
-    <span class="ws-item-sub">${esc(r.ts)} · ${esc(r.session || r.session_id)}</span>
-    <span class="ws-item-sub">${Number(r.message_count) || 0} 条消息 · ${Number(r.tool_count) || 0} 个工具 · ~${Number(r.tokens) || 0} tokens</span>
-    <span class="ws-item-sub ctx-list-preview">${esc(contextListPreview(r.preview))}</span>
+    <span class="ws-item-title">${sessChip(r.session_id, "tiny")}${contextKindBadge(r.kind)}<span class="muted">${esc(r.ts)}</span></span>
+    <span class="ws-item-sub">${Number(r.message_count) || 0} 条 · ${Number(r.tool_count) || 0} 工具 · ${esc(contextListPreview(r.preview))}</span>
   </button>`).join("") : '<div class="empty">还没有发过模型请求，下一次对话或日程触发后会出现在这里</div>';
 }
 
@@ -78,7 +74,7 @@ function renderContextDetail() {
     <div class="detail-head">
       <div>
         <div class="detail-title">请求上下文 ${contextKindBadge(req.kind)}</div>
-        <div class="sid-line">${esc(req.ts)} · ${sessChip(req.session_id, "tiny")} ${esc(req.session || req.session_id)}</div>
+        <div class="sid-line">${esc(req.ts)} · ${sessChip(req.session_id, "tiny")} ${esc(req.session || "")}</div>
       </div>
       <div class="row-actions">
         <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>

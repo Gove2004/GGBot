@@ -71,6 +71,12 @@ base = read(CSS / "base.css")
 dark = tokens(block(base, ":root {"))
 light = tokens(block(base, ':root[data-theme="light"] {'))
 
+# 0) 字号：界面不设小字档，最小字号 14px，正文 15px
+fs = [int(dark[f"--fs-{i}"].rstrip("px")) for i in range(1, 10)]
+assert min(fs) >= 14, f"字号阶梯里还有小字：{fs}"
+assert not re.search(r"^\.small\s*\{", base, re.M), "base.css 还在定义缩小字号的 .small 工具类"
+print(f"字号：最小 {min(fs)}px，最大 {max(fs)}px")
+
 # 1) 颜色只准写在 base.css
 LITERAL = re.compile(r"#[0-9a-fA-F]{3,8}\b|rgba?\(\s*[0-9.]|hsla?\(")
 stray = []

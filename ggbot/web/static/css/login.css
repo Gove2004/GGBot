@@ -22,12 +22,11 @@
 }
 .brand-mark img { width: 100%; height: 100%; object-fit: contain; }
 .brand-mark.small { width: 30px; height: 30px; border-radius: var(--radius-xs); }
-.login-card h1 { margin: var(--s-4) 0 var(--s-1); font-size: var(--fs-7); letter-spacing: .2px; }
-.login-sub { margin: 0 0 var(--s-5); color: var(--muted); font-size: var(--fs-3); }
+.login-card h1 { margin: var(--s-4) 0 var(--s-5); font-size: var(--fs-7); letter-spacing: .2px; }
 .login-card form { display: grid; gap: var(--s-3); }
 .login-card .field > .input { height: 40px; font-size: var(--fs-4); letter-spacing: .5px; }
 .login-error { margin: 0; color: var(--ink-rose); font-size: var(--fs-3); }
-.login-hint { margin: var(--s-4) 0 0; color: var(--faint); font-size: var(--fs-2); text-align: center; }
+.login-hint { margin: var(--s-4) 0 0; color: var(--muted); font-size: var(--fs-2); text-align: center; }
 .login-hint code { color: var(--muted); }
 .ver-tag {
   display: inline-block; vertical-align: middle; margin-left: 8px;

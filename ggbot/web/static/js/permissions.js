@@ -28,9 +28,7 @@ function renderPermissions(perms, levels) {
   applyLevelContract(levels);
   state.defaultLevel = perms.default_level;
   const sub = qs("#perm-sub");
-  if (sub) {
-    sub.textContent = `发送者等级决定它能触发哪些工具 · 未登记成员默认 ${levelLabel(state.defaultLevel)}`;
-  }
+  if (sub) sub.textContent = `未登记成员默认 ${levelLabel(state.defaultLevel)}`;
   renderActors();
   renderActorDetail();
 }
@@ -77,8 +75,7 @@ function renderActorDetail() {
     </div>
     <div class="detail-scroll">
       <label class="field"><span>等级</span>
-        <select class="sel" data-actor-level data-openid="${esc(a.openid)}">${levelOptions(a.level, 0, state.maxLevel)}</select>
-        <span class="muted small">低于门槛的工具调用会直接失败；未登记成员默认 ${esc(levelLabel(state.defaultLevel))}。</span>
+        <select class="sel" data-actor-level data-openid="${esc(a.openid)}" title="低于门槛的工具调用会直接失败">${levelOptions(a.level, 0, state.maxLevel)}</select>
       </label>
     </div>
   </div>`;

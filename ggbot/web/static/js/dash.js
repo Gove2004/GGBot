@@ -200,7 +200,5 @@ function renderDash(d) {
     el.textContent = line || "—";
     el.title = line ? "当前预写日记块" : "今天还没有日记块";
   }
-  const note = qs("#env-schedule-note");
-  if (note) note.textContent = line ? "当前预写日记块" : "今天还没有日记块";
 }
 

@@ -62,7 +62,6 @@ function renderEmojiDetail() {
     <div class="detail-head">
       <div>
         <div class="detail-title">${esc(it.desc || it.file)}</div>
-        <div class="sid-line">${esc(it.file)}</div>
       </div>
       <div class="row-actions">
         <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
@@ -73,13 +72,13 @@ function renderEmojiDetail() {
     <div class="detail-scroll">
       <div class="emoji-view"><img src="${esc(it.url)}" alt="${esc(it.desc || it.file)}"></div>
       <div class="emoji-meta">
+        <span class="mono muted">${esc(it.file)}</span>
         <span class="muted">${esc(fmtTs(it.added_at))} 入库</span>
         <span class="muted">${used}</span>
         ${flag}
       </div>
       <label class="field"><span>描述（模型靠这一句挑图）</span>
-        <textarea id="emoji-desc" rows="3" maxlength="200">${esc(it.desc)}</textarea></label>
-      <p class="muted small">留空就退回文件名；改完立刻按新描述重算这一条的向量。「还没有向量」是刚丢进目录的图——发一次表情或下一次有人用 list_emoji 就补上。</p>
+        <textarea id="emoji-desc" rows="3" maxlength="200" placeholder="留空则使用文件名">${esc(it.desc)}</textarea></label>
     </div>
   </div>`;
 }

@@ -71,7 +71,6 @@ function renderToolDetail() {
     <div class="detail-head">
       <div>
         <div class="detail-title"><span class="tool-state ${t.enabled ? "on" : ""}"></span>${esc(t.name)}</div>
-        <div class="sid-line">${esc(toolCat(t.category))} · ${t.ai_facing === false ? "仅运维" : "下发给模型"}</div>
       </div>
       <div class="row-actions">
         <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
@@ -83,6 +82,7 @@ function renderToolDetail() {
       </div>
     </div>
     <div class="detail-stats">
+      <span class="stat-chip">分类 <b>${esc(toolCat(t.category))}</b></span>
       <span class="stat-chip">状态 <b>${t.enabled ? "启用" : "停用"}</b></span>
       <span class="stat-chip">门槛 <b>${esc(lv)}</b></span>
       ${hiddenBadge}
@@ -92,8 +92,7 @@ function renderToolDetail() {
       ${cfg ? `<div class="modal-section"><h3>配置</h3><div class="tool-meta">${esc(cfg)}</div></div>` : ""}
       <label class="field"><span>门槛</span>
         <select class="sel" data-tool-level data-tool="${esc(t.name)}"
-          title="低于门槛的成员调用直接失败；放到最高一档的工具不下发">${levelOptions(t.min_level, 1, state.lockedLevel)}</select>
-        <span class="muted small">${adjusted ? `代码默认 L${t.level_default}，已在这里调整` : "与代码默认一致"}</span>
+          title="低于门槛的成员调用直接失败；${adjusted ? `代码默认 L${t.level_default}，当前已调整` : "与代码默认一致"}">${levelOptions(t.min_level, 1, state.lockedLevel)}</select>
       </label>
     </div>
   </div>`;

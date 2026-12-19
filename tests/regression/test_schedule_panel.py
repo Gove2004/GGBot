@@ -102,7 +102,7 @@ def main() -> None:
     assert "<span>日程</span>" in html and "今天的时间线" in html
     assert '<option value="all" selected>' in html, "日程页默认应看全部（含历史）"
     util = (ROOT / "ggbot" / "web" / "static" / "js" / "util.js").read_text(encoding="utf-8")
-    assert 'schedule: ["日程"' in util, "PAGE_META 没改成日程"
+    assert 'schedule: "日程"' in util, "PAGE_META 没改成日程"
     st.close()
     print("ALL PASS test_schedule_panel")
 

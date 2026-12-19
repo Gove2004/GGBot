@@ -78,14 +78,14 @@
   --chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238d959d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
   --search-ico: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238d959d' stroke-width='2' stroke-linecap='round'><circle cx='11' cy='11' r='6.5'/><path d='m20 20-3.5-3.5'/></svg>");
 
-  /* 字号阶梯：正文从 14px 起步，小字最低 12px——面板是长时间盯着的运维界面，
-     11px 的辅助说明在暗色底上既费眼又显得碎，只在极少数角标里才用 fs-1。 */
-  --fs-1: 12px;
-  --fs-2: 13px;
-  --fs-3: 14px;
+  /* 字号阶梯：不设小字档，最小 14px，正文 15px——面板是长时间盯着的运维界面，
+     10–12px 的辅助说明在暗色底上既费眼又显得碎。 */
+  --fs-1: 14px;
+  --fs-2: 14px;
+  --fs-3: 15px;
   --fs-4: 15px;
-  --fs-5: 16px;
-  --fs-6: 18px;
+  --fs-5: 17px;
+  --fs-6: 20px;
   --fs-7: 24px;
   --fs-8: 30px;
   --fs-9: 42px;
@@ -197,7 +197,6 @@ code { font-family: var(--mono); font-size: var(--fs-2); color: var(--live); }
 
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
-.small { font-size: var(--fs-2); }
 .mono { font-family: var(--mono); font-size: var(--fs-2); }
 .grow { flex: 1 1 auto; min-width: 0; }
 

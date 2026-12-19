@@ -39,7 +39,7 @@ function memRow(m) {
     <div class="mem-score"><div class="score">${esc(day)}</div>${rel}</div>
     <div class="mem-main">
       <button class="mem-open" data-action="memory-view" data-id="${esc(m.id)}"${current}>${esc(m.content)}</button>
-      <div class="mem-meta muted small">写入 ${esc(ts || "—")} · ${expire}</div>
+      <div class="mem-meta muted">写入 ${esc(ts || "—")} · ${expire}</div>
     </div>
   </li>`;
 }
@@ -95,7 +95,6 @@ function renderMemoryDetail() {
     <div class="detail-head">
       <div>
         <div class="detail-title">记忆详情</div>
-        <div class="sid-line">${esc(m.id || "")}</div>
       </div>
       <div class="row-actions">
         <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
@@ -105,11 +104,11 @@ function renderMemoryDetail() {
     </div>
     <div class="detail-stats">
       <span class="stat-chip">写入 <b>${esc(String(m.ts || "—"))}</b></span>
+      <span class="stat-chip">到期 <b>${esc(m.expires_at ? String(m.expires_at).slice(0, 10) : "不过期")}</b>${m.expired ? ' <span class="badge fail">已过</span>' : ""}</span>
       ${rel}
     </div>
     <div class="detail-scroll">
       <div class="summary-box mem-content">${esc(m.content)}</div>
-      <p class="muted small">${expire}</p>
     </div>
   </div>`;
 }
@@ -138,7 +137,7 @@ function openMemoryEdit(id) {
   openModal(
     "编辑记忆",
     `<label class="field"><span>内容</span><textarea id="mem-edit-content">${esc(item.content)}</textarea></label>
-     <label class="field"><span>到期日</span><input id="mem-edit-expires" class="input" type="date" value="${esc((item.expires_at || "").slice(0, 10))}"><span class="muted small">留空表示不过期</span></label>`,
+     <label class="field"><span>到期日</span><input id="mem-edit-expires" class="input" type="date" value="${esc((item.expires_at || "").slice(0, 10))}" title="留空表示不过期"></label>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn primary" data-action="memory-save" data-id="${esc(id)}">保存</button>`
   );
@@ -190,7 +189,7 @@ async function openMemoryMergeSimilar() {
     </div>`).join("");
     openModal(
       "合并相似记忆",
-      `<p class="card-sub">自动识别到 ${groups.length} 组相似记忆（阈值 ${r.threshold ?? "自动"}）。确认后每组交给模型综合成一条，保留最新写入的条目载体，其余条目删除；后台每分钟最多处理一组。</p>
+      `<p class="card-sub">识别到 ${groups.length} 组相似记忆（阈值 ${r.threshold ?? "自动"}）。确认后交模型综合成一条，后台每分钟最多处理一组。</p>
        <div class="mem-similar-groups">${rows}</div>`,
       `<button class="btn ghost" data-action="modal-close">取消</button>
        <button class="btn primary" data-action="memory-merge-similar-save">登记 ${groups.length} 组</button>`

@@ -24,7 +24,6 @@
   <div class="login-card">
     <div class="brand-mark"><img src="/static/img/ggbot.png" alt="GGBot"></div>
     <h1>GGBot 控制台 <span class="ver-tag">v{{VERSION}}</span></h1>
-    <p class="login-sub">聊天机器人的在线状态、会话、记忆与运行日志</p>
     <form id="login-form" autocomplete="off">
       <label class="field">
         <span>面板令牌</span>
@@ -46,7 +45,6 @@
       <span class="brand-mark small"><img src="/static/img/ggbot.png" alt="GGBot"></span>
       <div>
         <div class="side-title">GGBot</div>
-        <div class="side-sub">QQ Bot Console</div>
       </div>
     </div>
 
@@ -127,7 +125,6 @@
       </button>
       <div class="page-heading">
         <h1 id="page-title">仪表盘</h1>
-        <p id="page-sub" class="page-sub">在线窗口 · 今日生活块 · 运行读数</p>
       </div>
       <div class="topbar-actions">
         <span id="conn-pill" class="pill off"><i></i>离线</span>
@@ -156,7 +153,7 @@
         <div class="master-detail" data-ws="dash">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2>概览</h2><p class="card-sub">选一块查看详情</p></div>
+              <div><h2>概览</h2></div>
             </div>
             <div class="ws-list" id="dash-index">
               <button class="ws-item active" data-action="ws-select" data-id="status">
@@ -165,11 +162,9 @@
               </button>
               <button class="ws-item" data-action="ws-select" data-id="runtime">
                 <span class="ws-item-title">本次启动</span>
-                <span class="ws-item-sub">调用、用量与进程</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="env">
                 <span class="ws-item-title">运行环境</span>
-                <span class="ws-item-sub">模型、主机与路径</span>
               </button>
             </div>
           </aside>
@@ -221,7 +216,7 @@
               <div><h2>本次启动</h2><p class="card-sub" id="rt-uptime">运行时长 —</p></div>
             </div>
             <div class="rt-group">
-              <div class="rt-group-head"><h3>调用</h3><span class="muted small">重启归零</span></div>
+              <div class="rt-group-head"><h3>调用</h3></div>
               <div class="runtime-grid">
                 <div class="rt-item"><span>收到消息</span><strong id="rt-received">—</strong></div>
                 <div class="rt-item"><span>发送消息</span><strong id="rt-sent">—</strong></div>
@@ -231,7 +226,7 @@
               </div>
             </div>
             <div class="rt-group">
-              <div class="rt-group-head"><h3>模型用量</h3><span class="muted small">服务商 usage 口径</span></div>
+              <div class="rt-group-head"><h3>模型用量</h3></div>
               <div class="runtime-grid">
                 <div class="rt-item"><span>Tokens 合计</span><strong id="rt-tokens">—</strong></div>
                 <div class="rt-item"><span>输入 / 输出</span><strong id="rt-io">—</strong></div>
@@ -241,7 +236,7 @@
               </div>
             </div>
             <div class="rt-group">
-              <div class="rt-group-head"><h3>活动</h3><span class="muted small">本进程</span></div>
+              <div class="rt-group-head"><h3>活动</h3></div>
               <div class="runtime-grid">
                 <div class="rt-item"><span>启动时间</span><strong id="rt-started">—</strong></div>
                 <div class="rt-item"><span>最近活动</span><strong id="rt-last">—</strong></div>
@@ -256,7 +251,7 @@
               <div class="detail-scroll">
                 <div class="card env-card">
             <div class="card-head">
-              <div><h2>运行环境</h2><p class="card-sub">实际生效的模型、主机与路径</p></div>
+              <div><h2>运行环境</h2></div>
             </div>
             <div class="env-group">
               <div class="rt-group-head"><h3>模型与行为</h3></div>
@@ -266,7 +261,7 @@
                 <div class="env-item"><span class="env-label">识图模型</span><span class="env-value" id="env-vision">—</span><span class="env-note" id="env-vision-host">—</span></div>
                 <div class="env-item"><span class="env-label">记忆检索</span><span class="env-value" id="env-memory">—</span><span class="env-note" id="env-memory-model">—</span></div>
                 <div class="env-item"><span class="env-label">在场模式</span><span class="env-value" id="env-mode">—</span><span class="env-note" id="env-mode-note">—</span></div>
-                <div class="env-item"><span class="env-label">此刻</span><span class="env-value" id="env-schedule">—</span><span class="env-note" id="env-schedule-note">—</span></div>
+                <div class="env-item"><span class="env-label">此刻</span><span class="env-value" id="env-schedule">—</span></div>
               </div>
             </div>
             <div class="env-group">
@@ -320,7 +315,7 @@
         <div class="master-detail" data-ws="context">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2>请求上下文</h2><p class="card-sub" id="context-sub">每次发给模型的完整请求</p></div>
+              <div><h2>请求上下文</h2></div>
               <div class="head-ops"><button class="btn ghost small" data-action="refresh-context">刷新</button></div>
             </div>
             <div id="context-list" class="ws-list"><div class="empty">加载中…</div></div>
@@ -388,39 +383,31 @@
       <section id="page-settings" class="page hidden">
         <div class="master-detail" data-ws="settings">
           <aside class="card list-pane">
-            <div class="pane-head"><div><h2>设置分组</h2><p class="card-sub">选一组去改</p></div></div>
+            <div class="pane-head"><div><h2>设置分组</h2></div></div>
             <div class="ws-list" id="settings-index">
               <button class="ws-item active" data-action="ws-select" data-id="llm">
                 <span class="ws-item-title">LLM 请求</span>
-                <span class="ws-item-sub">temperature · top_p · thinking</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="qq">
                 <span class="ws-item-title">QQ 绑定</span>
-                <span class="ws-item-sub">扫码绑定机器人凭据</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="models">
                 <span class="ws-item-title">模型接入</span>
-                <span class="ws-item-sub">四个角色的服务商与 key</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="vision">
                 <span class="ws-item-title">识图</span>
-                <span class="ws-item-sub">描述、字数与超时</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="presence">
                 <span class="ws-item-title">在场与窗口</span>
-                <span class="ws-item-sub">上线驱动、唤醒与积压</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="reply">
                 <span class="ws-item-title">回复节奏</span>
-                <span class="ws-item-sub">分段发送与抖动窗口</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="context">
                 <span class="ws-item-title">上下文与积压</span>
-                <span class="ws-item-sub">历史窗口与归档</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="life">
                 <span class="ws-item-title">生活日记</span>
-                <span class="ws-item-sub">预写时间线</span>
               </button>
             </div>
           </aside>
@@ -428,7 +415,7 @@
             <div class="detail-scroll">
               <div class="settings-grid">
                 <div class="card" data-panel="llm">
-                  <div class="card-head"><div><h2>LLM 请求</h2><p class="card-sub">按所用 OpenAI 兼容服务支持的参数调整</p></div></div>
+                  <div class="card-head"><div><h2>LLM 请求</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>temperature</span><input class="input" data-path="models.chat.request.temperature" data-kind="float" type="number" step="0.1"></label>
               <label class="field"><span>top_p</span><input class="input" data-path="models.chat.request.top_p" data-kind="float" type="number" step="0.05"></label>
@@ -442,11 +429,11 @@
           </div>
 
           <div class="card hidden" data-panel="qq">
-            <div class="card-head"><div><h2>QQ 机器人凭据</h2><p class="card-sub">手机 QQ 扫码获取 AppID / AppSecret，写入后自动重连网关</p></div></div>
+            <div class="card-head"><div><h2>QQ 机器人凭据</h2></div></div>
             <div class="qq-bind">
               <div class="qq-kv"><span>当前 AppID</span><strong id="qq-appid">未绑定</strong></div>
               <div class="qq-kv"><span>AppSecret</span><strong id="qq-secret-state">未配置</strong></div>
-              <p class="card-sub">推荐在扫码页选择「创建新机器人」。选择已有机器人会重新下发 AppSecret，原有部署可能失效；换绑后旧机器人的 bot_openid 会被清空。</p>
+              <p class="card-sub">建议在扫码页选择「创建新机器人」；选择已有机器人会重置 AppSecret，换绑后清空旧 bot_openid。</p>
               <div class="row-actions">
                 <button class="btn primary" id="qq-bind-btn" data-action="qq-onboard-start">扫码绑定</button>
               </div>
@@ -454,7 +441,7 @@
           </div>
 
           <div class="card hidden" data-panel="models">
-            <div class="card-head"><div><h2>模型接入</h2><p class="card-sub">四个角色可分别换服务商与模型 · api_key 只写不读 · 连接参数保存后需重启进程</p></div></div>
+            <div class="card-head"><div><h2>模型接入</h2></div></div>
             <div class="model-role">
               <div class="eyebrow">主聊天（对话与工具）</div>
               <div class="form-grid">
@@ -515,13 +502,13 @@
               </div>
             </div>
             <div class="save-bar models-bar">
-              <span id="models-msg" class="muted small">连接参数保存后需重启进程生效</span>
+              <span id="models-msg" class="muted">连接参数保存后需重启进程生效</span>
               <button class="btn primary" data-action="save-models">保存模型配置</button>
             </div>
           </div>
 
           <div class="card hidden" data-panel="vision">
-            <div class="card-head"><div><h2>识图</h2><p class="card-sub">收图即描述 · 空白项沿用对话服务 · 标「需重启」的改动要重启进程</p></div></div>
+            <div class="card-head"><div><h2>识图</h2></div></div>
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="models.vision.enabled" data-kind="bool"><span>启用识图</span></label>
               <label class="field"><span>thinking</span>
@@ -537,7 +524,7 @@
           </div>
 
           <div class="card hidden" data-panel="presence">
-            <div class="card-head"><div><h2>在场与窗口</h2><p class="card-sub">上线驱动：平时只收消息，@/私聊/日程到点或唤醒间隔到了才开窗</p></div></div>
+            <div class="card-head"><div><h2>在场与窗口</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>调度模式</span>
                 <select class="sel" data-path="behavior.presence.mode" data-kind="str">
@@ -562,7 +549,7 @@
           </div>
 
           <div class="card hidden" data-panel="reply">
-            <div class="card-head"><div><h2>回复节奏</h2><p class="card-sub">分段发送与在线抖动窗口</p></div></div>
+            <div class="card-head"><div><h2>回复节奏</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>换行分条间隔 (s)</span><input class="input" data-path="behavior.reply.segment_gap_sec" data-kind="float" type="number" step="0.5"></label>
               <label class="field"><span>抖动窗口下限 (s)</span><input class="input" data-path="behavior.reply.debounce_sec" data-kind="float" type="number" step="1" min="0"></label>
@@ -571,7 +558,7 @@
           </div>
 
           <div class="card hidden" data-panel="context">
-            <div class="card-head"><div><h2>上下文与积压</h2><p class="card-sub">全局时间线窗口、满窗归档、上线只读积压与日志</p></div></div>
+            <div class="card-head"><div><h2>上下文与积压</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>全局历史窗口（条）</span><input class="input" data-path="models.chat.context.max_history_messages" data-kind="int" type="number" step="1" min="1"></label>
               <label class="field"><span>上下文 tokens 预算</span><input class="input" data-path="models.chat.context.token_budget" data-kind="int" type="number" step="1000" min="1000"></label>
@@ -590,7 +577,7 @@
           </div>
 
           <div class="card hidden" data-panel="life">
-            <div class="card-head"><div><h2>生活日记</h2><p class="card-sub">每天零点后生成预写时间线；写多少条由模型自己决定，不设次数上限</p></div></div>
+            <div class="card-head"><div><h2>生活日记</h2></div></div>
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="life.enabled" data-kind="bool"><span>启用预写日记</span></label>
             </div>
@@ -598,7 +585,7 @@
         </div>
       </div>
       <div class="save-bar">
-        <span id="cfg-msg" class="muted small">修改后点击保存，写回 config.json 并热生效</span>
+        <span id="cfg-msg" class="muted">修改后点击保存，写回 config.json</span>
         <button class="btn primary" data-action="save-config">保存设置</button>
       </div>
     </div>
@@ -609,15 +596,13 @@
       <section id="page-persona" class="page hidden">
         <div class="master-detail" data-ws="persona">
           <aside class="card list-pane">
-            <div class="pane-head"><div><h2>人设</h2><p class="card-sub">所有会话共用</p></div></div>
+            <div class="pane-head"><div><h2>人设</h2></div></div>
             <div class="ws-list" id="persona-index">
               <button class="ws-item active" data-action="ws-select" data-id="edit">
                 <span class="ws-item-title">编辑人设 <span id="persona-scope" class="badge gray">加载中…</span></span>
-                <span class="ws-item-sub">系统提示词正文</span>
               </button>
               <button class="ws-item" data-action="ws-select" data-id="default">
                 <span class="ws-item-title">内置默认</span>
-                <span class="ws-item-sub">只读参考</span>
               </button>
             </div>
           </aside>
@@ -626,7 +611,6 @@
               <div class="detail-head">
                 <div>
                   <div class="detail-title">系统提示词</div>
-                  <div class="sid-line">所有会话共用的那一段人设，和全量工具列表一起构成上下文缓存前缀</div>
                 </div>
                 <div class="row-actions">
                   <button class="btn ghost small" data-action="persona-default">填入内置默认</button>
@@ -641,7 +625,6 @@
               <div class="detail-head">
                 <div>
                   <div class="detail-title">内置默认</div>
-                  <div class="sid-line">代码里的兜底人设，清空编辑器后生效</div>
                 </div>
               </div>
               <div class="detail-scroll">
@@ -657,7 +640,7 @@
         <div class="master-detail" data-ws="permissions">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">发送者等级决定它能触发哪些工具</p></div>
+              <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">未登记成员默认 —</p></div>
               <div class="head-ops">
                 <button class="btn ghost small" data-action="refresh-permissions">刷新</button>
               </div>
@@ -675,7 +658,7 @@
         <div class="master-detail" data-ws="tools">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2>工具</h2><p class="card-sub">目录名即分类</p></div>
+              <div><h2>工具</h2></div>
               <div class="head-ops"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
             </div>
             <div class="perm-tools">
@@ -712,7 +695,6 @@
               <div class="log-head"><span>时间</span><span>等级</span><span>会话</span><span>内容</span></div>
               <div id="log-body" class="log-console"><div class="empty">加载中…</div></div>
             </div>
-            <p class="card-sub log-scope">只读最近 2MB</p>
           </aside>
           <div class="card detail-pane" id="log-detail">
             <div class="detail-empty"><p>选择一条日志查看详情</p></div>
@@ -725,7 +707,7 @@
         <div class="master-detail" data-ws="schedule">
           <aside class="card list-pane">
             <div class="pane-head">
-              <div><h2>今天的时间线</h2><p class="card-sub" id="schedule-count"></p></div>
+              <div><h2>日程</h2><p class="card-sub" id="schedule-count"></p></div>
               <div class="head-ops">
                 <button class="btn ghost small" data-action="schedule-purge" title="清理历史">清理</button>
                 <button class="btn ghost small" data-action="schedule-sweep" title="按保留期清理">保留期</button>
@@ -750,7 +732,7 @@
 
             <div class="schedule-foot">
               <button class="btn ghost small hidden" id="schedule-more" data-action="schedule-more">载入更多</button>
-              <span id="schedule-more-note" class="muted small"></span>
+              <span id="schedule-more-note" class="muted"></span>
             </div>
             <p class="card-sub" id="schedule-tip"></p>
           </aside>

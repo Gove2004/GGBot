@@ -26,7 +26,7 @@ function attachHtml(m) {
     }
     if (kind === "语音") {
       return `<div class="attach-audio"><audio controls preload="none" src="${url}"></audio>
-        ${a.asr_text ? `<span class="muted small">${esc(a.asr_text)}</span>` : ""}</div>`;
+        ${a.asr_text ? `<span class="muted">${esc(a.asr_text)}</span>` : ""}</div>`;
     }
     if (kind === "视频") {
       return `<video class="attach-video" controls preload="none" src="${url}"></video>`;
@@ -55,7 +55,7 @@ function showSessionDetail(on) {
 function msgMoreHtml(action, shown, total) {
   return `<div class="msg-more">
     <button class="btn ghost small" data-action="${action}">载入更早</button>
-    <span class="muted small">已载入 ${shown}${total ? ` / ${total}` : ""} 条</span>
+    <span class="muted">已载入 ${shown}${total ? ` / ${total}` : ""} 条</span>
   </div>`;
 }
 

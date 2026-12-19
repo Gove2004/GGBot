@@ -21,9 +21,7 @@ function switchPage(name) {
     if (on) n.setAttribute("aria-current", "page");
     else n.removeAttribute("aria-current");
   });
-  const meta = PAGE_META[name];
-  qs("#page-title").textContent = meta[0];
-  qs("#page-sub").textContent = meta[1];
+  qs("#page-title").textContent = PAGE_META[name] || "";
   closeSidebar();
   if (name === "logs") state.logsRendered = false;
   // 进页面只发一次请求：这一页要画的数据后端一次给齐（见 refresh.js）

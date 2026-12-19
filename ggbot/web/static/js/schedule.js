@@ -113,7 +113,7 @@ function scheduleTimelineHtml() {
     </div>`).join("");
   return `<div class="schedule-group" data-schedule-timeline="1">
     <div class="schedule-group-head"><span class="badge gray">今天 · ${esc(state.scheduleDay || "")}</span>
-      <span class="muted">${rows.length} 块 · 只记录不唤醒</span></div>
+      <span class="muted">${rows.length} 块</span></div>
     <div class="plan-timeline">${items}</div>
   </div>`;
 }
@@ -209,7 +209,7 @@ function paintSchedules() {
     const bodyHtml = timeline + (html || (timeline ? "" : `<div class="empty">${
       qs("#schedule-session").value || qs("#schedule-q").value.trim()
         ? "这个筛选下没有日程"
-        : "还没有日程（对机器人说「五分钟后提醒我…」或「每天 18 点看看这个网站有没有变化」就会挂上）"
+        : "还没有日程（在对话里说「五分钟后提醒我…」即可创建）"
     }</div>`));
     const top = body.scrollTop;
     body.innerHTML = bodyHtml;
@@ -279,7 +279,6 @@ function renderScheduleDetail() {
     <div class="detail-scroll">
       <div class="summary-box">${esc(r.content)}</div>
       <div class="modal-section"><h3>节奏</h3><p>${repeat}</p></div>
-      <div class="modal-section"><h3>到期</h3><p>${esc(scheduleDue(r.due_ts))} · ${esc(left)}</p></div>
       ${fail}
     </div>
   </div>`;
@@ -345,7 +344,7 @@ function openSchedulePurge() {
        <option value="30">落定时间在 30 天以前</option>
        <option value="90">落定时间在 90 天以前</option>
      </select></label>
-     <p class="card-sub">在排的日程不在清理范围里——不想让它触发，就在日程行上逐条删除。时间按落定（完成/取消/过期/失败）那一刻算，不是到期时间。</p>`,
+     <p class="card-sub">只清理已结束的日程；时间按落定那一刻算。</p>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn danger" data-action="schedule-purge-run">删除</button>`
   );

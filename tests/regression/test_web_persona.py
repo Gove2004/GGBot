@@ -131,7 +131,7 @@ check("page_section", 'id="page-persona"' in html and 'id="persona-text"' in htm
 check("script_tag", '/static/js/persona.js' in html)
 textarea = [ln for ln in html.splitlines() if 'id="persona-text"' in ln][0]
 check("textarea_no_data_path", "data-path" not in textarea, textarea.strip())
-check("page_meta", 'persona: ["人设"' in (STATIC / "js" / "util.js").read_text(encoding="utf-8"))
+check("page_meta", 'persona: "人设"' in (STATIC / "js" / "util.js").read_text(encoding="utf-8"))
 nav = (STATIC / "js" / "nav.js").read_text(encoding="utf-8")
 check("nav_reads_page_snapshot", "reloadPage(name)" in nav and "refreshPersona" not in nav)
 events = (STATIC / "js" / "events.js").read_text(encoding="utf-8")

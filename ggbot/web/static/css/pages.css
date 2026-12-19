@@ -13,7 +13,7 @@
 .state-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: 0 0 auto; }
 .state-dot.on { background: var(--live); }
 .hero-sub { margin: 0; color: var(--muted); font-size: var(--fs-3); }
-.hero-caption { margin-top: var(--s-2); color: var(--faint); font-size: var(--fs-1); font-family: var(--mono); }
+.hero-caption { margin-top: var(--s-2); color: var(--muted); font-size: var(--fs-2); font-family: var(--mono); }
 
 /* 值班带中间那段：窗口进度 + 刻度 + 现在的位置 */
 .duty { min-width: 0; }
@@ -102,7 +102,7 @@
 }
 .env-label { color: var(--muted); font-size: var(--fs-2); white-space: nowrap; line-height: 1.5; }
 .env-value { grid-column: 2; min-width: 0; font-size: var(--fs-3); font-weight: 600; color: var(--ink-strong); overflow-wrap: anywhere; }
-.env-note { grid-column: 2; min-width: 0; display: block; color: var(--muted); font-size: var(--fs-1); line-height: 1.45; overflow-wrap: anywhere; }
+.env-note { grid-column: 2; min-width: 0; display: block; color: var(--muted); font-size: var(--fs-2); line-height: 1.45; overflow-wrap: anywhere; }
 
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--s-3); align-items: start; }
 .stack { display: grid; gap: var(--s-3); }
@@ -117,11 +117,10 @@
 .mini-role { flex: 0 0 auto; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--info); }
 .mini-role.assistant { background: var(--live); }
 .mini-main { min-width: 0; flex: 1; }
-.mini-meta { display: flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-1); }
+.mini-meta { display: flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-2); }
 .mini-text { margin-top: var(--s-1); color: var(--ink-body); font-size: var(--fs-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 请求上下文详情：系统提示词 / 日程与状态 / 工具 / messages */
-.ctx-list-preview { white-space: nowrap; }
+/* 请求上下文详情：系统提示词 / 工具 / 日程与状态 / messages */
 .ctx-pre {
   margin: 0; padding: var(--s-3); border-radius: var(--radius-sm);
   background: var(--recess); border: 1px solid var(--border-soft);
@@ -155,8 +154,8 @@
 .ctx-msg.ctx-role-assistant { border-left-color: var(--live); }
 .ctx-msg.ctx-role-user { border-left-color: var(--amber); }
 .ctx-msg-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3) 0; }
-.ctx-role { color: var(--muted); font-family: var(--mono); font-size: var(--fs-1); }
-.ctx-tool-id { color: var(--faint); font-family: var(--mono); font-size: var(--fs-1); }
+.ctx-role { color: var(--muted); font-family: var(--mono); font-size: var(--fs-2); }
+.ctx-tool-id { color: var(--faint); font-family: var(--mono); font-size: var(--fs-2); }
 .ctx-msg .ctx-pre { margin: var(--s-2); background: transparent; border: 0; padding: 0; }
 
 /* ================= 会话主从布局 ================= */
@@ -259,7 +258,7 @@
   font-size: var(--fs-3); line-height: 1.45; color: var(--ink-body); min-height: calc(var(--fs-3) * 1.45 * 2);
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
-.emoji-usage { margin-top: auto; font-size: var(--fs-1); font-family: var(--mono); color: var(--muted); }
+.emoji-usage { margin-top: auto; font-size: var(--fs-2); font-family: var(--mono); color: var(--muted); }
 .emoji-view { display: flex; justify-content: center; padding: var(--s-1) 0 var(--s-3); }
 .emoji-view img {
   max-width: 100%; max-height: 56vh; object-fit: contain;
@@ -298,7 +297,7 @@ td.col-num.warn { color: var(--amber); }
 .role-user { color: var(--info); }
 .role-assistant { color: var(--live); }
 .sess-label { font-family: var(--mono); font-size: var(--fs-2); color: var(--muted); }
-.sid-line { margin-top: var(--s-1); font-family: var(--mono); font-size: var(--fs-2); color: var(--faint); letter-spacing: .2px; overflow-wrap: anywhere; }
+.sid-line { margin-top: var(--s-1); font-family: var(--mono); font-size: var(--fs-2); color: var(--muted); letter-spacing: .2px; overflow-wrap: anywhere; }
 /* 跟着信号色走的小字一律取 --ink-*，不取通道：通道落在白底上够亮，压进同色 .08 的淡底就差那点 */
 .score { color: var(--ink-live); font-family: var(--mono); font-size: var(--fs-1); }
 .row-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; opacity: .72; transition: opacity .15s; }
@@ -385,7 +384,7 @@ tr:hover .row-actions { opacity: 1; }
 .schedule-item.history::before { background: var(--idle); }
 .schedule-when { min-width: 0; }
 .schedule-clock { font-size: var(--fs-3); color: var(--text); }
-.schedule-gap { margin-top: var(--s-1); font-size: var(--fs-1); white-space: nowrap; }
+.schedule-gap { margin-top: var(--s-1); font-size: var(--fs-2); white-space: nowrap; }
 .schedule-main { min-width: 0; }
 .schedule-text { overflow-wrap: anywhere; line-height: 1.5; }
 .schedule-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
@@ -449,7 +448,7 @@ tr:hover .row-actions { opacity: 1; }
   font-family: var(--mono); font-size: var(--fs-3); line-height: 1.75;
   white-space: pre-wrap; resize: vertical; tab-size: 2;
 }
-.persona-foot { margin-top: var(--s-2); font-family: var(--mono); font-size: var(--fs-1); }
+.persona-foot { margin-top: var(--s-2); font-family: var(--mono); font-size: var(--fs-2); }
 .persona-foot.warn { color: var(--rose); }
 .card-head h2 .badge { margin-left: var(--s-2); vertical-align: 2px; }
 
@@ -535,7 +534,7 @@ tr:hover .row-actions { opacity: 1; }
 .chat.user { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border-soft); }
 .chat.assistant { align-self: flex-end; background: rgba(var(--live-ch), .08); border: 1px solid rgba(var(--live-ch), .2); }
 /* 气泡上的小字走 muted：助手气泡自己带一层 .16 的主色淡底，比卡片亮一档，faint 压在上面只剩 3.9 */
-.chat-meta { margin-bottom: var(--s-1); color: var(--muted); font-size: var(--fs-1); }
+.chat-meta { margin-bottom: var(--s-1); color: var(--muted); font-size: var(--fs-2); }
 
 /* 消息附件：图片缩略图、语音/视频播放器、文件下载链接；加载失败退成可点的文字 */
 .msg-attachments { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-2); margin-top: var(--s-2); }
@@ -556,7 +555,7 @@ tr:hover .row-actions { opacity: 1; }
 .attach-chip {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
   padding: 4px 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
-  background: var(--panel-2); color: var(--ink-body); font-size: var(--fs-1);
+  background: var(--panel-2); color: var(--ink-body); font-size: var(--fs-2);
   text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
@@ -634,7 +633,7 @@ tr:hover .row-actions { opacity: 1; }
 .actor-main { min-width: 0; }
 .actor-name { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-3); font-weight: 600; min-width: 0; }
 .actor-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actor-meta { grid-column: 1 / -1; color: var(--faint); font-size: var(--fs-1); }
+.actor-meta { grid-column: 1 / -1; color: var(--faint); font-size: var(--fs-2); }
 .actor-row .sel { width: 160px; }
 /* 宽屏成员多时两列铺开，别让一张长条列表把右半边空着 */
 @media (min-width: 1400px) {
@@ -683,7 +682,7 @@ tr:hover .row-actions { opacity: 1; }
 .tool-meta {
   margin-top: auto;
   font-family: var(--mono);
-  font-size: var(--fs-1);
+  font-size: var(--fs-2);
   color: var(--muted);
   background: var(--recess);
   border: 1px solid var(--border-soft);
@@ -696,7 +695,7 @@ tr:hover .row-actions { opacity: 1; }
   display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
   padding-top: var(--s-2); border-top: 1px solid var(--border-soft);
 }
-.tool-lv-label { color: var(--muted); font-size: var(--fs-1); }
+.tool-lv-label { color: var(--muted); font-size: var(--fs-2); }
 .tool-foot .sel { width: 132px; }
 .tool-foot .muted { margin-left: auto; }
 
@@ -773,8 +772,9 @@ tr:hover .row-actions { opacity: 1; }
   width: 2px; border-radius: 2px; background: var(--live);
 }
 .ws-item-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-3); font-weight: 600; min-width: 0; }
+.ws-item-title .muted { margin-left: auto; font-family: var(--mono); font-weight: 500; }
 .ws-item-sub { color: var(--muted); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-item-sub.mono { font-family: var(--mono); font-size: var(--fs-1); }
+.ws-item-sub.mono { font-family: var(--mono); }
 
 .detail-pane > [data-panel] { flex: 1; min-height: 0; }
 .detail-pane > .detail-inner { overflow: hidden; }
@@ -828,7 +828,6 @@ tr:hover .row-actions { opacity: 1; }
 #page-logs .log-line .log-sess { display: none; }
 #page-logs .log-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page-logs .log-line.active { background: var(--panel-2); }
-#page-logs .log-scope { padding: 0 var(--s-4) var(--s-3); }
 .log-detail-pre { margin: 0; font-family: var(--mono); font-size: var(--fs-3); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 
 /* 日程：中栏行只负责选中，删除统一收进右栏 */

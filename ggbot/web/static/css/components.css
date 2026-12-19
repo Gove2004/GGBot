@@ -118,7 +118,7 @@ input[type="number"]:focus::-webkit-outer-spin-button { opacity: 1; }
   gap: var(--s-3); margin-bottom: var(--s-3); flex-wrap: wrap;
 }
 .card-head h2 { margin: 0; font-size: var(--fs-5); font-weight: 700; }
-.card-sub { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-2); line-height: 1.55; }
+.card-sub { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-3); line-height: 1.5; }
 .head-ops { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .tool-row { display: flex; gap: var(--s-2); margin-bottom: var(--s-3); flex-wrap: wrap; align-items: center; }
 

@@ -122,7 +122,7 @@ for p in pages:
 # 2) PAGE_META 与 switchPage
 util = read(STATIC / "js" / "util.js")
 meta_block = util[util.index("const PAGE_META"):util.index("};", util.index("const PAGE_META"))]
-meta = re.findall(r"^\s{2}(\w+): \[", meta_block, re.M)
+meta = re.findall(r'^\s{2}(\w+): "', meta_block, re.M)
 assert sorted(meta) == sorted(pages), f"PAGE_META 和侧栏不是同一批页面：{set(meta) ^ set(pages)}"
 assert meta == pages, f"PAGE_META 的顺序没跟着侧栏走：{meta}"
 

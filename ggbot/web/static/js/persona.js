@@ -20,8 +20,8 @@ function renderPersonaMeta() {
   if (personaDirty()) bits.push("有未保存的修改");
   const el = qs("#persona-meta");
   el.textContent = text.trim()
-    ? bits.join(" · ") + " · 保存后下一轮生效（这段是缓存前缀，改一次会让前缀失效一次）"
-    : "留空保存 = 回到代码里的内置默认人设";
+    ? bits.join(" · ") + " · 保存后下一轮生效"
+    : "留空保存会回到内置默认人设";
   el.classList.toggle("warn", text.length > max);
 }
 
