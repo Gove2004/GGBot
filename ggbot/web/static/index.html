@@ -67,10 +67,6 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
           <span>会话</span>
         </button>
-        <button class="nav-item" data-page="context">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.2"/></svg>
-          <span>上下文</span>
-        </button>
         <button class="nav-item" data-page="schedule">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><path d="M12 12.5V15l1.8 1.2"/></svg>
           <span>日程</span>
@@ -148,30 +144,10 @@
 
     <main class="content">
 
-      <!-- 仪表盘 -->
+      <!-- 仪表盘：单页总览，状态 / 指标 / 本次启动 / 运行环境全部同时在场 -->
       <section id="page-dash" class="page">
-        <div class="master-detail" data-ws="dash">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>概览</h2></div>
-            </div>
-            <div class="ws-list" id="dash-index">
-              <button class="ws-item active" data-action="ws-select" data-id="status">
-                <span class="ws-item-title">在场状态</span>
-                <span class="ws-item-sub" id="dash-idx-state">—</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="runtime">
-                <span class="ws-item-title">本次启动</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="env">
-                <span class="ws-item-title">运行环境</span>
-              </button>
-            </div>
-          </aside>
-          <div class="card detail-pane" id="dash-detail">
-            <div class="detail-inner" data-panel="status">
-              <div class="detail-scroll">
-                <div id="dash-hero" class="hero card">
+        <div class="dash-overview">
+          <div id="dash-hero" class="hero card">
           <div class="hero-main">
             <div class="hero-title">
               <span id="dash-dot" class="state-dot off"></span>
@@ -205,16 +181,14 @@
           <div class="metric"><span class="metric-label">记忆条目</span><strong id="m-memories">—</strong></div>
           <div class="metric"><span class="metric-label">会话总数</span><strong id="m-sessions">—</strong></div>
           <div class="metric"><span class="metric-label">今日消息</span><strong id="m-today">—</strong></div>
-                </div>
-              </div>
-            </div>
+          </div>
 
-            <div class="detail-inner hidden" data-panel="runtime">
-              <div class="detail-scroll">
-                <div class="card runtime-card">
+          <div class="dash-grid">
+            <div class="card runtime-card">
             <div class="card-head">
               <div><h2>本次启动</h2><p class="card-sub" id="rt-uptime">运行时长 —</p></div>
             </div>
+            <div class="rt-groups">
             <div class="rt-group">
               <div class="rt-group-head"><h3>调用</h3></div>
               <div class="runtime-grid">
@@ -243,16 +217,14 @@
                 <div class="rt-item"><span>活跃会话</span><strong id="rt-sessions">—</strong></div>
               </div>
             </div>
-                </div>
-              </div>
             </div>
+          </div>
 
-            <div class="detail-inner hidden" data-panel="env">
-              <div class="detail-scroll">
-                <div class="card env-card">
+            <div class="card env-card">
             <div class="card-head">
               <div><h2>运行环境</h2></div>
             </div>
+            <div class="env-groups">
             <div class="env-group">
               <div class="rt-group-head"><h3>模型与行为</h3></div>
               <div class="env-list">
@@ -283,12 +255,11 @@
                 <div class="env-item"><span class="env-label">数据位置</span><span class="env-value mono" id="env-db">—</span><span class="env-note mono" id="env-temp">—</span></div>
               </div>
             </div>
+            </div>
+          </div>
           </div>
         </div>
-      </div>
-    </div>
-  </div>
-</section>
+      </section>
 
       <!-- 会话 -->
       <section id="page-sessions" class="page hidden">
@@ -310,111 +281,66 @@
         </div>
       </section>
 
-      <!-- 上下文：发给模型的完整请求（系统提示词 / 工具 / 日程与状态 / messages） -->
-      <section id="page-context" class="page hidden">
-        <div class="master-detail" data-ws="context">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>请求上下文</h2></div>
-              <div class="head-ops"><button class="btn ghost small" data-action="refresh-context">刷新</button></div>
-            </div>
-            <div id="context-list" class="ws-list"><div class="empty">加载中…</div></div>
-          </aside>
-          <div class="card detail-pane" id="context-detail">
-            <div class="detail-empty"><p>选择一次请求查看发给模型的上下文</p></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 记忆 -->
+      <!-- 记忆：长期记忆台账 + 请求上下文两个子视图 -->
       <section id="page-memory" class="page hidden">
-        <div class="master-detail" data-ws="memory">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>长期记忆</h2><p class="card-sub" id="mem-total">加载中…</p></div>
-              <div class="head-ops">
-                <button class="btn ghost small" id="mem-merge" data-action="memory-merge-similar">合并相似</button>
+        <div class="subview-tabs" role="tablist" aria-label="记忆视图">
+          <button class="subview-tab active" role="tab" aria-selected="true" data-action="memory-tab" data-tab="memory">长期记忆</button>
+          <button class="subview-tab" role="tab" aria-selected="false" data-action="memory-tab" data-tab="context">请求上下文</button>
+        </div>
+
+        <div id="memory-pane" class="card mem-ledger">
+          <div class="pane-head">
+            <div><h2>长期记忆</h2><p class="card-sub" id="mem-total">加载中…</p></div>
+            <div class="head-ops">
+              <button class="btn ghost small" id="mem-merge" data-action="memory-merge-similar">合并相似</button>
+            </div>
+          </div>
+          <div class="list-filter">
+            <input id="mem-q" class="input search-input" placeholder="检索记忆…">
+            <button class="btn small" data-action="memory-search">检索</button>
+          </div>
+          <ul id="mem-body" class="mem-list" aria-label="长期记忆">
+            <li class="empty">加载中…</li>
+          </ul>
+        </div>
+
+        <div id="context-pane" class="hidden">
+          <div class="master-detail" data-ws="context">
+            <aside class="card list-pane">
+              <div class="pane-head">
+                <div><h2>请求上下文</h2></div>
+                <div class="head-ops"><button class="btn ghost small" data-action="refresh-context">刷新</button></div>
               </div>
-            </div>
-
-            <div class="list-filter">
-              <input id="mem-q" class="input search-input" placeholder="检索记忆…">
-              <button class="btn small" data-action="memory-search">检索</button>
-            </div>
-
-            <div class="table-wrap tall">
-              <ul id="mem-body" class="mem-list" aria-label="长期记忆">
-                <li class="empty">加载中…</li>
-              </ul>
-            </div>
-          </aside>
-          <div class="card detail-pane" id="memory-detail">
-            <div class="detail-empty">
-              <p>选择一条记忆查看详情</p>
+              <div id="context-list" class="ws-list"><div class="empty">加载中…</div></div>
+            </aside>
+            <div class="card detail-pane" id="context-detail">
+              <div class="detail-empty"><p>选择一次请求查看发给模型的上下文</p></div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 表情包 -->
+      <!-- 表情包：整页素材墙，点一张弹窗看大图与改描述 -->
       <section id="page-emojis" class="page hidden">
-        <div class="master-detail" data-ws="emojis">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2 id="emoji-total">本地素材库 · 加载中…</h2></div>
-              <div class="head-ops">
-                <button class="btn ghost small" data-action="refresh-emojis">刷新</button>
-              </div>
+        <div class="card page-card">
+          <div class="pane-head">
+            <div><h2 id="emoji-total">本地素材库 · 加载中…</h2></div>
+            <div class="head-ops">
+              <input id="emoji-q" class="input search-input" placeholder="按描述 / 文件名…">
+              <button class="btn ghost small" data-action="refresh-emojis">刷新</button>
             </div>
-            <input id="emoji-q" class="input small-input search-input" placeholder="按描述 / 文件名…">
-            <div class="emoji-wrap">
-              <div id="emoji-body" class="emoji-grid"><div class="empty">加载中…</div></div>
-            </div>
-          </aside>
-          <div class="card detail-pane" id="emoji-detail">
-            <div class="detail-empty">
-              <p>选择一张表情查看详情</p>
-            </div>
+          </div>
+          <div class="emoji-wrap">
+            <div id="emoji-body" class="emoji-grid"><div class="empty">加载中…</div></div>
           </div>
         </div>
       </section>
 
-      <!-- 设置 -->
+      <!-- 设置：所有分组同时铺开，不再藏在一层左栏索引后面 -->
       <section id="page-settings" class="page hidden">
-        <div class="master-detail" data-ws="settings">
-          <aside class="card list-pane">
-            <div class="pane-head"><div><h2>设置分组</h2></div></div>
-            <div class="ws-list" id="settings-index">
-              <button class="ws-item active" data-action="ws-select" data-id="llm">
-                <span class="ws-item-title">LLM 请求</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="qq">
-                <span class="ws-item-title">QQ 绑定</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="models">
-                <span class="ws-item-title">模型接入</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="vision">
-                <span class="ws-item-title">识图</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="presence">
-                <span class="ws-item-title">在场与窗口</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="reply">
-                <span class="ws-item-title">回复节奏</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="context">
-                <span class="ws-item-title">上下文与积压</span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="life">
-                <span class="ws-item-title">生活日记</span>
-              </button>
-            </div>
-          </aside>
-          <div class="card detail-pane" id="settings-detail">
-            <div class="detail-scroll">
-              <div class="settings-grid">
-                <div class="card" data-panel="llm">
+        <div class="settings-page">
+          <div class="settings-grid">
+            <div class="card" data-panel="llm">
                   <div class="card-head"><div><h2>LLM 请求</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>temperature</span><input class="input" data-path="models.chat.request.temperature" data-kind="float" type="number" step="0.1"></label>
@@ -428,7 +354,7 @@
             </div>
           </div>
 
-          <div class="card hidden" data-panel="qq">
+          <div class="card" data-panel="qq">
             <div class="card-head"><div><h2>QQ 机器人凭据</h2></div></div>
             <div class="qq-bind">
               <div class="qq-kv"><span>当前 AppID</span><strong id="qq-appid">未绑定</strong></div>
@@ -440,8 +366,9 @@
             </div>
           </div>
 
-          <div class="card hidden" data-panel="models">
+          <div class="card" data-panel="models">
             <div class="card-head"><div><h2>模型接入</h2></div></div>
+            <div class="model-roles">
             <div class="model-role">
               <div class="eyebrow">主聊天（对话与工具）</div>
               <div class="form-grid">
@@ -501,13 +428,14 @@
                 <label class="field check-field"><input type="checkbox" class="chk" data-model-role="embedding" data-model-clear="api_key"><span>清除已保存 key</span></label>
               </div>
             </div>
+            </div>
             <div class="save-bar models-bar">
               <span id="models-msg" class="muted">连接参数保存后需重启进程生效</span>
               <button class="btn primary" data-action="save-models">保存模型配置</button>
             </div>
           </div>
 
-          <div class="card hidden" data-panel="vision">
+          <div class="card" data-panel="vision">
             <div class="card-head"><div><h2>识图</h2></div></div>
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="models.vision.enabled" data-kind="bool"><span>启用识图</span></label>
@@ -523,7 +451,7 @@
             </div>
           </div>
 
-          <div class="card hidden" data-panel="presence">
+          <div class="card" data-panel="presence">
             <div class="card-head"><div><h2>在场与窗口</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>调度模式</span>
@@ -548,7 +476,7 @@
             </div>
           </div>
 
-          <div class="card hidden" data-panel="reply">
+          <div class="card" data-panel="reply">
             <div class="card-head"><div><h2>回复节奏</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>换行分条间隔 (s)</span><input class="input" data-path="behavior.reply.segment_gap_sec" data-kind="float" type="number" step="0.5"></label>
@@ -557,7 +485,7 @@
             </div>
           </div>
 
-          <div class="card hidden" data-panel="context">
+          <div class="card" data-panel="context">
             <div class="card-head"><div><h2>上下文与积压</h2></div></div>
             <div class="form-grid">
               <label class="field"><span>全局历史窗口（条）</span><input class="input" data-path="models.chat.context.max_history_messages" data-kind="int" type="number" step="1" min="1"></label>
@@ -576,128 +504,87 @@
             </div>
           </div>
 
-          <div class="card hidden" data-panel="life">
+          <div class="card" data-panel="life">
             <div class="card-head"><div><h2>生活日记</h2></div></div>
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="life.enabled" data-kind="bool"><span>启用预写日记</span></label>
             </div>
           </div>
         </div>
-      </div>
       <div class="save-bar">
-        <span id="cfg-msg" class="muted">修改后点击保存，写回 config.json</span>
-        <button class="btn primary" data-action="save-config">保存设置</button>
-      </div>
-    </div>
-  </div>
-</section>
+            <span id="cfg-msg" class="muted">修改后点击保存，写回 config.json</span>
+            <button class="btn primary" data-action="save-config">保存设置</button>
+          </div>
+        </div>
+      </section>
 
-      <!-- 人设（系统提示词） -->
+      <!-- 人设（系统提示词）：整页一块编辑器，不再拆左右栏 -->
       <section id="page-persona" class="page hidden">
-        <div class="master-detail" data-ws="persona">
-          <aside class="card list-pane">
-            <div class="pane-head"><div><h2>人设</h2></div></div>
-            <div class="ws-list" id="persona-index">
-              <button class="ws-item active" data-action="ws-select" data-id="edit">
-                <span class="ws-item-title">编辑人设 <span id="persona-scope" class="badge gray">加载中…</span></span>
-              </button>
-              <button class="ws-item" data-action="ws-select" data-id="default">
-                <span class="ws-item-title">内置默认</span>
-              </button>
+        <div class="card persona-card">
+          <div class="detail-head">
+            <div>
+              <div class="detail-title">系统提示词 <span id="persona-scope" class="badge gray">加载中…</span></div>
             </div>
-          </aside>
-          <div class="card detail-pane" id="persona-detail">
-            <div class="detail-inner" data-panel="edit">
-              <div class="detail-head">
-                <div>
-                  <div class="detail-title">系统提示词</div>
-                </div>
-                <div class="row-actions">
-                  <button class="btn ghost small" data-action="persona-default">填入内置默认</button>
-                  <button class="btn ghost small" data-action="refresh-persona">重载</button>
-                  <button class="btn primary small" data-action="persona-save">保存</button>
-                </div>
-              </div>
-              <textarea id="persona-text" class="persona-text" spellcheck="false" placeholder="加载中…"></textarea>
-              <p class="card-sub persona-foot" id="persona-meta">加载中…</p>
-            </div>
-            <div class="detail-inner hidden" data-panel="default">
-              <div class="detail-head">
-                <div>
-                  <div class="detail-title">内置默认</div>
-                </div>
-              </div>
-              <div class="detail-scroll">
-                <pre id="persona-default" class="summary-box persona-default"></pre>
-              </div>
+            <div class="row-actions">
+              <button class="btn ghost small" data-action="persona-show-default">查看默认</button>
+              <button class="btn ghost small" data-action="persona-default">填入内置默认</button>
+              <button class="btn ghost small" data-action="refresh-persona">重载</button>
+              <button class="btn primary small" data-action="persona-save">保存</button>
             </div>
           </div>
+          <textarea id="persona-text" class="persona-text" spellcheck="false" placeholder="加载中…"></textarea>
+          <p class="card-sub persona-foot" id="persona-meta">加载中…</p>
         </div>
       </section>
 
-      <!-- 用户 -->
+      <!-- 用户：单页成员清单，等级直接行内改 -->
       <section id="page-permissions" class="page hidden">
-        <div class="master-detail" data-ws="permissions">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">未登记成员默认 —</p></div>
-              <div class="head-ops">
-                <button class="btn ghost small" data-action="refresh-permissions">刷新</button>
-              </div>
+        <div class="card list-page">
+          <div class="card-head">
+            <div><h2>用户与等级</h2><p class="card-sub" id="perm-sub">未登记成员默认 —</p></div>
+            <div class="head-ops">
+              <button class="btn ghost small" data-action="refresh-permissions">刷新</button>
             </div>
-            <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
-          </aside>
-          <div class="card detail-pane" id="actor-detail">
-            <div class="detail-empty"><p>选择一位成员查看详情</p></div>
           </div>
+          <div id="actor-body" class="actor-list"><div class="empty">加载中…</div></div>
         </div>
       </section>
 
-      <!-- 工具 -->
+      <!-- 工具：多列卡片，描述、状态与门槛都在一张卡上 -->
       <section id="page-tools" class="page hidden">
-        <div class="master-detail" data-ws="tools">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>工具</h2></div>
-              <div class="head-ops"><button class="btn ghost small" data-action="refresh-tools">刷新</button></div>
-            </div>
-            <div class="perm-tools">
+        <div class="card tools-page">
+          <div class="card-head">
+            <div><h2>工具</h2></div>
+            <div class="head-ops">
               <select id="tool-cats" class="sel tool-cat-select" aria-label="按分类筛选工具"></select>
-              <div id="tool-list" class="tool-grid"></div>
+              <button class="btn ghost small" data-action="refresh-tools">刷新</button>
             </div>
-          </aside>
-          <div class="card detail-pane" id="tool-detail">
-            <div class="detail-empty"><p>选择一个工具查看详情</p></div>
           </div>
+          <div id="tool-list" class="tool-grid"></div>
         </div>
       </section>
 
-      <!-- 日志 -->
+      <!-- 日志：整页控制台，点一行弹窗看完整内容 -->
       <section id="page-logs" class="page hidden">
-        <div class="master-detail" data-ws="logs">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>日志</h2><p class="card-sub log-meta"><span id="log-file" class="mono">ggbot.log</span><span id="log-count"></span></p></div>
-              <div class="head-ops">
-                <label class="check-field" title="筛选时每 5 秒刷新"><input id="log-auto" type="checkbox" class="chk" checked><span>自动</span></label>
-                <button class="btn ghost small" data-action="refresh-logs">刷新</button>
-              </div>
+        <div class="card logs-page">
+          <div class="pane-head">
+            <div><h2>日志</h2><p class="card-sub log-meta"><span id="log-file" class="mono">ggbot.log</span><span id="log-count"></span></p></div>
+            <div class="head-ops">
+              <label class="check-field" title="筛选时每 5 秒刷新"><input id="log-auto" type="checkbox" class="chk" checked><span>自动</span></label>
+              <button class="btn ghost small" data-action="refresh-logs">刷新</button>
             </div>
-            <div class="list-filter">
-              <select id="log-level" class="sel small-input" title="只显示该等级及以上的日志">
-                <option value="DEBUG" selected>DEBUG ·全部</option><option value="INFO">INFO 及以上</option>
-                <option value="WARNING">WARNING 及以上</option><option value="ERROR">ERROR 及以上</option>
-              </select>
-              <input id="log-session" class="input small-input search-input" placeholder="会话筛选" autocomplete="off">
-              <input id="log-q" class="input small-input search-input" placeholder="内容搜索" autocomplete="off">
-            </div>
-            <div class="log-wrap">
-              <div class="log-head"><span>时间</span><span>等级</span><span>会话</span><span>内容</span></div>
-              <div id="log-body" class="log-console"><div class="empty">加载中…</div></div>
-            </div>
-          </aside>
-          <div class="card detail-pane" id="log-detail">
-            <div class="detail-empty"><p>选择一条日志查看详情</p></div>
+          </div>
+          <div class="list-filter">
+            <select id="log-level" class="sel small-input" title="只显示该等级及以上的日志">
+              <option value="DEBUG" selected>DEBUG ·全部</option><option value="INFO">INFO 及以上</option>
+              <option value="WARNING">WARNING 及以上</option><option value="ERROR">ERROR 及以上</option>
+            </select>
+            <input id="log-session" class="input small-input search-input" placeholder="会话筛选" autocomplete="off">
+            <input id="log-q" class="input small-input search-input" placeholder="内容搜索" autocomplete="off">
+          </div>
+          <div class="log-wrap">
+            <div class="log-head"><span>时间</span><span>等级</span><span>会话</span><span>内容</span></div>
+            <div id="log-body" class="log-console"><div class="empty">加载中…</div></div>
           </div>
         </div>
       </section>

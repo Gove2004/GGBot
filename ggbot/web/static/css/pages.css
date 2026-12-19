@@ -20,7 +20,7 @@
 .duty-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
   margin-bottom: var(--s-2); font: 600 var(--fs-1)/1.4 var(--mono); letter-spacing: .8px;
-  color: var(--faint); text-transform: uppercase;
+  color: var(--faint);
 }
 .duty-track {
   position: relative; height: 8px; border-radius: var(--radius-xs);
@@ -51,6 +51,19 @@
 .countdown { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--fs-9); font-weight: 700; color: var(--ink-strong); line-height: 1; }
 .countdown small { margin-left: var(--s-1); font-size: var(--fs-3); color: var(--muted); font-weight: 500; }
 .hero-side .hero-caption { margin-top: 0; }
+
+/* 仪表盘单页总览：英雄带 + 指标 + 本次启动 + 运行环境全部直接铺开，不再用中栏索引切换 */
+.dash-overview { display: flex; flex-direction: column; gap: var(--s-3); }
+.dash-overview .hero, .dash-overview .metrics { margin-bottom: 0; }
+.dash-grid { display: grid; gap: var(--s-3); }
+.dash-grid > .card { margin: 0; }
+.rt-groups, .env-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); }
+.rt-groups .rt-group, .env-groups .env-group { min-width: 0; }
+.rt-groups .rt-group + .rt-group,
+.env-groups .env-group + .env-group {
+  margin-top: 0; padding-top: 0; border-top: 0;
+  border-left: 1px solid var(--border-soft); padding-left: var(--s-4);
+}
 
 /* 指标带是一条分栏读数，不是五张各挂一根彩条的卡。
    以前那根条按 nth-child 轮流取 info/amber/violet/live/rose——可「会话总数」既不是在线、
@@ -89,6 +102,10 @@
   display: block; margin-top: var(--s-1); font-family: var(--mono); font-variant-numeric: tabular-nums;
   font-size: var(--fs-6); font-weight: 700; color: var(--ink-strong); letter-spacing: -.3px; overflow-wrap: anywhere;
 }
+/* 活动组是时间串，竖排小格一窄就会把秒数折到下一行；改成三行横排，标签在左、时间在右 */
+.rt-groups .rt-group:last-child .runtime-grid { grid-template-columns: 1fr; }
+.rt-groups .rt-group:last-child .rt-item { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.rt-groups .rt-group:last-child .rt-item strong { margin-top: 0; flex: 0 0 auto; white-space: nowrap; }
 .rt-group + .rt-group { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border-soft); }
 .rt-group-head { display: flex; align-items: baseline; gap: var(--s-2); margin-bottom: var(--s-2); }
 .rt-group-head h3 { margin: 0; font: 600 var(--fs-2)/1.4 var(--sans); letter-spacing: 0; color: var(--muted); text-transform: none; }
@@ -158,7 +175,21 @@
 .ctx-tool-id { color: var(--faint); font-family: var(--mono); font-size: var(--fs-2); }
 .ctx-msg .ctx-pre { margin: var(--s-2); background: transparent; border: 0; padding: 0; }
 
-/* ================= 会话主从布局 ================= */
+/* ================= 记忆子视图切换 ================= */
+.subview-tabs {
+  display: inline-flex; gap: 4px; padding: 4px; margin-bottom: var(--s-3);
+  border: 1px solid var(--border-soft); border-radius: var(--radius);
+  background: var(--panel-solid);
+}
+.subview-tab {
+  height: 34px; padding: 0 18px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--muted); font-size: var(--fs-3); font-weight: 600;
+  transition: background .12s, color .12s;
+}
+.subview-tab:hover { color: var(--text); background: var(--wash-hover); }
+.subview-tab.active { color: var(--text); background: var(--panel-2); box-shadow: inset 0 -2px 0 var(--live); }
+
+/* ================= 分栏工作区 ================= */
 .master-detail .card { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .pane-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2);
@@ -167,15 +198,6 @@
 .pane-head > div:first-child { min-width: 0; }
 .pane-head h2 { margin: 0; font-size: var(--fs-5); font-weight: 700; }
 .pane-head .card-sub { margin-top: 3px; }
-/* 日志抬头只留文件名与条数：文件名额先让位，条数保持单行，不把「刷新」挤到下一行 */
-.log-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.log-meta #log-file {
-  flex: 1 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.log-meta #log-count { flex: 0 0 auto; white-space: nowrap; }
-/* 自动/刷新在日志页始终并排：窄中栏里宁可让文件名先省略，也不让抬头长高 */
-#page-logs .pane-head .head-ops { flex-wrap: nowrap; }
 .list-pane > .search-input { margin: var(--s-3) var(--s-4) 0; width: auto; }
 .session-list {
   flex: 1; min-height: 0; overflow-y: auto;
@@ -233,8 +255,10 @@
 .msg-more { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
 
 /* ================= 表情包 ================= */
-.emoji-wrap { max-height: calc(100vh - 270px); overflow-y: auto; padding: 2px 4px 4px 2px; }
-.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: var(--s-3); }
+.page-card { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.page-card > .pane-head { padding: var(--s-4) var(--s-5) 0; flex-wrap: wrap; }
+.emoji-wrap { padding: var(--s-4) var(--s-5) var(--s-5); max-height: calc(100vh - 220px); overflow-y: auto; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s-3); }
 .emoji-grid .empty {
   grid-column: 1 / -1; padding: 34px 0; text-align: center;
   color: var(--faint); font-size: var(--fs-2);
@@ -249,9 +273,9 @@
 .emoji-item:hover { border-color: var(--border-hover); }
 .emoji-thumb {
   display: flex; align-items: center; justify-content: center;
-  width: 100%; height: 112px; border-radius: var(--radius-sm); background: var(--recess);
+  width: 100%; height: 128px; border-radius: var(--radius-sm); background: var(--recess);
 }
-.emoji-thumb img { max-width: 100%; max-height: 112px; object-fit: contain; }
+.emoji-thumb img { max-width: 100%; max-height: 128px; object-fit: contain; }
 /* 描述占满两行的固定高度，脚注再靠 margin-top:auto 贴底：
    否则一行描述和两行描述的卡片，「还没发过」会停在不同高度 */
 .emoji-desc {
@@ -259,12 +283,12 @@
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
 .emoji-usage { margin-top: auto; font-size: var(--fs-2); font-family: var(--mono); color: var(--muted); }
-.emoji-view { display: flex; justify-content: center; padding: var(--s-1) 0 var(--s-3); }
+.emoji-modal .emoji-view { padding-bottom: var(--s-3); }
 .emoji-view img {
   max-width: 100%; max-height: 56vh; object-fit: contain;
   border-radius: 12px; background: var(--recess);
 }
-.emoji-meta { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; font-size: var(--fs-2); margin-bottom: var(--s-2); }
+.emoji-meta { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; font-size: var(--fs-2); margin-bottom: var(--s-3); }
 
 /* ================= 表格 ================= */
 .table-wrap {
@@ -420,12 +444,18 @@ tr:hover .row-actions { opacity: 1; }
 }
 
 /* ================= 设置 ================= */
-/* 卡片按内容收高度（align-items: start）：
-   以前为了「不缺角」把整行拉等高，结果字段少的卡下面露出一大块空底，比缺角更显空 */
-.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: var(--s-4); align-items: start; }
+/* 所有分组同时铺开：普通组两列并排，字段多的模型/在场组各占一整行，保存条吸在底部 */
+.settings-page { display: flex; flex-direction: column; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); align-items: start; }
 .settings-grid .card { margin: 0; padding: 18px; }
+.settings-grid .card[data-panel="models"],
+.settings-grid .card[data-panel="presence"] { grid-column: 1 / -1; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s-5) var(--s-4); }
-.model-role + .model-role { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.model-roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.model-role {
+  padding: var(--s-3); border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm); background: var(--recess);
+}
 .model-role > .eyebrow { margin-bottom: var(--s-2); }
 .field.wide { grid-column: 1 / -1; }
 .save-bar {
@@ -442,28 +472,33 @@ tr:hover .row-actions { opacity: 1; }
 .save-bar.dirty #models-msg { color: var(--amber); }
 
 /* ================= 人设（系统提示词） ================= */
-/* 整页就是一块编辑器，高度按视口给足 */
+/* 整页一块编辑器，高度按视口给足；默认人设与历史一样走弹窗查看 */
+.persona-card {
+  padding: 0; display: flex; flex-direction: column;
+  height: calc(100vh - 132px); min-height: 480px; overflow: hidden;
+}
+.persona-card .detail-head { padding: var(--s-4) var(--s-5); }
 .persona-text {
-  width: 100%; min-height: 52vh; margin-top: var(--s-1);
+  width: auto; flex: 1; min-height: 0; margin: var(--s-4) var(--s-5) 0;
   font-family: var(--mono); font-size: var(--fs-3); line-height: 1.75;
-  white-space: pre-wrap; resize: vertical; tab-size: 2;
+  white-space: pre-wrap; resize: none; tab-size: 2;
 }
 .persona-foot { margin-top: var(--s-2); font-family: var(--mono); font-size: var(--fs-2); }
+.persona-card .persona-foot { margin: 0; padding: var(--s-2) var(--s-5) var(--s-3); }
 .persona-foot.warn { color: var(--rose); }
 .card-head h2 .badge { margin-left: var(--s-2); vertical-align: 2px; }
 
 /* ================= 日志控制台 ================= */
-.log-wrap {
-  max-height: calc(100vh - 210px); overflow-y: auto;
-  border: 1px solid var(--border-soft); border-radius: var(--radius);
-  background: var(--console-bg);
-}
+.logs-page { padding: 0; display: flex; flex-direction: column; height: calc(100vh - 132px); min-height: 440px; overflow: hidden; }
+.logs-page > .pane-head { padding: var(--s-4) var(--s-5) 0; }
+.logs-page > .list-filter { padding: 0 var(--s-5); margin: var(--s-3) 0; }
+.logs-page .log-wrap { flex: 1; min-height: 0; max-height: none; margin: 0 var(--s-4) var(--s-4); }
 .log-console { display: flex; flex-direction: column; }
 .log-console .empty { padding: 34px 0; text-align: center; color: var(--faint); font-size: var(--fs-2); }
 /* 表头跟着滚动区吸顶：四列是等宽对齐的，没有表头时数字列和会话列很难扫读 */
 .log-head {
   position: sticky; top: 0; z-index: 2;
-  display: grid; grid-template-columns: 116px 72px 118px minmax(0, 1fr); gap: var(--s-2);
+  display: grid; grid-template-columns: 140px 84px 150px minmax(0, 1fr); gap: var(--s-2);
   padding: var(--s-2) var(--s-3) var(--s-2) 11px;
   /* 日志表头压在控制台暗底上，取比表格表头低一档的 bg-soft：用 --head-bg 会让它比下面的行还亮 */
   background: var(--bg-soft); border-bottom: 1px solid var(--border-soft);
@@ -472,10 +507,10 @@ tr:hover .row-actions { opacity: 1; }
 /* 行的等级类名是 log-<级别>，徽章才是 lv-<级别>：
    两者以前同名，徽章的半透明底色会涂满整行，还和斑马纹轮流压过对方 */
 .log-line {
-  display: grid; grid-template-columns: 116px 72px 118px minmax(0, 1fr);
+  display: grid; grid-template-columns: 140px 84px 150px minmax(0, 1fr);
   gap: var(--s-2); align-items: start;
   padding: var(--s-2) var(--s-3) var(--s-2) 11px; border-left: 2px solid transparent;
-  font-family: var(--mono); font-size: var(--fs-2);
+  font-family: var(--mono); font-size: var(--fs-2); cursor: pointer;
   border-bottom: 1px solid var(--hairline);
   transition: background .12s;
 }
@@ -614,37 +649,45 @@ tr:hover .row-actions { opacity: 1; }
 .chip.active span { color: var(--live); }
 
 /* ================= 用户 / 工具 ================= */
-/* 两页各自占满内容区：用户页是「成员列表 + 弹窗添加」，工具页是「分类 + 卡片流」。
-   不再把两张表硬塞进同一屏的左右两栏。 */
-.page-fill { height: calc(100vh - 132px); min-height: 520px; }
-.perm-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
-.perm-card > .card-head { flex: none; padding: var(--s-4) var(--s-4) 0; margin-bottom: var(--s-3); }
+/* 用户单页清单、工具卡片流：各自充分利用整页宽度，不再共用一个中栏 */
+.list-page {
+  padding: 0; display: flex; flex-direction: column;
+  max-height: calc(100vh - 132px); min-height: 420px; overflow: hidden;
+}
+.list-page > .card-head {
+  flex: none; padding: var(--s-4) var(--s-5); margin-bottom: 0;
+  border-bottom: 1px solid var(--border-soft);
+}
 .actor-list {
   display: flex; flex-direction: column; gap: var(--s-2);
   flex: 1 1 auto; min-height: 0; overflow: auto;
-  padding: 0 var(--s-4) var(--s-4);
+  padding: var(--s-3) var(--s-4) var(--s-4);
 }
 .actor-row {
   display: grid; grid-template-columns: minmax(0, 1fr) 160px;
-  gap: var(--s-2); align-items: center;
-  padding: var(--s-2) 0; border-top: 1px solid var(--border-soft);
+  gap: var(--s-3); align-items: center;
+  padding: var(--s-3) 0; border-top: 1px solid var(--border-soft);
 }
 .actor-row:first-child { border-top: 0; }
 .actor-main { min-width: 0; }
 .actor-name { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-3); font-weight: 600; min-width: 0; }
-.actor-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actor-meta { grid-column: 1 / -1; color: var(--faint); font-size: var(--fs-2); }
+.actor-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-2); color: var(--muted); margin-top: 2px; }
+.actor-meta { grid-column: auto; color: var(--faint); font-size: var(--fs-2); margin-top: 2px; }
 .actor-row .sel { width: 160px; }
 /* 宽屏成员多时两列铺开，别让一张长条列表把右半边空着 */
 @media (min-width: 1400px) {
-  .actor-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
-  .actor-row { padding: var(--s-2) var(--s-3); border-top: 0; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); }
+  .actor-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); align-content: start; }
+  .actor-row { padding: var(--s-3); border-top: 0; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--panel-solid); }
 }
-.perm-tools { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 var(--s-4) var(--s-4); }
-.perm-tools .chip-row { margin-top: 0; }
 
 /* ================= 工具 ================= */
-.tool-grid { column-count: 2; column-gap: var(--s-3); }
+.tools-page { padding: 0; }
+.tools-page > .card-head {
+  padding: var(--s-4) var(--s-5) 0; margin-bottom: var(--s-3);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+}
+.tools-page .tool-cat-select { width: 220px; max-width: 100%; }
+.tools-page .tool-grid { padding: 0 var(--s-4) var(--s-4); }
 /* 超宽屏三列，卡片流仍按列高自动平衡 */
 @media (min-width: 1600px) { .tool-grid { column-count: 3; } }
 .tool-card {
@@ -676,8 +719,7 @@ tr:hover .row-actions { opacity: 1; }
 .tool-state { width: 6px; height: 6px; border-radius: 50%; background: var(--idle); flex: 0 0 auto; }
 .tool-state.on { background: var(--live); }
 .tool-desc {
-  margin-top: var(--s-1); line-height: 1.55;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 0; line-height: 1.55; overflow-wrap: anywhere;
 }
 .tool-meta {
   margin-top: auto;
@@ -695,8 +737,8 @@ tr:hover .row-actions { opacity: 1; }
   display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
   padding-top: var(--s-2); border-top: 1px solid var(--border-soft);
 }
-.tool-lv-label { color: var(--muted); font-size: var(--fs-2); }
-.tool-foot .sel { width: 132px; }
+.tool-lv-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-2); }
+.tool-foot .sel { width: 140px; height: 32px; font-size: var(--fs-2); }
 .tool-foot .muted { margin-left: auto; }
 
 /* 滚动条 */
@@ -705,41 +747,22 @@ tr:hover .row-actions { opacity: 1; }
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
-/* ================= 统一三栏工作区 =================
- * 桌面：左侧导航 | 中栏列表 | 右栏详情。每页的 .master-detail 就是工作区，
- * 列表项统一 .ws-item + data-id，详情面板统一 data-panel。
- * 默认沿用「列表窄、详情宽」给仪表盘/设置/人设这类详情才是主体的页；
- * 数据页在下面反过来：列表吃剩余宽度，详情只做固定宽的检视栏。 */
+/* ================= 分栏工作区 =================
+ * 只有会话、日程、记忆里的请求上下文需要「列表 + 详情」并排；其余页面各自选更合适的单页模式。 */
 .master-detail {
   display: grid;
-  grid-template-columns: var(--list-w) minmax(0, 1fr);
+  grid-template-columns: var(--list-w, clamp(300px, 26vw, 360px)) minmax(0, 1fr);
   gap: var(--s-3);
   height: calc(100vh - 132px);
   min-height: 440px;
 }
-@media (min-width: 901px) {
-  #page-memory .master-detail,
-  #page-schedule .master-detail,
-  #page-logs .master-detail,
-  #page-emojis .master-detail,
-  #page-permissions .master-detail,
-  #page-tools .master-detail {
-    /* 中间列表是主视图，右栏是选中项的检视器：列表拿 1fr，详情只占一列固定宽。
-       1440 宽下列表约 700px、详情约 430px，扫列表不再被一块空白详情抢走视觉中心。
-       会话页例外：时间线正文才是主体，见下面的 --list-w。 */
-    grid-template-columns: minmax(0, 1fr) var(--detail-w);
-  }
+/* 日程列表是主视图，右栏只做选中项的检视器与删除入口 */
+.master-detail[data-ws="schedule"] {
+  --detail-w: clamp(300px, 30vw, 460px);
+  grid-template-columns: minmax(0, 1fr) var(--detail-w);
 }
-/* 会话是唯一内容比列表重要的数据页：会话列表只做导航，时间线/原始消息吃剩余宽度。 */
-#page-sessions .master-detail { --list-w: clamp(300px, 26vw, 360px); }
-/* 上下文页：左边是最近请求列表，右边是完整请求上下文 */
-#page-context .master-detail { --list-w: clamp(280px, 24vw, 340px); }
-#page-memory .master-detail,
-#page-schedule .master-detail { --detail-w: clamp(300px, 30vw, 460px); }
-#page-logs .master-detail { --detail-w: clamp(300px, 28vw, 440px); }
-#page-emojis .master-detail { --detail-w: clamp(280px, 24vw, 380px); }
-#page-permissions .master-detail { --detail-w: clamp(300px, 26vw, 400px); }
-#page-tools .master-detail { --detail-w: clamp(300px, 26vw, 400px); }
+/* 请求上下文在记忆页的子视图内，高度扣掉顶部子视图切换条 */
+.master-detail[data-ws="context"] { --list-w: clamp(280px, 24vw, 340px); height: calc(100vh - 184px); min-height: 420px; }
 
 /* 中栏的筛选行：一行放完，输入框吃剩余宽度，下拉不撑满。
    之前的写法让每个 small-input 都 flex:1 1 100%，于是 400px 宽的中栏里
@@ -779,81 +802,52 @@ tr:hover .row-actions { opacity: 1; }
 .detail-pane > [data-panel] { flex: 1; min-height: 0; }
 .detail-pane > .detail-inner { overflow: hidden; }
 
-/* 仪表盘：右栏的详情面板里不再套一层带描边的大卡 */
-#dash-detail .detail-scroll > .card { margin: 0; border: 0; padding: 0; }
-
-/* 设置：中栏是分组，右栏只显示选中的那一组；保存条固定在右栏底部 */
-#settings-detail { padding: 0; }
-#settings-detail > .detail-scroll { padding: var(--s-4); }
-#settings-detail .settings-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
-#settings-detail .settings-grid .card { border: 0; padding: 0; margin: 0; }
-#settings-detail .save-bar {
-  position: static; margin: 0; border-radius: 0;
-  border-left: 0; border-right: 0; border-bottom: 0;
+/* 日志抬头只留文件名与条数：文件名让位，条数保持单行，不把「自动 / 刷新」挤到下一行 */
+.log-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.log-meta #log-file {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-
-/* 人设：编辑器吃满右栏剩余高度 */
-#persona-detail .persona-text { flex: 1; min-height: 0; margin-top: var(--s-2); }
-#persona-detail .persona-foot { padding: 0 var(--s-5) var(--s-3); }
+.log-meta #log-count { flex: 0 0 auto; white-space: nowrap; }
+#page-logs .pane-head .head-ops { flex-wrap: nowrap; }
 .persona-default { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
-
-/* 记忆：中栏是列表语义的平铺台账，行不是表格，读屏按列表念 */
-#page-memory .table-wrap.tall { flex: 1; min-height: 0; max-height: none; margin: 0 var(--s-2) var(--s-3); }
+.mem-ledger { padding: 0; display: flex; flex-direction: column; max-height: calc(100vh - 184px); min-height: 420px; overflow: hidden; }
+.mem-ledger .pane-head { padding: var(--s-4) var(--s-5) 0; }
+.mem-ledger .list-filter { padding: 0 var(--s-5); margin: var(--s-3) 0; }
 .mem-list {
-  list-style: none; margin: 0; padding: var(--s-2) 0;
-  display: flex; flex-direction: column;
+  list-style: none; margin: 0; flex: 1; min-height: 0; overflow-y: auto;
+  padding: var(--s-2) var(--s-3) var(--s-4);
+  display: flex; flex-direction: column; gap: 2px;
 }
-.mem-list .empty { padding: 34px 0; text-align: center; color: var(--faint); font-size: var(--fs-2); }
 .mem-item {
-  display: flex; align-items: flex-start; gap: var(--s-2);
-  padding: 8px var(--s-3); border-radius: var(--radius-sm);
+  display: flex; align-items: flex-start; gap: var(--s-3);
+  padding: 10px var(--s-3); border-radius: var(--radius-sm);
+  border-bottom: 1px solid var(--border-soft);
 }
+.mem-item:last-child { border-bottom: 0; }
 .mem-item:hover { background: var(--wash-hover); }
-.mem-item.active { background: var(--panel-2); }
-.mem-score { flex: 0 0 36px; padding-top: 1px; }
-.mem-main { flex: 1 1 auto; min-width: 0; }
-.mem-open {
-  display: block; width: 100%; padding: 0; border: 0; background: transparent;
-  color: inherit; font: inherit; line-height: 1.5; text-align: left; cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.mem-open:hover { color: var(--live); }
-.mem-content { line-height: 1.6; overflow-wrap: anywhere; }
+.mem-score { flex: 0 0 auto; }
+.mem-main { flex: 1 1 0; min-width: 0; }
+.mem-text { line-height: 1.55; overflow-wrap: anywhere; }
+.mem-actions { flex: 0 0 auto; }
 
-/* 日志：中栏是行列表，消息列单行省略；点开在右栏看完整内容 */
-#page-logs .log-wrap { flex: 1; min-height: 0; max-height: none; }
-#page-logs .log-head { grid-template-columns: 88px 64px minmax(0, 1fr); }
-#page-logs .log-line { grid-template-columns: 88px 64px minmax(0, 1fr); cursor: pointer; }
-#page-logs .log-head span:nth-child(3),
-#page-logs .log-line .log-sess { display: none; }
-#page-logs .log-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#page-logs .log-line.active { background: var(--panel-2); }
+/* 日志：点一行弹窗看完整内容；弹窗里保留等级、时间、会话与原文 */
+.log-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-3); }
 .log-detail-pre { margin: 0; font-family: var(--mono); font-size: var(--fs-3); line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 
-/* 日程：中栏行只负责选中，删除统一收进右栏 */
+/* 日程：左边行只负责选中，删除统一收进右栏 */
+.master-detail[data-ws="schedule"] .list-pane { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 #page-schedule .schedule-body { flex: 1; min-height: 0; max-height: none; }
 #page-schedule .schedule-item { grid-template-columns: 82px minmax(0, 1fr); cursor: pointer; }
 #page-schedule .schedule-item.active { border-color: var(--border-hover); background: var(--panel-2); }
 #page-schedule .schedule-foot { padding: 0 var(--s-4); }
 #page-schedule #schedule-tip { padding: 0 var(--s-4) var(--s-3); }
 
-/* 表情包：中栏缩小成素材列表，大图与描述在右栏 */
-#page-emojis .pane-head { flex-wrap: wrap; }
-#page-emojis .list-pane > .search-input { margin: var(--s-2) var(--s-3) 0; width: auto; }
-#page-emojis .emoji-wrap { flex: 1; min-height: 0; max-height: none; padding: var(--s-2) var(--s-2) 0; }
-#page-emojis .emoji-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s-2); }
-#page-emojis .emoji-thumb { height: 78px; }
-#page-emojis .emoji-thumb img { max-height: 78px; }
-#page-emojis .emoji-desc { font-size: var(--fs-2); min-height: 0; }
-#page-emojis .emoji-item.active { border-color: var(--live); }
+/* 表情包：整页素材墙，无选中态与右栏 */
+#page-emojis .emoji-wrap { padding-top: var(--s-2); }
 
-/* 用户：成员一行一个；添加收进弹窗，中栏不再摆一整排输入框 */
-#page-permissions .actor-list { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); gap: 2px; }
-
-/* 工具：分类收成一个下拉，列表一行一个 */
-#page-tools .perm-tools { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s-2) var(--s-3); display: flex; flex-direction: column; }
-#page-tools .tool-cat-select { flex: 0 0 auto; margin: var(--s-3) var(--s-2) 0; width: 240px; max-width: calc(100% - var(--s-4)); }
-#page-tools .tool-grid { column-count: auto; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) 0 0; flex: 1; min-height: 0; overflow: auto; }
+/* 工具：卡片流本身占满整页，分类下拉放在页头右侧 */
+#page-tools .tool-cat-select { margin: 0; }
 
 /* ================= QQ 扫码绑定 ================= */
 .qq-bind { display: flex; flex-direction: column; gap: var(--s-3); }

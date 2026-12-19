@@ -189,13 +189,31 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.click("#login-form button[type='submit']")
             page.wait_for_selector("#app:not(.hidden)", timeout=10000)
             check("login", True)
+            check("dashboard overview", page.locator("#page-dash .master-detail").count() == 0
+                  and page.locator("#page-dash .dash-overview").count() == 1
+                  and page.is_visible("#dash-hero") and page.is_visible("#env-db"))
 
-            # 记忆页只展示、检索、编辑和删除已有条目，不再提供新增入口
+            # 记忆页只展示、检索、编辑和删除已有条目，不再提供新增入口；上下文在记忆按钮里的第二个视图
             page.click('.nav-item[data-page="memory"]')
             wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
             check("memory add entry removed",
                   page.locator('[data-action="memory-new"]').count() == 0
                   and page.locator("#mem-add").count() == 0)
+            check("memory flat ledger", page.locator("#memory-pane.master-detail").count() == 0
+                  and page.locator("#memory-pane #memory-detail").count() == 0)
+
+            page.click('[data-action="memory-tab"][data-tab="context"]')
+            page.wait_for_selector("#context-list .ws-item", timeout=10000)
+            check("context request list", page.locator("#context-list .ws-item").count() == 2)
+            detail_text = page.locator("#context-detail").inner_text()
+            check("context schedule driven",
+                  "日程驱动" in detail_text and "e2e 日程驱动" in detail_text
+                  and "提醒喝水" in detail_text)
+            check("context system prompt", "你是测试人设" in detail_text and "系统提示词" in detail_text)
+            check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
+            page.locator("#context-list .ws-item").nth(1).click()
+            switched = wait_for(lambda: "测试日程块" in page.locator("#context-detail").inner_text(), 10)
+            check("context message request", switched and "消息驱动" in page.locator("#context-detail").inner_text())
 
             # 日程页只喂会话下拉、不重画隐藏的会话列表；这里确认这条新路径能正常出页
             page.click('.nav-item[data-page="schedule"]')
@@ -253,7 +271,10 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.locator("#log-body .log-line").last.focus()
             page.keyboard.press("Enter")
             check("logs keyboard", wait_for(
-                lambda: "e2e 日志二" in page.locator("#log-detail").inner_text(), 5))
+                lambda: "e2e 日志二" in page.locator("#modal-body").inner_text(), 5))
+            page.keyboard.press("Escape")
+            check("logs modal closes", wait_for(
+                lambda: "hidden" in (page.locator("#modal-root").get_attribute("class") or ""), 5))
             # 筛选后 0 条命中也要说「命中 0」，不能退回成「最近 0 条」
             page.fill("#log-q", "e2e 没有这条")
             check("logs empty filter count", wait_for(
@@ -276,19 +297,32 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   page.evaluate("document.querySelector('#tool-cats').tagName === 'SELECT'"))
             check("tool category options",
                   wait_for(lambda: page.locator("#tool-cats option").count() >= 1, 10))
+            check("tools card grid", page.locator("#tool-list.tool-grid").count() == 1
+                  and page.locator("#page-tools .master-detail").count() == 0)
+            page.evaluate("""() => {
+                renderToolsPage([{name: "send_text", category: "core", description: "发送正文",
+                    config: {}, enabled: true, toggleable: true, min_level: 1,
+                    level_default: 1, ai_facing: true}]);
+            }""")
+            check("tool card fully inline", page.locator("#tool-list .tool-card").count() == 1
+                  and page.locator("#tool-list .tool-card [data-action='tool-toggle']").count() == 1
+                  and page.locator("#tool-list .tool-card [data-tool-level]").count() == 1)
 
-            page.click('.nav-item[data-page="context"]')
-            page.wait_for_selector("#context-list .ws-item", timeout=10000)
-            check("context request list", page.locator("#context-list .ws-item").count() == 2)
-            detail_text = page.locator("#context-detail").inner_text()
-            check("context schedule driven",
-                  "日程驱动" in detail_text and "e2e 日程驱动" in detail_text
-                  and "提醒喝水" in detail_text)
-            check("context system prompt", "你是测试人设" in detail_text and "系统提示词" in detail_text)
-            check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
-            page.locator("#context-list .ws-item").nth(1).click()
-            switched = wait_for(lambda: "测试日程块" in page.locator("#context-detail").inner_text(), 10)
-            check("context message request", switched and "消息驱动" in page.locator("#context-detail").inner_text())
+            page.click('.nav-item[data-page="emojis"]')
+            page.wait_for_selector("#emoji-body.emoji-grid", timeout=10000)
+            check("emoji flat wall", page.locator("#page-emojis .master-detail").count() == 0
+                  and page.locator('#page-emojis [data-action="emoji-upload"]').count() == 0)
+            page.evaluate("""() => {
+                state.emojiItems = [{file: "ggbot.png", url: "/static/img/ggbot.png", desc: "测试表情",
+                    added_at: 0, use_count: 0, has_vec: false}];
+                state.emojiMode = "none";
+                paintEmojiGrid();
+            }""")
+            page.locator("#emoji-body .emoji-item").first.click()
+            check("emoji modal detail", wait_for(
+                lambda: page.locator("#modal-body #emoji-desc").count() == 1, 5))
+            page.keyboard.press("Escape")
+            wait_for(lambda: "hidden" in (page.locator("#modal-root").get_attribute("class") or ""), 5)
 
             page.click('.nav-item[data-page="sessions"]')
             page.wait_for_selector(f'.session-item[data-sid="{SID}"]', timeout=10000)

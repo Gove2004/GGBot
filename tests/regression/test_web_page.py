@@ -111,21 +111,22 @@ def block_of(text, anchor):
     return text[start:text.index("\n};", start)]
 
 
-# ---- 1) 四处页面名单必须是同一批 ----
+# ---- 1) 页面名单：侧栏 10 页 + 记忆子视图里的请求上下文；四处保持同批 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 11:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
+all_pages = nav_pages + ["context"]
 meta_pages = re.findall(r'^\s{2}(\w+): "', block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 11, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
-assert render_pages == nav_pages, f"PAGE_RENDER 没跟侧栏一致：{render_pages}"
-print(f"[PASS] 四处页面名单一致（{len(nav_pages)} 页）")
+assert sorted(render_pages) == sorted(all_pages), f"PAGE_RENDER 没覆盖侧栏 + 上下文子视图：{render_pages}"
+print(f"[PASS] 页面名单一致（侧栏 {len(nav_pages)} 页 + 上下文子视图）")
 
-# ---- 2) 未登录：每一页都挡，包括 shell ----
-for name in nav_pages:
+# ---- 2) 未登录：每一页都挡，包括 shell 与上下文子视图 ----
+for name in all_pages:
     assert anon.get(f"/api/page/{name}").status_code == 401, f"{name} 没登录也给了数据"
 assert anon.get("/api/shell").status_code == 401
 print("[PASS] auth")
@@ -214,7 +215,7 @@ assert "没有这一页" in r.json()["detail"], r.json()
 print("[PASS] unknown_page")
 
 # ---- 4) 每页快照的键 == 该页渲染函数从 d 上取的键 ----
-for name in nav_pages:
+for name in all_pages:
     body = re.search(rf"^\s{{2}}{name}: \(d\) => (.*)$", render_body, re.M).group(1)
     wants = set(re.findall(r"\bd\.(\w+)", body))
     got = set(client.get(f"/api/page/{name}").json().keys())
@@ -326,7 +327,10 @@ __mem.paintMemories([
 ], 2, false);
 const html = nodes["#mem-body"].innerHTML;
 if (html.includes("关于") || html.includes("mem-group")) throw new Error("记忆列表还在分组: " + html);
-if ((html.match(/memory-view/g) || []).length !== 2) throw new Error("两条记忆没平铺出来");
+if ((html.match(/class="mem-item"/g) || []).length !== 2) throw new Error("两条记忆没平铺出来");
+if ((html.match(/memory-edit/g) || []).length !== 2) throw new Error("记忆行没有直接带编辑按钮");
+if ((html.match(/memory-delete/g) || []).length !== 2) throw new Error("记忆行没有直接带删除按钮");
+if (html.includes('data-action="memory-view"')) throw new Error("记忆台账还在走旧的详情选中");
 if (nodes["#mem-total"].textContent.includes("上限")) throw new Error("表头还在显示上限: " + nodes["#mem-total"].textContent);
 globalThis.state.memQueue = {{pending: 3, failed: 1, last_at: null, interval_sec: 60}};
 __mem.memHead(2, false);

@@ -34,74 +34,42 @@ function renderToolCats() {
       `<option value="${esc(c)}"${state.toolCat === c ? " selected" : ""}>${esc(toolCat(c))}（${counts[c]}）</option>`));
   qs("#tool-cats").innerHTML = options.join("");
 }
-function renderTools() {
-  const tools = (state.tools || []).filter((t) => !state.toolCat || t.category === state.toolCat);
-  const rows = tools.map((t) => `<button class="ws-item tool-item${t.name === state.toolSel ? " active" : ""}" data-action="tool-view" data-id="${esc(t.name)}">
-    <span class="ws-item-title"><span class="tool-state ${t.enabled ? "on" : ""}"></span>${esc(t.name)}</span>
-    <span class="ws-item-sub">${esc(toolCat(t.category))} · ${esc(levelLabel(t.min_level))}${t.enabled ? "" : " · 已停用"}</span>
-  </button>`).join("");
-  qs("#tool-list").innerHTML = rows || `<p class="empty">${state.toolCat ? "该分类下暂无工具" : "（无工具）"}</p>`;
-  renderToolDetail();
-}
-
-function openToolDetail(name) {
-  state.toolSel = name;
-  renderTools();
-  wsShow("tools");
-}
-
-function renderToolDetail() {
-  const pane = qs("#tool-detail");
-  if (!pane) return;
-  const t = (state.tools || []).find((x) => x.name === state.toolSel);
-  if (!t) {
-    pane.innerHTML = '<div class="detail-empty"><p>选择一个工具查看详情</p></div>';
-    return;
-  }
+/* 每张工具卡自带描述、配置、启停按钮与门槛选择，筛选分类后直接铺成多列。 */
+function toolCard(t) {
   const cfg = Object.entries(t.config || {})
     .filter(([k]) => k !== "enabled")
     .map(([k, v]) => `${k}=${fmtCfgValue(v)}`)
     .join(" · ");
-  const lv = levelLabel(t.min_level);
   const adjusted = t.level_default != null && Number(t.min_level) !== Number(t.level_default);
   const hiddenBadge = t.ai_facing === false
     ? '<span class="badge warn" title="保留给运维/测试，不下发给模型">仅运维</span>'
     : "";
-  pane.innerHTML = `<div class="detail-inner">
-    <div class="detail-head">
-      <div>
-        <div class="detail-title"><span class="tool-state ${t.enabled ? "on" : ""}"></span>${esc(t.name)}</div>
-      </div>
-      <div class="row-actions">
-        <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
-        <button class="btn ${t.enabled ? "ghost" : "primary"} small"
-          data-action="tool-toggle" data-tool="${esc(t.name)}" data-enabled="${t.enabled ? 1 : 0}"
-          ${t.toggleable === false ? "disabled title=\"随同组工具启停\"" : ""}>
-          ${t.toggleable === false ? "同组" : t.enabled ? "停用" : "启用"}
-        </button>
-      </div>
+  return `<article class="tool-card${t.enabled ? "" : " off"}" data-cat="${esc(t.category)}">
+    <div class="tool-head">
+      <div class="tool-name"><span class="tool-state ${t.enabled ? "on" : ""}"></span>${esc(t.name)}</div>
+      <button class="btn ${t.enabled ? "ghost" : "primary"} small"
+        data-action="tool-toggle" data-tool="${esc(t.name)}" data-enabled="${t.enabled ? 1 : 0}"
+        ${t.toggleable === false ? 'disabled title="随同组工具启停"' : ""}>
+        ${t.toggleable === false ? "同组" : t.enabled ? "停用" : "启用"}
+      </button>
     </div>
-    <div class="detail-stats">
-      <span class="stat-chip">分类 <b>${esc(toolCat(t.category))}</b></span>
-      <span class="stat-chip">状态 <b>${t.enabled ? "启用" : "停用"}</b></span>
-      <span class="stat-chip">门槛 <b>${esc(lv)}</b></span>
+    <p class="tool-desc">${esc(t.description)}</p>
+    ${cfg ? `<div class="tool-meta">${esc(cfg)}</div>` : ""}
+    <div class="tool-foot">
+      <span class="badge gray">${esc(toolCat(t.category))}</span>
       ${hiddenBadge}
-    </div>
-    <div class="detail-scroll">
-      <div class="summary-box">${esc(t.description)}</div>
-      ${cfg ? `<div class="modal-section"><h3>配置</h3><div class="tool-meta">${esc(cfg)}</div></div>` : ""}
-      <label class="field"><span>门槛</span>
-        <select class="sel" data-tool-level data-tool="${esc(t.name)}"
-          title="低于门槛的成员调用直接失败；${adjusted ? `代码默认 L${t.level_default}，当前已调整` : "与代码默认一致"}">${levelOptions(t.min_level, 1, state.lockedLevel)}</select>
+      <label class="tool-lv-label" title="低于门槛的成员调用直接失败；${adjusted ? `代码默认 L${t.level_default}，当前已调整` : "与代码默认一致"}">门槛
+        <select class="sel" data-tool-level data-tool="${esc(t.name)}">${levelOptions(t.min_level, 1, state.lockedLevel)}</select>
       </label>
+      ${adjusted ? `<span class="muted" title="代码默认 L${t.level_default}">已调整</span>` : ""}
     </div>
-  </div>`;
+  </article>`;
 }
 
-if (typeof WS_BACK === "object") {
-  WS_BACK.tools = () => {
-    state.toolSel = null;
-    renderToolDetail();
-  };
+function renderTools() {
+  const tools = (state.tools || []).filter((t) => !state.toolCat || t.category === state.toolCat);
+  qs("#tool-list").innerHTML = tools.length
+    ? tools.map(toolCard).join("")
+    : `<p class="empty">${state.toolCat ? "该分类下暂无工具" : "（无工具）"}</p>`;
 }
 

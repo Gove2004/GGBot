@@ -22,7 +22,7 @@ function showApp() {
   qs("#login-error").classList.add("hidden");
   qs("#app").classList.remove("hidden");
   const initial = location.hash.slice(1);
-  const deepLink = !!PAGE_META[initial];
+  const deepLink = !!PAGE_META[initial] || initial === "context";
   if (deepLink) state.page = initial;
   startPolling();
   switchPage(state.page || "dash");

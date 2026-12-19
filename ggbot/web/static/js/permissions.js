@@ -22,7 +22,7 @@ function levelOptions(selected, lo, hi) {
   }
   return out.join("");
 }
-/* 用户页拿到两份读数：成员等级列表 + 等级契约。工具门槛在工具页各自的卡片里改。 */
+/* 用户页拿到两份读数：成员等级列表 + 等级契约。单页平铺，等级直接行内改，不再开右栏详情。 */
 function renderPermissions(perms, levels) {
   state.actors = perms.members || [];
   applyLevelContract(levels);
@@ -30,62 +30,19 @@ function renderPermissions(perms, levels) {
   const sub = qs("#perm-sub");
   if (sub) sub.textContent = `未登记成员默认 ${levelLabel(state.defaultLevel)}`;
   renderActors();
-  renderActorDetail();
 }
 function renderActors() {
   const body = qs("#actor-body");
   if (!body) return;
-  const rows = (state.actors || []).map((a) => `<button class="ws-item actor-item${a.openid === state.actorSel ? " active" : ""}" data-action="actor-view" data-id="${esc(a.openid)}">
-    <span class="ws-item-title">${esc(a.name || "—")}${a.explicit ? ' <span class="badge gray">已设置</span>' : ""}</span>
-    <span class="ws-item-sub mono">${esc(a.openid)}</span>
-    <span class="ws-item-sub">${esc(levelLabel(a.level))} · ${a.messages || 0} 条消息</span>
-  </button>`);
+  const rows = (state.actors || []).map((a) => `<div class="actor-row">
+    <div class="actor-main">
+      <div class="actor-name">${esc(a.name || "—")}${a.explicit ? ' <span class="badge gray">已设置</span>' : ""}</div>
+      <div class="actor-id">${esc(a.openid)}</div>
+      <div class="actor-meta">${a.messages || 0} 条消息 · 最近 ${esc(a.last_ts || "—")}</div>
+    </div>
+    <select class="sel" data-actor-level data-openid="${esc(a.openid)}" title="低于门槛的工具调用会直接失败">${levelOptions(a.level, 0, state.maxLevel)}</select>
+  </div>`);
   body.innerHTML = rows.join("") || '<div class="empty">还没有人发言，成员会在会话里自动出现</div>';
-}
-
-function openActorDetail(openid) {
-  state.actorSel = openid;
-  renderActors();
-  renderActorDetail();
-  wsShow("permissions");
-}
-
-function renderActorDetail() {
-  const pane = qs("#actor-detail");
-  if (!pane) return;
-  const a = (state.actors || []).find((x) => x.openid === state.actorSel);
-  if (!a) {
-    pane.innerHTML = '<div class="detail-empty"><p>选择一位成员查看详情</p></div>';
-    return;
-  }
-  pane.innerHTML = `<div class="detail-inner">
-    <div class="detail-head">
-      <div>
-        <div class="detail-title">${esc(a.name || "—")}${a.explicit ? ' <span class="badge gray">已设置</span>' : ""}</div>
-        <div class="sid-line">${esc(a.openid)}</div>
-      </div>
-      <div class="row-actions">
-        <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
-      </div>
-    </div>
-    <div class="detail-stats">
-      <span class="stat-chip">等级 <b>${esc(levelLabel(a.level))}</b></span>
-      <span class="stat-chip">消息 <b>${a.messages || 0}</b></span>
-      <span class="stat-chip">最近 <b>${esc(a.last_ts || "—")}</b></span>
-    </div>
-    <div class="detail-scroll">
-      <label class="field"><span>等级</span>
-        <select class="sel" data-actor-level data-openid="${esc(a.openid)}" title="低于门槛的工具调用会直接失败">${levelOptions(a.level, 0, state.maxLevel)}</select>
-      </label>
-    </div>
-  </div>`;
-}
-
-if (typeof WS_BACK === "object") {
-  WS_BACK.permissions = () => {
-    state.actorSel = null;
-    renderActorDetail();
-  };
 }
 /* 成员由会话发言自动汇总，面板只改已有成员的等级，不提供手动添加 */
 async function saveActorLevel(openid, level) {

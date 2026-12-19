@@ -20,16 +20,21 @@
 }
 
 /* ================= 响应式 ================= */
+@media (max-width: 1180px) {
+  .rt-groups, .env-groups { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+  .rt-groups .rt-group + .rt-group,
+  .env-groups .env-group + .env-group {
+    border-left: 0; padding-left: 0;
+    border-top: 1px solid var(--border-soft); padding-top: var(--s-3);
+  }
+}
+
 @media (max-width: 1080px) {
   /* 值班带三列在 1080 以下挤不下，把倒计时收进左侧状态块，进度条独占一行 */
   .hero { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-5) var(--s-6); padding: var(--s-5); }
   .duty { grid-column: 1 / -1; grid-row: 2; }
   .grid-2 { grid-template-columns: minmax(0, 1fr); }
-  .settings-grid { grid-template-columns: minmax(0, 1fr); }
-  .page-fill { height: auto; min-height: 0; }
-  .perm-card { overflow: visible; }
-  .actor-list { max-height: 420px; }
-  .perm-tools { overflow: visible; }
+  .settings-grid, .model-roles { grid-template-columns: minmax(0, 1fr); }
   .tool-grid { column-count: 2; }
 }
 
@@ -75,8 +80,18 @@
   .master-detail .session-list, .master-detail .detail-scroll {
     -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   }
-  .log-wrap, .emoji-wrap { max-height: calc(100dvh - 200px); }
-  #page-tools .tool-cat-select { width: calc(100% - var(--s-4)); max-width: none; }
+  .master-detail[data-ws="context"] { height: calc(100dvh - 146px); margin: 0 calc(-1 * var(--s-4)); }
+  /* 单页模式在手机上跟着页面整体滚动，不再套一层固定高度的内滚动 */
+  .logs-page, .persona-card { height: auto; max-height: none; overflow: visible; }
+  .logs-page .log-wrap { max-height: calc(100dvh - 230px); margin: 0 var(--s-4) var(--s-4); }
+  .persona-card { min-height: 0; }
+  .persona-card .persona-text { min-height: calc(100dvh - 270px); margin: var(--s-3) var(--s-4) 0; }
+  .persona-card .persona-foot { padding: var(--s-2) var(--s-4) var(--s-3); }
+  .mem-ledger { max-height: none; min-height: 0; }
+  .mem-list { max-height: calc(100dvh - 310px); }
+  .list-page { max-height: none; min-height: 0; }
+  .list-page .actor-list { max-height: calc(100dvh - 260px); }
+  .tools-page .tool-cat-select { width: 100%; }
 }
 
 @media (max-width: 620px) {
@@ -146,6 +161,8 @@
   .log-ts { grid-area: ts; }
   .log-lv { grid-area: lv; }
   .log-sess { grid-area: sess; display: block; }
+  .log-sess .sess-chip { padding: 0 6px; }
+  .log-sess .sess-chip::before { display: none; }
   .log-msg { grid-area: msg; margin-top: 2px; }
 
   .table th, .table td { padding: var(--s-2) var(--s-3); }
@@ -162,12 +179,22 @@
   /* 今天的时间线与窄屏日程列表同理：时间列收窄，事件仍占满剩余宽度 */
   #page-schedule .plan-row { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
 
+  /* 单页卡片的页头/筛选行收窄到手机内边距 */
+  .logs-page > .pane-head, .mem-ledger .pane-head, .page-card > .pane-head, .tools-page > .card-head, .list-page > .card-head { padding: var(--s-3) var(--s-3) 0; }
+  .logs-page > .list-filter, .mem-ledger .list-filter { padding: 0 var(--s-3); }
+  .logs-page .log-wrap { margin: 0 var(--s-3) var(--s-3); }
+  .emoji-wrap { padding: var(--s-2) var(--s-3) var(--s-3); }
+
   .save-bar { flex-direction: column; align-items: stretch; bottom: 0; padding: var(--s-3) var(--s-4); }
   .form-grid { grid-template-columns: 1fr; }
   /* 勾选项那 36px 的上内边距是为了和同排别的字段的标题+控件对齐；单列时旁边没有别的字段，
      留着就是勾选框上面一块空白，所以收掉，只保留点击区高度 */
   .form-grid .field.check-field { padding-top: 0; min-height: 36px; }
   .settings-grid { gap: var(--s-3); }
+  .settings-grid .card { padding: var(--s-4); }
+  .model-roles { gap: var(--s-3); }
+  .mem-item { flex-wrap: wrap; gap: var(--s-3); }
+  .mem-actions { width: 100%; padding-left: 48px; justify-content: flex-start; }
 
   .login-screen { padding: var(--s-4); }
   .login-card { padding: var(--s-6) var(--s-5) var(--s-5); }
@@ -183,6 +210,7 @@
   .toast { max-width: none; min-width: 0; }
   .chip-row { gap: 6px; }
   .chip { height: 30px; padding: 0 var(--s-3); }
+  .tools-page .tool-grid { padding: 0 var(--s-3) var(--s-3); }
   .tool-grid { column-count: 1; }
   .actor-row { grid-template-columns: minmax(0, 1fr) 132px; }
   .actor-row .sel { width: 132px; }
@@ -229,13 +257,10 @@
   .master-detail.show-detail .list-pane { display: none; }
   .master-detail.show-detail .detail-pane { display: flex; }
 
-  /* 设置页的右栏本身要能滚 */
-  .master-detail.show-detail #settings-detail { flex-direction: column; }
-  .master-detail.show-detail #settings-detail > .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-
   /* 详情头在窄屏放不下时让操作按钮换到下一行 */
   .detail-head { flex-wrap: wrap; }
   .detail-head .row-actions { width: 100%; justify-content: flex-start; }
+  .master-detail[data-ws="context"] { height: calc(100dvh - 134px); margin: 0 calc(-1 * var(--s-3)); }
 }
 
 @media (hover: none) {

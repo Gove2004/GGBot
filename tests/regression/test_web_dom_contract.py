@@ -87,7 +87,35 @@ for f in js_files:
 print("v4.0 删除的 #mem-session 无残留")
 
 # 每个页面容器都在，且各页的渲染入口有对应节点（防止切页时对空节点写属性）
-for page in ("dash", "sessions", "context", "memory", "emojis", "settings",
-             "persona", "permissions", "tools", "logs", "schedule"):
+NAV_PAGES = ("dash", "sessions", "memory", "emojis", "settings",
+             "persona", "permissions", "tools", "logs", "schedule")
+for page in NAV_PAGES:
     assert f'id="page-{page}"' in html, f"缺少页面容器 #page-{page}"
+assert 'id="page-context"' not in html, "上下文已并入记忆页，不能再留独立页面容器"
+
+# 上下文是记忆页的第二个子视图
+assert 'data-action="memory-tab" data-tab="context"' in html, "缺少「请求上下文」子视图按钮"
+assert 'id="context-pane"' in html and 'data-ws="context"' in html, "缺少上下文子视图容器"
+print("[PASS] page containers + memory subview")
+
+# 视图模式契约：只有会话 / 日程 / 记忆里的上下文保留分栏；其余页面都是单页铺开
+import re as _re  # noqa: E402
+
+SPLIT_PAGES = {"sessions", "schedule"}
+FLAT_PAGES = ("dash", "logs", "emojis", "persona", "settings", "permissions", "tools")
+for page in FLAT_PAGES:
+    m = _re.search(rf'<section id="page-{page}".*?</section>', html, _re.S)
+    assert m, f"找不到 #page-{page}"
+    assert "master-detail" not in m.group(0), f"{page} 仍是分栏工作区，应该单页铺开"
+for page in SPLIT_PAGES:
+    m = _re.search(rf'<section id="page-{page}".*?</section>', html, _re.S)
+    assert f'data-ws="{page}"' in m.group(0), f"{page} 应保留列表 + 详情分栏"
+mem = _re.search(r'<section id="page-memory".*?</section>', html, _re.S).group(0)
+mem_pane = mem[mem.index('id="memory-pane"'):mem.index('id="context-pane"')]
+assert "master-detail" not in mem_pane, "长期记忆应是单页台账，不再分栏"
+assert 'class="master-detail" data-ws="context"' in mem, "请求上下文应保留列表 + 详情分栏"
+for gone in ("dash-index", "settings-index", "persona-index", "memory-detail",
+             "emoji-detail", "actor-detail", "tool-detail", "log-detail"):
+    assert f'id="{gone}"' not in html, f"旧详情面板 #{gone} 还在页面里"
+print("[PASS] per-page view modes: flat pages + split pages")
 print("[PASS] web_dom_contract")

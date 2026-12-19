@@ -23,9 +23,6 @@ document.addEventListener("click", async (event) => {
       if (qs("#app").classList.contains("m-detail")) wsBack();
       else setMobileLevel("nav");
       break;
-    case "ws-select":
-      wsSelect(el.dataset.id);
-      break;
     case "ws-back":
       wsBack();
       break;
@@ -40,6 +37,7 @@ document.addEventListener("click", async (event) => {
       toast("正在刷新…", "info");
       refreshShell();
       reloadPage();
+      if (state.page === "memory" && state.memoryTab === "context") reloadPage("context");
       break;
     case "logout":
       doLogout();
@@ -78,20 +76,14 @@ document.addEventListener("click", async (event) => {
     case "session-view":
       openSessionDetail(sid);
       break;
-    case "memory-view":
-      openMemoryDetail(id);
+    case "memory-tab":
+      setMemoryTab(el.dataset.tab);
       break;
     case "log-view":
       openLogDetail(el.dataset.key);
       break;
     case "schedule-view":
       openScheduleDetail(id);
-      break;
-    case "actor-view":
-      openActorDetail(id);
-      break;
-    case "tool-view":
-      openToolDetail(id);
       break;
     case "session-clear":
       clearSession(sid);
@@ -166,8 +158,12 @@ document.addEventListener("click", async (event) => {
       // 带参数就是「明确要拉」：正在编辑时靠这个绕过 PAGE_HOLD（见 refresh.js）
       reloadPage("persona", { force: "1" });
       break;
+    case "persona-show-default":
+      showPersonaDefault();
+      break;
     case "persona-default":
       fillPersonaDefault();
+      if (!qs("#modal-root").classList.contains("hidden")) closeModal();
       break;
     case "persona-save":
       savePersona();
@@ -236,7 +232,7 @@ document.addEventListener("keydown", (event) => {
 
 window.addEventListener("hashchange", () => {
   const name = location.hash.slice(1);
-  if (PAGE_META[name] && name !== state.page) switchPage(name);
+  if ((PAGE_META[name] || name === "context") && name !== state.page) switchPage(name);
 });
 
 document.addEventListener("DOMContentLoaded", () => {
