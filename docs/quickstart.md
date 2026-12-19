@@ -61,7 +61,7 @@ Copy-Item db\config.example.json db\config.json
 
 - 各工具的 `config.json`（在工具自己的数据目录下）在首次运行时按代码里的 `default_config` 自动生成，新增字段自动补齐；模板见同目录 `config.example.json`。
 - 含密钥的工具配置（MiMo key、SMTP 授权码、元宝搜索 key）不入库；邮件收件人白名单、语音克隆、表情限流、搜索服务等可在 Web「工具」页或直接改配置文件（面板工具页没有逐工具的参数编辑）。
-- **调用门槛**：每个工具的默认门槛写在代码里（`min_level`），可在该工具数据目录的 `config.json → levels` 单独覆盖（1–6，6 = 永久锁）；数据目录通常是分类目录（表情三件套共用 `tool/emoji/`、日程三件套共用 `tool/schedule/`、键值四件套共用 `tool/kvdb/`），没有共享配置的 tools 各自占一层（`tool/memory_add/`、`tool/memory_search/`）。发送者等级在 Web「用户」页设置，工具启停与门槛在「工具」页。详见 [参考手册](reference.md) 的「权限与工具门槛」。
+- **调用门槛**：每个工具的默认门槛写在代码里（`min_level`），可在该工具数据目录的 `config.json → levels` 按工具名单独覆盖（1–6，6 = 永久锁）；共享配置的工具共用分类目录（表情三件套共用 `tool/emoji/`、日程共用 `tool/schedule/`、键值共用 `tool/kvdb/`、联网共用 `tool/web/`、语音用 `tool/media/audio/`），无共享配置的工具在首次启停/配置时才按工具名落 `tool/<工具名>/config.json`。发送者等级在 Web「用户」页设置，工具启停与门槛在「工具」页。详见 [参考手册](reference.md) 的「权限与工具门槛」。
 - 可选素材与凭据不入库。**部署时就定好的东西缺失 = 工具未启用**（不进下发列表）：语音克隆要 MiMo `api_key` 且 `tool/media/audio/voice_ref.wav` 在位，联网搜索要 `tool/web/config.json → api_key`（元宝搜索控制台的「服务 API KEY」，`sk-` 开头）。**会随聊天长大的素材不做下发条件**：仓库自带 8 张初始表情（在 `tool/emoji/stickers/`，文件名就是描述兜底），`send_emoji` 默认就有图可挑；继续加图直接放 `tool/emoji/`（一个统一库，不分内置/收藏），手动放进去的图只有文件名兜底描述，挑图质量差，在面板「表情包」页点开补一句描述，或用 `save_emoji` 让识图自动写。
 
 ### 5. 启动
@@ -78,7 +78,7 @@ bash start_mac.command
 
 三个脚本行为一致：缺 `.venv` 就建（macOS/Linux 还在基础解释器被升级掉、venv 软链接失效时重建），都用 `import botpy, aiohttp, openai, httpx, fastapi, uvicorn, numpy, pysilk` 探测依赖，缺了才 `pip install -r requirements.txt`，都带 `--log-level DEBUG`。加依赖时这行探测要同步补模块名，否则环境缺包也会被判定"依赖齐全"，直到跑到对应工具才报错（`requirements.txt` 顶部有同样的提醒；探测模块名与 `requirements.txt` 一一对应，由 `tests/regression/test_deploy_scripts.py` 盯着）。只有 `start_linux.sh` 是后台：`nohup` 起进程、PID 打屏、`kill <PID>` 停止，控制台输出**每次启动覆盖**写入 `temp/logs/stdout.log`（只当启动失败的兜底，留档的一直是 `ggbot.log`）。`start_linux.sh` / `start_mac.command` 在版本库里带可执行位（Linux 上直接 `./start_linux.sh` 就能起），`deploy/` 下的脚本按 `bash deploy/xxx.sh` 调用、不需要可执行位；shell 脚本与 rsync 排除清单都钉成 LF 检出（`core.autocrlf=true` 的机器上也不会变成 CRLF——这两份文件都是给服务器上的 bash / rsync 读的）。
 
-启动后：QQ gateway 连接成功 → 消息只入库 → @ / 私聊 / 任务到点 / 唤醒间隔到了才开在线窗口（默认初始 1 分钟，每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5–10 秒挑一个会话处理，每轮最多读 8 条）→ 模型决定接不接话。
+启动后：QQ gateway 连接成功 → 消息只入库 → @ / 私聊 / 任务到点 / 唤醒间隔到了才开在线窗口（默认初始 1 分钟，每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5–10 秒挑一个会话处理，每轮最多读 `behavior.presence.max_unread_per_turn` 条，默认 30，0=不限）→ 模型决定接不接话。
 
 Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。桌面是「侧栏 | 列表 | 详情」三栏，手机是侧栏 → 列表 → 详情三级钻取，详见 [Web 面板](web-panel.md)。
 

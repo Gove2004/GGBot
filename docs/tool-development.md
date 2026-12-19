@@ -15,7 +15,7 @@
 | `Tool` | 一个能力：schema + 执行器 + 自己的默认配置与门槛 |
 | `ToolRegistry` | 启动时扫描 `tool/<分类>/`，自动发现模块并注册；负责下发列表、启停、门槛 |
 
-`tool/__init__.py` 里还有 `ToolExecutor`（执行期鉴权与异常兜底）和 `agent_loop`（function calling 循环）。
+`tool/__init__.py` 是对外门面，再导出 `ToolExecutor`（执行期鉴权与异常兜底）和 `agent_loop`（function calling 循环）；两者实现分别住在 `tool/_engine/executor.py` 与 `tool/_engine/runner.py`（`_engine` 下划线开头，插件发现会跳过）。
 
 ---
 
@@ -24,7 +24,8 @@
 ```
 tool/
 ├── base.py             基座
-├── __init__.py         执行器与 agent 循环
+├── __init__.py         对外门面（再导出执行器与 agent 循环）
+├── _engine/            内部实现：executor.py / runner.py（下划线开头，不被发现）
 └── <分类>/             一个能力域
     ├── __init__.py     必须有，否则会被当成素材/数据目录跳过
     ├── <模块>.py       每个模块暴露 get_tools(rt)

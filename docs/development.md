@@ -45,7 +45,7 @@ python3 -m venv .venv
 | macOS 前台 | `bash start_mac.command` | 与 Windows 脚本同逻辑 |
 
 - 进程带 `db/.bot.lock` 单实例锁：同一项目目录只允许一个进程，重复启动会打印已有 PID 并以退出码 2 结束。
-- 首次启动若 `db/config.json` 不存在，会从 `db/config.example.json` 自动生成并提示填写。
+- 首次启动若 `db/config.json` 不存在，会从 `db/config.example.json` 自动生成并继续启动；缺少 QQ 凭据不拦面板，可在「设置 → QQ 绑定」扫码写入后热连接。
 - 面板默认 `http://127.0.0.1:11028`；`web.enable=false` 时不起面板，机器人照常收发。
 - 日志写 `temp/logs/ggbot.log`（5MB × 5 轮转，跨重启追加），同时输出到 stderr。
 
@@ -57,7 +57,9 @@ python3 -m venv .venv
 main.py                 组装：配置 → 存储 → LLM → 工具 → Presence → Web → QQ 网关
 ggbot/
 ├── core/               业务核心
-│   ├── config.py         配置加载、默认值回填、热更新白名单、脱敏键名
+│   ├── config.py         配置加载 / 保存 / 热更新入口（再导出配置契约）
+│   ├── config_schema.py  白名单、默认值补全、类型校验、脱敏键名（纯函数）
+│   ├── config_resolve.py 模型角色与记忆参数派生
 │   ├── auth.py           发送者等级 0–5、成员表、门槛常量
 │   ├── storage.py        SQLite 入口：连接管理 + 各域 DAO 组合
 │   ├── storage_meta.py   SCHEMA 与状态常量
@@ -73,18 +75,23 @@ ggbot/
 │       ├── decision.py     发言决策与回合执行
 │       ├── context.py      上下文组装
 │       ├── archiver.py     满窗归档进记忆
-│       └── day_script.py   预写日记读取 / 生成 / 当前块
-├── llm/                模型层：providers / models / llm / vision / memory / tokens / usage
+│       ├── day_script.py   预写日记读取 / 生成 / 当前块
+│       └── trigger.py      回合触发器
+├── llm/                模型层：providers / models / llm / vision / memory/ 包 / tokens / usage / memory_types
 ├── prompts/            提示词文案常量（identity / schedule / context / memory / vision / tools）
-├── qq/bot.py           QQ 网关：事件解析、归一化、去重、附件落地
+├── qq/                 QQ 网关：bot / message / inbound / media / send / onboard / aesgcm / qrcode
+├── cli/                运维 CLI 命令包
+├── migrations/         一次性迁移系统与 versions/
 ├── util/               日志、文本规则、会话标签、媒体签名、时间等叶子工具
-└── web/                控制面板：server / guards / readers / resources / settings + static/
-tool/                   插件：base.py 基座 + <分类>/<模块>.py + 各自 config.json 与数据
+└── web/                控制面板：server / guards / security / panel / readers / resources / settings / qq_onboard + static/
+tool/                   插件：base.py 基座 + _engine/ 执行器与循环 + <分类>/<模块>.py + 各自 config.json 与数据
 tests/
 ├── regression/         离线回归（自动发现）
 └── e2e/                Playwright 浏览器冒烟（手动 / CI 单独跑）
 deploy/                 服务器部署脚本与 systemd 模板
 ```
+
+> 分层边界、拆分约定与架构守卫见 [代码架构](architecture.md)；本树只作快速定位，模块拆分以该文档为准。
 
 约定：
 
@@ -157,12 +164,13 @@ deploy/                 服务器部署脚本与 systemd 模板
 
 | 想改什么 | 先看 | 通常还要同步 |
 |---|---|---|
-| 配置默认值 / 新增字段 | `db/config.example.json`、`ggbot/core/config.py` | 面板设置卡、`docs/reference.md`、`test_config_drift.py` |
-| 可热更新字段 | `config.py → ALLOWED_SETTINGS` | 面板 `data-path`、`docs/reference.md` |
+| 配置默认值 / 新增字段 | `db/config.example.json`、`ggbot/core/config_schema.py`、`ggbot/core/config_resolve.py` | 面板设置卡、`docs/reference.md`、`test_config_drift.py` |
+| 可热更新字段 | `config_schema.py → ALLOWED_SETTINGS`（`config.py` 再导出） | 面板 `data-path`、`docs/reference.md` |
 | 在场 / 窗口行为 | `presence/window.py` | `presence/manager.py` 的 `status()`、面板「在场与窗口」、`docs/reference.md` |
 | legacy 作息 | `presence/state.py` / `inbound.py` | 只在 `behavior.presence.mode=legacy` 下生效，别和新窗口语义混写 |
 | 上下文顺序 / 历史格式 | `presence/context.py`、`prompts/context.py` | `models.chat.context.*`、归档 `archiver.py`、`docs/reference.md` |
-| 发言决策 / 工具循环 | `presence/decision.py`、`tool/__init__.py` | 出站 `outbox.py`、`docs/reference.md` 的两条时间线 |
+| 发言决策 / 工具循环 | `presence/decision.py`、`tool/_engine/runner.py` | 出站 `outbox.py`、`docs/reference.md` 的两条时间线 |
+| QQ 扫码绑定 | `ggbot/qq/onboard.py`、`ggbot/web/qq_onboard.py` | `ggbot/web/static/js/qq_onboard.js`、`docs/web-panel.md` |
 | 新增 / 修改 Tool | `tool/base.py`、同分类模块 | 见 [Tool 开发](tool-development.md) |
 | 面板加页 / 改页 | `web/static/index.html`、`web/readers/`（`datasets.py` 的 loader 与 `__init__.py` 的 `PAGES`） | 见 [Web 面板](web-panel.md) 的加页约定 |
 | 人设 / 提示词 | `ggbot/prompts/` | 面板「人设」页只改 `models.chat.system_prompt`，内置默认仍在代码 |

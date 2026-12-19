@@ -130,7 +130,7 @@ stateDiagram-v2
 
 > **上下文满了会怎样**：v3.7 起历史是**一条跨会话合并的时间线**，只装「全局游标（`meta.global_cursor`）之后」的最近 `max_history_messages`（默认 1024）条，更早的消息仍在库里，只是不进本次请求——128k 的预算装这一千条足够，所以**没有会话摘要这一层了**（`sessions.summary` 与 `summary_threshold_tokens` 已移除，SCHEMA 里没有摘要列）。窗口装满的那一轮，本轮在后台把**窗口里最旧的 `archive_overflow_messages`（默认 512）条**（跨会话）交给 LLM 分批提炼成长期记忆（`memories`，每批一次取代判定）：每批 `archive_batch_messages`（默认 64）条各提炼写入一次（默认正好 8 批），提炼出来的是结构化事实（每条带 kind=profile/event、subject 是谁、自带截止期的填 expires_in_days），写入前先和库里相关的旧条目比——同一件事的新说法改写旧那条、被推翻的直接作废，每批落地后推进全局游标。游标一动，这批消息就不再是历史，窗口当场从 1024/1024 回到 512/1024，再由新消息一条条攒满——这样留在窗口里的那一半尾巴逐字节不动，缓存前缀只在消化那一次整体失效，而不是每条消息都往后挪一格。消化量钳在 `max_history_messages - archive_batch_messages` 以内，缩窗后至少还剩一批历史；某一批没提炼成或记忆库写不进就停在原地，下一轮从同一批重试，最后一批允许不满；归档在后台任务里跑，不阻塞本轮回复，全局同时只有一个归档任务。游标远落在窗口之前时（比如归档关过一阵，或连续几批没落地），先从最旧一条批批往记忆补，追上窗口才重新开始缩窗。`你收到了一条新消息` 始终完整保留，不会被截断。面板「会话」页的「整理进记忆」不再按会话切，而是走全局的 `archive_all_global`：从全局游标一直消化到最新一条，消息保留、只推进游标，与满窗自动归档用的是同一条路径。
 
-> **上下文按缓存顺序拼**：一次请求 = `tools` 数组（全量下发）+ messages，messages 里是「首条 system = 静态人设 → 当前预写日记（`life.enabled` 时注入）→ 全局合并历史（每条带 [时:分] + 群/用户标签）→ 你收到了一条新消息」，权限越低的成员也拿到同一份工具列表。`tools` 与人设这两段跨会话逐字节一致（「静态人设」就是 `models.chat.system_prompt`，面板「人设」页改它——改一次这段就变一次，前缀随之失效一轮，所以别拿它当"每轮变量"用）；历史按时间追加，同一会话两次请求之间开头的一大段完全相同——只有尾巴在变，厂商的 prompt 缓存才复用得上。长期记忆不再自动注入：模型要回忆时自己调 `memory_search`（profile 全局可读，event 默认只在来源会话可读，`scope="global"` 才翻整本台账；面板不再提供「按会话看」的筛选），工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/scope/ts/expires_at` 元信息、正文按需截断；检索只读、不记命中也不做淡出。到期条目由各自的 `expires_at` 控制，命中强化与遗忘扫描已移除。上下文里只留对话本身，不再每轮固定塞一批可能和当前话题无关的旧条目。v3.7 起历史是**一条跨会话合并的时间线**：每条带 `[时:分]` + `[群聊xxxxxxxx]/[私聊xxxxxxxx]` + `[昵称#id]` 标签（助手的话标 `[我]`），上限仍 `max_history_messages`（默认 1024）；短期分层保留时间顺序，去掉其它会话的助手消息（不再混入别群助手的 `[我]`）；当前会话若被后面的别群消息挤到中间，在尾部重复最近一小段并加一条 system 提示。不再注入「其它会话最近动态」摘要（合并时间线本身就给了跨会话感知）。归档消化只看全局游标（见上条）。日志里 `LLM 请求 … (工具 x | 历史 y | 新增 z)` 的「历史」= 人设 + 历史消息（即缓存前缀），「新增」= 本轮 + 工具往返。
+> **上下文按缓存顺序拼**：一次请求 = `tools` 数组（全量下发）+ messages，messages 里是「首条 system = 静态人设 → 当前预写日记（`life.enabled` 时注入）→ 全局合并历史（每条带 [时:分] + 群/用户标签）→ 你收到了一条新消息」，权限越低的成员也拿到同一份工具列表。`tools` 与人设这两段跨会话逐字节一致（「静态人设」就是 `models.chat.system_prompt`，面板「人设」页改它——改一次这段就变一次，前缀随之失效一轮，所以别拿它当"每轮变量"用）；历史按时间追加，同一会话两次请求之间开头的一大段完全相同——只有尾巴在变，厂商的 prompt 缓存才复用得上。长期记忆不再自动注入：模型要回忆时自己调 `memory_search`（记忆只有一本台账，不再按会话/来源过滤，从哪个群学的、在哪个群问，查到的都是同一批），工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/ts/expires_at` 元信息、正文按需截断；检索只读、不记命中也不做淡出。到期条目由各自的 `expires_at` 控制，命中强化与遗忘扫描已移除。上下文里只留对话本身，不再每轮固定塞一批可能和当前话题无关的旧条目。v3.7 起历史是**一条跨会话合并的时间线**：每条带 `[时:分]` + `[群聊xxxxxxxx]/[私聊xxxxxxxx]` + `[昵称#id]` 标签（助手的话标 `[我]`），上限仍 `max_history_messages`（默认 1024）；短期分层保留时间顺序，去掉其它会话的助手消息（不再混入别群助手的 `[我]`）；当前会话若被后面的别群消息挤到中间，在尾部重复最近一小段并加一条 system 提示。不再注入「其它会话最近动态」摘要（合并时间线本身就给了跨会话感知）。归档消化只看全局游标（见上条）。日志里 `LLM 请求 … (工具 x | 历史 y | 新增 z)` 的「历史」= 人设 + 历史消息（即缓存前缀），「新增」= 本轮 + 工具往返。
 
 > **平台发送通道（一律先试可回，再退主动）**：每条消息都尽量走被动回复——它不占主动额度、也不受主动频控。锚点是「这条会话最近一条还能回的消息」：本轮批次里有可回的消息就用它，批次里一条都没有就回看库里窗口内最近一条（时间上按 `messages.ts` 比较，同一个锚点的 `msg_seq` 记在 `reply_anchors` 里接着上次往下排、重启也续得上，重复的 `msg_id`+`msg_seq` 平台会拒）。窗口与次数按 2026-10 官方文档口径写在代码里（`ggbot/core/outbox.py` 的 `PASSIVE_WINDOWS`）：群里一条消息 5 分钟内最多回 5 次，单聊 60 分钟最多 4 次；锚点过期或回满次数，这一轮才改主动发送（群主动 2026-06-22 起全量开放，群主需开启「机器人主动在群聊内发言」，20 条/分钟；本地再按 `proactive_per_minute`（默认 20）/`proactive_per_day`（默认 0，不限）闸门，超限这轮直接不回复）。事件来源上只有两处区别：**群全量事件（`GROUP_MESSAGE_CREATE`）的可回标记只带 `msg_id`、不带 `event_id`**——它的消息 id 官方文档写明能被动回复，跟着一起传的 `event_id` 反被平台拒（40034027），所以那条路径入库时 `passive_ok=1` 而 `event_id` 为空；@事件与私聊事件两个 id 都带。被动请求真被平台拒了（过期、次数用满）时，`ggbot/core/outbound.py` 会去掉引用改主动发送重发一次，日志留一条 `被动回复失败，降级主动发送: …`、`sends` 里落下被拒与降级那两行，消息不会因为锚点判断失误而丢掉。**日程到点跑的那一轮走的是同一条出站**：`PresenceManager.run_schedule` 开的回合和聊天回合共用锚点、msg_seq 与主动闸门，被拦下就返回 `blocked`，由巡检留着下一轮重试。
 
@@ -181,7 +181,7 @@ stateDiagram-v2
 |---|---|---|---|
 | core | `silence` | 本轮主动不接话：不发任何东西并立即结束回合（可选 `reason` 只进日志），给模型一个"沉默"的正当动作 | 无 |
 | core | `send_to` | 跨会话主动发送（L3）：把一句话送到另一个会话——`to` 填成员昵称/openid 发单聊、填 `group:<群openid>` 发群。用于「甲让你给乙带话/提醒乙」。目标必须是库里认识的人（在某个群发过言）或显式群 id，不认识就失败返回；发送走主动通道（无锚点），落账与助手消息记在**目标**会话。平台拒发（对方关主动消息/未互加/配额）如实回失败原因 | 无 |
-| memory | `memory_search` / `memory_add` | 记忆检索（命中即强化）/ 沉淀（`kind`=profile 人物档案、event 事件，可带 `subject` 与 `expires_in_days`；写入先判取代） | 无默认配置；启停或改门槛时才按工具名落 `tool/memory_search/config.json`、`tool/memory_add/config.json` |
+| memory | `memory_search` / `memory_add` | 记忆检索（只读，不记命中/不强化）/ 沉淀入队（`kind`=profile 人物档案、event 事件，可带 `subject` 与 `expires_in_days`；worker 每分钟处理一条，写入前先判取代） | 无默认配置；启停或改门槛时才按工具名落 `tool/memory_search/config.json`、`tool/memory_add/config.json` |
 | media | `send_voice` | MiMo 声音克隆 TTS（参考音频克隆音色，L2） | `media/audio/config.json`、`media/audio/voice_ref.wav` |
 | emoji | `send_emoji` | 用一句话说明想表达什么（`query`），向量在素材库里找最贴的一张发出去；低于 `min_score` 就没有贴合的，改用说话 | `emoji/config.json`、`emoji/index.json`、`emoji/vectors.json`、`emoji/` 里的图片本体 |
 | emoji | `list_emoji` / `save_emoji` | 按同一套检索查看可用素材 / 收藏用户投喂的图（收藏时由识图自动写描述） | 与 `send_emoji` 同组（不单独启停） |
@@ -370,7 +370,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - **写入 = 先判取代**：worker 处理一条 `write` 任务时，先找出库里相关的旧条目（整库向量近邻 ≥0.55 取前 5 条 ∪ 同 `subject_id` **按时间倒序**最近 8 条——档案是滚动更新的，拿库序前几条会把旧状态送给模型、最新那条反而看不到；没有 id 才退回同名），交给 LLM 判 `new`（写进去）/ `update`（同一件事的新说法，改写那条）/ `drop`（不值得记）+ `retire`（这条让哪些旧条目作废，只允许「状态已变、约定已完成、说法互相矛盾」，不因"不太相关"就删）。判定失败（没配 LLM、模型乱答、嵌入挂了）不影响写入：退回直写去重（余弦 ≥0.95；未配向量时按 bigram 包含度 ≥0.95，且只在同一 `subject_id` 内），最多多留一条近似记忆，由相似合并兜住。归档与「整理进记忆」的回执给 `queued`（入队条数），真正落库数看 worker 日志。
 - **检索**：`memory_search` 向量 + 关键词混合召回（未配 embedding 或向量接口失败时纯关键词），**没有 embedding 的旧条目也参与关键词召回**；profile 按 `subject_id` 收敛到最新一条；到期条目（`expires_at` 已过）直接跳过。**检索只读**：不记命中次数、不改任何列，也不再按来源会话隔离。
 - **相似合并（LLM 综合）**：扫描到的相似簇先登记 `merge` 任务，worker 每分钟最多处理一条时调一次辅助模型（`models.aux`，`merge_memories`）把簇内条目**综合成一条新正文**（不是正文拼接；模型可回 `NO_MERGE` 表示其实不是同一件事，任务记 `skipped`、条目原样保留）。合并成功时保留簇内最新写入的那条作载体（id/归属/来源沿用），写回综合后的正文并重新向量化，删除其余条目。相似只在同一语义范围内判定（档案必须同 `subject_id`，事件必须同来源会话 + 同一人），同名不同 id 不碰。
-- **合并阈值随条数放宽**：有向量按余弦、**未配向量按 bigram 包含度**；`0.95` 起步，每多 50 条降 0.01，**最低 0.80**（`ggbot/llm/memory.py` 的 `TIDY_BASE/TIDY_MIN/TIDY_PER`）；对 profile/event 一视同仁，不再给 profile 夹 0.95 下限。阈值降到底前每次合并仍有一次 LLM 判断兜底；CLI `memory merge --threshold` 与面板接口可显式覆盖。启动时扫一次相似簇入队；每次写入成功后也会扫描一次（发现新簇即入队，不立即合并）。
+- **合并阈值随条数放宽**：有向量按余弦、**未配向量按 bigram 包含度**；`0.95` 起步，每多 50 条降 0.01，**最低 0.80**（`ggbot/llm/memory/rules.py` 的 `TIDY_BASE/TIDY_MIN/TIDY_PER`，由 `ggbot/llm/memory/__init__.py` 再导出）；对 profile/event 一视同仁，不再给 profile 夹 0.95 下限。阈值降到底前每次合并仍有一次 LLM 判断兜底；CLI `memory merge --threshold` 与面板接口可显式覆盖。启动时扫一次相似簇入队；每次写入成功后也会扫描一次（发现新簇即入队，不立即合并）。
 - **到期只认 `expires_at`**：写入/编辑时只给日期（`2026-11-20`）按当天最后一秒算，空值=不过期；检索、相似合并、面板 `expired` 标记都按当前时间判断。已过期条目不再被自动扫描删除，而是从检索和合并里排除（面板仍可看见并手动删）。
 - **`reconcile=false`**：关掉取代判定，写入退回纯去重直写（写入/合并仍走限速队列）。
 - **取代判定埋点（只观测、不改门控）**：每次真触发判定留两条 DEBUG——`记忆取代判定触发（累计第 N 次）: 新事实 X 条 · 候选旧条目 Y 条` 与 `记忆取代判定分布: update a · new b · drop c（覆盖 m/n 条）`。用来回答「这层判定到底多久跑一次、每次看几条、判出来什么」，评估它值不值；关掉 reconcile 或没有候选时一条不留。计数是进程内累计（`_reconcile_runs`），重启归零
@@ -404,7 +404,7 @@ flowchart LR
     GW -->|"消息流/响应"| WEB
 ```
 
-数据流：QQ 事件 → 网关归一化 → 入站（权限闸门 → 入库）→ window 模式的全局窗口：立即开窗（@/私聊/喊名/任务）或等唤醒间隔 → 窗口内每 5–10 秒挑一个会话、读最多 8 条 → 发言决策（组装上下文 → LLM 自己决定说或调 `silence`）→ 出站（有还能用的锚点就被动回复，没有才问过主动频控闸门）→ 正文/媒体发送 → 结果与回执各自落库；全链路事件同步推送到 Web 面板。legacy 模式把“全局窗口”换回逐会话作息与抖动聚合，其余不变。
+数据流：QQ 事件 → 网关归一化 → 入站（权限闸门 → 入库）→ window 模式的全局窗口：立即开窗（@/私聊/喊名/任务）或等唤醒间隔 → 窗口内每 5–10 秒挑一个会话、读最多 `behavior.presence.max_unread_per_turn` 条（默认 30，0=不限，交给上下文预算）→ 发言决策（组装上下文 → LLM 自己决定说或调 `silence`）→ 出站（有还能用的锚点就被动回复，没有才问过主动频控闸门）→ 正文/媒体发送 → 结果与回执各自落库；全链路事件同步推送到 Web 面板。legacy 模式把“全局窗口”换回逐会话作息与抖动聚合，其余不变。
 
 **核心循环**：一次请求 = `tools` 数组 + messages。`tools` 是全部启用的工具（排序固定：门槛 → 分类 → 名称），与首条 system（静态人设）一起构成跨会话逐字节一致的前缀，厂商的 prompt 缓存才命中得了。messages 按「稳定在前、变化在后」的实际顺序是：
 
@@ -420,7 +420,7 @@ user       本轮输入：可选【当前状态】预写日记块 + 日程到点
 - **说话**：模型只有回复正文一条通道，运行时按行经 `ggbot/core/outbound.py` 代发；不想接话得显式调 `silence`（见「Tool 管理」与「关键行为」）。
 - **记账**：这批消息的 `reply_state`（已回 / 回复失败 / 没接话）+ `sends` 表里每一次发送尝试的回执（见「关键行为」的两条时间线）。
 - **鉴权**：身份只取自消息发送者的 openid，门槛在执行器分发时校验——下发列表多也换不来权限（见「权限与工具门槛」）。
-- **记忆**：`memory_add` 写入前先判取代、`memory_search` 命中算"想起来过"、窗口满时最旧一段由 LLM 分批提炼进记忆并缩窗（见「记忆管理」）。
+- **记忆**：`memory_add`、归档提炼与面板新增都只入限速队列，由后台 worker 每分钟最多处理一条；写入前先判取代，相似簇走 LLM 综合合并；`memory_search` 是只读检索，不做命中强化（见「记忆管理」）。
 
 system prompt 是一份按 Agnes Prompt 建议组织的静态说明（整段存 `models.chat.system_prompt`，面板「人设」页可改，留空即回到 `ggbot/prompts/identity.py` 里的内置默认；提示词文案统一住在 `ggbot/prompts/`，业务代码只引用常量），不含任何每轮变量，分六块：角色与目标、说话方式与输出通道、输入格式、工具与办事、边界、验收。她叫**童心然**，群里就是个普通女生；问怎么称呼就应这个名，不自我介绍、不编年龄住处、被追问是不是机器人就岔开。输入格式写明历史行的 `时间|会话|用户|消息` 与 `【当前状态】/【日程到点】/【便于衔接】` 系统标注的区分；说话规则收成「正文是唯一通道、一行一句、媒体靠工具、沉默用 silence」；工具用法只写触发场景，细节交给各自的 `description`。后台的记忆提炼与取代判定提示词同样拆成两层：固定角色、口径、约束与 JSON 输出规范放 system（稳定前缀，可复用缓存），本轮的聊天记录或记忆条目放 user 末尾。
 
@@ -480,7 +480,7 @@ GGBot/
 │   │   ├── config_schema.py  # 白名单 / 模型字段 / 默认值补全 / 类型校验 / 保留策略（纯函数）
 │   │   ├── config_resolve.py # 四个模型角色与记忆参数的派生解析（继承/降级/默认值）
 │   │   ├── auth.py       #   发送者等级解析 / 成员列表
-│   │   ├── storage.py    #   SQLite 组合入口：连接管理 + 跨域 reset/stats + 把各域 DAO 组合成 Storage（一次操作一个连接，用完即关）
+│   │   ├── storage.py    #   SQLite 组合入口：连接管理（每线程一条常驻连接）+ 跨域 reset/stats + 把各域 DAO 组合成 Storage
 │   │   ├── storage_meta.py   #   表结构 SCHEMA、状态常量与纯函数 helpers（各域 DAO 共享，不碰 sqlite3）
 │   │   ├── storage_dao/  #   按域拆的 mixin：sessions / messages / sends / actors / schedules / memories
 │   │   ├── runtime_stats.py  # 本次启动内存统计（会话/收发/工具/LLM/token/延迟/最近活动，不落库）
@@ -505,28 +505,29 @@ GGBot/
 │   │   ├── usage.py      #   usage 解析 / 会话标签（叶子模块）
 │   │   └── memory_types.py  # 记忆类别契约（叶子模块）
 │   ├── prompts/          # 提示词文案层：identity / schedule / context / memory / vision / tools（只放文案常量）
-│   ├── migrations/       # 一次性迁移系统：runner/context + versions/（配置对齐、记忆身份、工具目录搬迁、费用配置移除）
-│   ├── qq/               # QQ 网关：bot.py 生命周期与事件，message 纯解析、inbound 入站、media 附件、send 出站
+│   ├── migrations/       # 一次性迁移系统：runner/context + versions/（配置对齐、记忆身份、工具目录搬迁、费用配置移除、记忆队列化）
+│   ├── qq/               # QQ 网关：bot.py 生命周期与事件，message 纯解析、inbound 入站、media 附件、send 出站、onboard 扫码协议/轮询、aesgcm 纯 Python AES-256-GCM、qrcode SVG 生成
 │   ├── util/
 │   │   ├── logging_setup.py  # 日志系统（四列格式 / 文件轮转 / 面板 tail）
 │   │   ├── media.py          #   本地媒体 HMAC 签名 URL（/media/<exp>/<sig>/<rel>）
 │   │   ├── text.py           #   正文规则同源词表（占位符与沉默标志/引用/@ 昵称的识别与剔除）
 │   │   └── session.py        # 会话显示标签（场景 + #4 位 openid）
 │   └── web/              # 控制面板
-│       ├── server.py     #   装配：创建 Panel、挂四张 router、安全响应头中间件、静态托管 + 签名媒体路由（不内嵌前端）
+│       ├── server.py     #   装配：创建 Panel、挂公开路由与四张受保护 router（resources/settings/readers/qq_onboard）、安全中间件、静态托管 + 签名媒体
 │       ├── guards.py     #   安全层门面（再导出 security / panel，保持旧导入面）
 │       ├── security.py   #   安全原语：Cookie 签名 / CSP 与响应头 / 令牌脱敏 / 同源判定 / 进程内存读数
-│       ├── panel.py      #   面板把手 Panel（鉴权/限流/环境摘要/运行对象）+ 门禁依赖 protected_router + 登录三条路由
+│       ├── panel.py      #   面板把手 Panel（鉴权/限流/环境摘要/运行对象/扫码服务）+ 门禁依赖 protected_router + 登录三条路由
 │       ├── readers/      #   读数层包：__init__ 路由表 PAGES 与 page_data；query/sessions/logs/datasets 分域 loader
 │       ├── resources/    #   内容侧写包：shell（外壳/会话）/ emojis / schedules / memories 按资源域拆子路由
 │       ├── settings.py   #   控制侧写：设置白名单热更新、人设、成员等级、工具开关与门槛
+│       ├── qq_onboard.py #   QQ 扫码绑定接口：创建任务 / 轮询状态 / 取消
 │       └── static/       #   前端（经 /static 托管，改完即热加载；已按页拆成多文件，不再是三个大文件）
 │           ├── index.html
 │           ├── img/      #   项目正式图标 ggbot.png（256px 透明底，favicon / 登录页与侧栏品牌标 / README 顶部用的是同一份）
 │           ├── css/      #   6 个样式表，引用顺序 = 层叠顺序：base / login / components / layout / pages / responsive
 │                         #   颜色与尺寸令牌只在 base.css（:root 是暗色，[data-theme="light"] 是唯一的浅色反转），断点只在 responsive.css
-│           └── js/       #   20 个经典脚本（无打包、无 module），加载顺序即原 app.js 的行序：
+│           └── js/       #   21 个经典脚本（无打包、无 module），加载顺序即原 app.js 的行序：
 │                         #   theme（在 head 内，抢在 body 之前定主题）→ util → api → ui → auth → poll → fmt → nav →
-│                         #   dash / sessions / memory / emojis / settings / persona / tools / permissions / logs / schedule →
+│                         #   dash / sessions / memory / emojis / settings / qq_onboard / persona / tools / permissions / logs / schedule →
 │                         #   refresh → events
 ```

@@ -34,7 +34,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：新增配置项想热生效，就在读取处现读，别加 `refresh()`/缓存/监听这类机制。
 - **只有建连参数需要重启**：`models.vision.timeout_sec`（以及四个模型角色的 `api_key`/`base_url`/`provider`、chat 连接参数）。面板对需重启的字段挂「需重启」徽标，
   列表来自后端 `RESTART_SETTINGS`；`POST /api/config` 会把改不动的路径放进 `rejected` 回给前端，绝不静默丢弃。
-  → 「哪些键能改 + 类型怎么校验」是配置的契约，不是面板的规则：名单与 `Config.apply_setting`（白名单 → 类型 → 落库三道）都住在 `ggbot/core/config.py`，CLI 与测试问的是同一份，面板只是使用者之一。→ 以前白名单抄在 `web/server.py` 里，等于第二个地方定义「config.json 谁能改」。
+  → 「哪些键能改 + 类型怎么校验」是配置的契约，不是面板的规则：名单、默认值与类型校验在 `ggbot/core/config_schema.py`，`Config.apply_setting`（白名单 → 类型 → 落库三道）在 `ggbot/core/config.py`，CLI 与测试问的是同一份，面板只是使用者之一。→ 以前白名单抄在 `web/server.py` 里，等于第二个地方定义「config.json 谁能改」。（路径更新：2026-12-19 架构拆分后契约移到 `config_schema.py`，`config.py` 再导出，旧结论不变。）
 - **识图可以在运行中打开**：启动时 `enabled=false` 不建连接，面板打开后第一次调用补建（失败就记一条 warning 并跳过）。
 - **识图的 thinking 不跟随对话，未填固定 `disabled`**：对话开思考（2026-11-03 面板把当时的 `llm.request.thinking`、现 `models.chat.request.thinking` 存成 `enabled`）曾把识图一起拖坏——
   flash 把 `max_tokens`（识图默认只有 200）全花在推理上、正文返空，`describe` 拿到空串就当失败，标记原样留着，于是「机器人看不见图」。
@@ -584,7 +584,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 - **后端按「门面 / 安全 / 读数 / 内容 / 控制」拆块，`server.py` 只剩装配。** `server.py`（建 app、挂 router、安全头中间件、静态托管与签名媒体）+ `guards.py`（门面，再导出 `security.py` 的响应头/脱敏/同源/Cookie 签名与 `panel.py` 的 `Panel` 把手、限流、登录三条路由）+ `readers/` 包（`__init__.py` 的 `GET /api/page/<name>` 与 `PAGES`；`query` / `sessions` / `logs` / `datasets` 分域 loader）+ `resources/` 包（`shell` / `emojis` / `schedules` / `memories` 子路由摊平汇总）+ `settings.py`（设置热更新、人设、成员等级、工具开关与门槛）。整体分层与拆分约定见 `docs/architecture.md`，`tests/regression/test_architecture.py` 守卫依赖方向与 500 行上限。
   → 拆之前 `create_app` 一个函数 807 行、28 个内嵌路由，是全仓最长函数的七倍；不是「文件大不好读」，是每加一个接口都要在同一个函数里找位置，而 24 个接口各自手写一次 `_auth(request, x_token)`——漏写这一行的接口不会报错，只会安静地对全世界开放。
-  改动时注意：① **新接口别再自己调鉴权**，`readers`/`resources`/`settings` 三张 router 由 `guards.protected_router()` 带了依赖，登录那三条挂在 `guards.open_router` 上；副作用是没登录的畸形请求现在先 401、不再先 422（依赖比 body 校验先跑）。② 限流阈值必须在**调用时**读 `guards` 的模块级常量（`API_RATE_LIMIT` / `LOGIN_MAX_FAILS`），别改成默认参数或局部常量绑死，`tests/regression/test_web_rate.py` 靠 monkeypatch 这两个名字测限流。③ FastAPI 0.162 的 `include_router` 存的是 `_IncludedRouter` 壳，`app.routes` 拿不到真 `APIRoute`；凡是要扫「面板有哪些路由」的测试都得走 `tests/regression/test_web_page.py` 里的 `route_list()` 拆壳，不然只看得见首页和媒体两条。④ `create_app(cfg, storage, memory, presence)` 与 `start_web` 的签名没动，`main.py` 和十三份 web 测试因此不用跟着改。
+  改动时注意：① **新接口别再自己调鉴权**，`readers`/`resources`/`settings`/`qq_onboard` 四张 router 由 `guards.protected_router()` 带了依赖，登录那三条挂在 `guards.open_router` 上；副作用是没登录的畸形请求现在先 401、不再先 422（依赖比 body 校验先跑）。② 限流阈值必须在**调用时**读 `guards` 的模块级常量（`API_RATE_LIMIT` / `LOGIN_MAX_FAILS`），别改成默认参数或局部常量绑死，`tests/regression/test_web_rate.py` 靠 monkeypatch 这两个名字测限流。③ FastAPI 0.162 的 `include_router` 存的是 `_IncludedRouter` 壳，`app.routes` 拿不到真 `APIRoute`；凡是要扫「面板有哪些路由」的测试都得走 `tests/regression/test_web_page.py` 里的 `route_list()` 拆壳，不然只看得见首页和媒体两条。④ `create_app(cfg, storage, memory, presence)` 与 `start_web` 的签名没动，`main.py` 和十三份 web 测试因此不用跟着改。
 
 - **日志筛选：等级是门槛，不是等值匹配；先筛后截断。** `tail_log` 按 `LEVEL_ORDER` 取「该级及以上」，
   无等级列的堆栈续行继承上一条的等级（`Traceback`/`  File ...` 得跟自己的 ERROR 待在一起），
@@ -609,8 +609,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   单卡页（记忆/表情包/日志/任务）卡头不再重复页名，读数行升成 `h2.head-read`；各页 card-sub 与 PAGE_META 的长句压短。
   指标带从 grid 改 **flex**：`auto-fit` 在中等宽度会留空轨道，末行只剩一两个读数时旁边一块空洞，flex 让末行拉伸填满。
   → 对比度契约没放松：`test_web_theme` 仍全绿（浅色 `--live` 5.31:1、白字压主按钮 5.95:1、淡底/暗格小字两主题最差 4.72:1）。
-  改样式后怎么看：`temp/preview_panel.py` 起一个只有 Web 层 + 桩 Presence 的预览服务（127.0.0.1:11099，令牌 tok，假数据、不连 QQ），
-  比起真起机器人安全；**不要用虚拟桌面/浏览器自动化去操作用户的界面**，用户明确拒绝。
+  改样式后怎么看：需要本地预览可自建临时脚本起一个只有 Web 层 + 桩 Presence 的服务（假数据、不连 QQ），比起真起机器人安全；临时预览脚本不入库（已清理）。**不要用虚拟桌面/浏览器自动化去操作用户的界面**，用户明确拒绝。
 - **主题不是两套样式表，是同一批令牌读两次。** 颜色的字面量只准出现在 `base.css`：`:root` 定暗色，`:root[data-theme="light"]`
   是**唯一**一处反转（表面压白、墨色压暗、七条信号通道变深），另外五张样式表只写 `var(--x)`。
   → 只要浅色的覆盖漏一个令牌，页面就「半深半浅」——有些元素跟着翻转走、有些还吃暗色字面量，而这种错在暗色下永远看不出来。
@@ -647,7 +646,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   带 params 的调用（刷新按钮、写完回读、人设页的「重载」）是明确要拉的，绕过这条限制；④ 写操作照旧按资源走，改完调 `reloadPage()`，
   不要在模块里自己拼「该刷哪几块」；⑤ **新增一页要同时动六处**（`index.html` 的 section、`index.html` 里挂进某一组的 nav 按钮、
   `util.js` 的 `PAGE_META`、`readers/datasets.py` 的 `_ds_*` 装载函数、`readers/__init__.py` 的 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；要自动刷新再补 `PAGE_LIVE`，页面上有筛选控件再补 `PAGE_PARAMS`。
-- **面板不留第二份手写数：这些契约量只在 Python 一处，页面从回包里渲染。** 类别有哪几种、叫什么（`KIND_LABELS`）归 `ggbot/llm/memory_types.py`（`kind_of` 兜底，库里那一列仍叫 `type`；重要度/星级系统已移除，不再有 `importance_min/max`）；类别/归属不上屏；等级每档叫什么、上限到哪档、最高档叫什么归 `ggbot/core/auth.py`（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`，`readers/query.py` 的 `level_contract()` 是唯一出口，挂在 `page/tools` 与 `page/permissions` 的 `levels` 上，两页必须逐字节相等——工具页可能先于权限页打开，所以谁都得自己带）；人设最长多少字与设置白名单归 `ggbot/core/config.py`（`SYSTEM_PROMPT_MAX_CHARS` / `ALLOWED_SETTINGS` / `Config.apply_setting`）；`tool/admin/permissions.py` 的 `_default_level` 因为拿不到 `Permissions` 实例，自己读了同一条 `permissions.default_level`，但兜底数字只有 `DEFAULT_LEVEL` 一份；一页一次读多少行归 `ggbot/web/readers/logs.py`（`LOG_LINES_DEFAULT` 等，前端不再传 `lines`，记忆页不再传 `limit`）。
+- **面板不留第二份手写数：这些契约量只在 Python 一处，页面从回包里渲染。** 类别有哪几种、叫什么（`KIND_LABELS`）归 `ggbot/llm/memory_types.py`（`kind_of` 兜底，库里那一列仍叫 `type`；重要度/星级系统已移除，不再有 `importance_min/max`）；类别/归属不上屏；等级每档叫什么、上限到哪档、最高档叫什么归 `ggbot/core/auth.py`（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`，`readers/query.py` 的 `level_contract()` 是唯一出口，挂在 `page/tools` 与 `page/permissions` 的 `levels` 上，两页必须逐字节相等——工具页可能先于权限页打开，所以谁都得自己带）；人设最长多少字与设置白名单归 `ggbot/core/config_schema.py`（`SYSTEM_PROMPT_MAX_CHARS` / `ALLOWED_SETTINGS`，`ggbot/core/config.py` 再导出并实现 `Config.apply_setting`）；`tool/admin/permissions.py` 的 `_default_level` 因为拿不到 `Permissions` 实例，自己读了同一条 `permissions.default_level`，但兜底数字只有 `DEFAULT_LEVEL` 一份；一页一次读多少行归 `ggbot/web/readers/logs.py`（`LOG_LINES_DEFAULT` 等，前端不再传 `lines`，记忆页不再传 `limit`）。
   → 前端原来抄了第二遍（`personaMax = 20000`、`L0..L5` 的名字、六个 `<option value="n">★</option>`、类别的中文叫法、`lines: "400"`）：后端改白名单或等级口径时面板不会报错，只会安静地显示一份过期的数——这类 bug 看不见；改成"从契约生成"之后退化成一屏空白，看得见才不会漏。`admin_manage` 的口语表与它发给模型的等级说明、`help` 的档位数与「6 为永久锁」那句、CLI 的 `--kind` choices、`memory_add` 的 schema enum、400 提示语也一起从同一份常量拼，不再各写一遍。
   改动时注意：① 加一类记忆或改档位只动那一处所有者，面板与 CLI 自然跟上；② `index.html` 的等级下拉必须是空的 `<select>`，选项由那一页的渲染函数生成（`levelOptions`）；③ 契约缺席时前端显示空而不是兜底值——`state.levelNames` 不留兜底名字，`levelLabel()` 拿不到名字就只画 `L几`；④ 新增手写的中文档位名会被 `tests/regression/test_single_source.py` 的静态扫描挡下（扫的是 `index.html` + `js/*.js` + `tool/admin/permissions.py`；注释里举例可以写，扫描先去注释）。
 - **记忆页表头显示限速队列状态（不再有上限/临界提示，2026-12-19）**：`queue_stats()` 给 `pending / failed / last_at / interval_sec`；`memory.js` 在表头拼「共 N 条 · 整理队列 N 条 · 失败 N 条 · 上次处理 HH:MM:SS」。旧的 `limits` / `usage` / `mem-cap` / `memory-sweep` 已随上限与遗忘扫描一起删除（仪表盘 `env` 也不再下发 `memory_limit`）。

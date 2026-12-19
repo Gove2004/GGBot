@@ -66,7 +66,7 @@
 | 知识 | 记忆 | `memory` | 长期记忆平铺台账：检索、入队写入、编辑、删除、合并相似、限速整理队列状态 |
 | 知识 | 表情包 | `emojis` | 本地素材库浏览、按描述搜索、查看大图、改描述、删除、上传；显示发过几次与当前检索方式 |
 | 知识 | 人设 | `persona` | 编辑 `models.chat.system_prompt`（所有会话共用），可一键填入内置默认、重载、保存；只读查看内置默认 |
-| 配置 | 设置 | `settings` | 七组配置：LLM 请求、模型接入、识图、在场与窗口、回复节奏、上下文与积压、生活日记 |
+| 配置 | 设置 | `settings` | 八组配置：LLM 请求、QQ 绑定、模型接入、识图、在场与窗口、回复节奏、上下文与积压、生活日记 |
 | 配置 | 用户 | `permissions` | 成员等级列表与新建：openid、备注名、等级 0–5；等级决定能触发哪些工具 |
 | 配置 | 工具 | `tools` | 分类下拉过滤的工具卡：说明、启停、门槛下拉 1–6；`ai_facing=false` 的工具标“仅运维” |
 
@@ -84,19 +84,20 @@
 
 **用户（成员等级列表与新建：下拉改 0–5；档位名与上下限读后端那份 `levels`，最高一档显示成契约里的 `locked_name`（当前叫「永久锁」），另有「默认 L n」调整标记）**、工具（按分类列出全部 Tool 与启停、门槛下拉；门槛徽标显示等级名（如 `L4 心腹`），`AI_HIDDEN` 的工具标「仅运维」；发正文的通道不是 Tool，不在这一页）、
 
-**人设（整页一块编辑器，读写 `models.chat.system_prompt`：打开时显示当前生效的那份——没自定义就是内置默认，徽标写「内置默认」，改了徽标变「自定义」；「填入内置默认」把代码里那段灌进编辑框，清空保存同样回到内置默认；字数实时统计、超过这一页带来的 `max_chars`（后端 `SYSTEM_PROMPT_MAX_CHARS`，当前 2 万字）变红并拒绝保存，页脚提示这段是缓存前缀、改一次会让前缀失效一次；这页不吃每秒轮询，编辑框里有未保存的改动时切走再回来也不会被后端值冲掉，想丢弃改动点「重载」）**、设置分组（LLM 请求 / 模型接入 / 识图 / 在场与窗口 / 回复节奏 / 上下文与积压 / 生活日记；「模型接入」卡片分别编辑 chat / aux / vision / embedding 四个角色的 provider、base_url、model 与 api_key，api_key 走专用写接口、只写不读，保存后只回 `***`，连接参数需重启；其余字段是白名单热更新并写回 config.json——这份名单在 `ggbot/core/config.py → ALLOWED_SETTINGS`，面板与 CLI 问的是同一份，校验/转换走 `Config.apply_setting`；常驻对象都是每次现读配置，保存即生效；仍需重启的 `models.vision.timeout_sec` 在字段标签后挂了「需重启」徽标；`api_key` / `base_url` / `web.token` 等凭据路径不在通用白名单（模型连接字段只走 `POST /api/models`）；同行卡片等高，短卡不再留一块页面底色）；侧栏共 10 页分四组：**现场**（仪表盘 / 日志，看它现在在干什么）、**对话**（会话 / 日程，跟人打交道的事）、**知识**（记忆 / 表情 / 人设，它脑子里的东西）、**配置**（设置 / 用户 / 工具，改行为的开关）——分组名靠 `role="group"` 念给读屏，当前页挂 `aria-current="page"`；刷新只剩两种节奏：外壳读数每秒一次（倒计时要走着看），当前页按自己的节奏（仪表盘与日程 5 秒、日志 1 秒（带等级/会话/关键词筛选时 5 秒）且要勾着日志页的「自动」，其余页面进出才拉一次），不再不管停在哪一页都每秒打三个请求；标签页隐藏时两条定时器都不跑。
+**人设（整页一块编辑器，读写 `models.chat.system_prompt`：打开时显示当前生效的那份——没自定义就是内置默认，徽标写「内置默认」，改了徽标变「自定义」；「填入内置默认」把代码里那段灌进编辑框，清空保存同样回到内置默认；字数实时统计、超过这一页带来的 `max_chars`（后端 `SYSTEM_PROMPT_MAX_CHARS`，当前 2 万字）变红并拒绝保存，页脚提示这段是缓存前缀、改一次会让前缀失效一次；这页不吃每秒轮询，编辑框里有未保存的改动时切走再回来也不会被后端值冲掉，想丢弃改动点「重载」）**、设置分组（LLM 请求 / QQ 绑定 / 模型接入 / 识图 / 在场与窗口 / 回复节奏 / 上下文与积压 / 生活日记；「QQ 绑定」卡片点「扫码绑定」弹出二维码，手机 QQ 扫码确认后自动写入 `appid` / `appsecret` 并热重连，`appsecret` 只写不读；「模型接入」卡片分别编辑 chat / aux / vision / embedding 四个角色的 provider、base_url、model 与 api_key，api_key 走专用写接口、只写不读，保存后只回 `***`，连接参数需重启；其余字段是白名单热更新并写回 config.json——这份名单在 `ggbot/core/config_schema.py → ALLOWED_SETTINGS`（`ggbot/core/config.py` 再导出），面板与 CLI 问的是同一份，校验/转换走 `Config.apply_setting`；常驻对象都是每次现读配置，保存即生效；仍需重启的 `models.vision.timeout_sec` 在字段标签后挂了「需重启」徽标；`api_key` / `base_url` / `web.token` 等凭据路径不在通用白名单（模型连接字段只走 `POST /api/models`，QQ 凭据只走扫码写入 `Config.apply_qq_credentials`）；同行卡片等高，短卡不再留一块页面底色）；侧栏共 10 页分四组：**现场**（仪表盘 / 日志，看它现在在干什么）、**对话**（会话 / 日程，跟人打交道的事）、**知识**（记忆 / 表情 / 人设，它脑子里的东西）、**配置**（设置 / 用户 / 工具，改行为的开关）——分组名靠 `role="group"` 念给读屏，当前页挂 `aria-current="page"`；刷新只剩两种节奏：外壳读数每秒一次（倒计时要走着看），当前页按自己的节奏（仪表盘与日程 5 秒、日志 1 秒（带等级/会话/关键词筛选时 5 秒）且要勾着日志页的「自动」，其余页面进出才拉一次），不再不管停在哪一页都每秒打三个请求；标签页隐藏时两条定时器都不跑。
 
-**前端没有打包步骤**：`static/index.html` 逐个引用 `css/` 6 个样式表与 `js/` 20 个经典脚本（项目图标只有一份 `img/ggbot.png`，favicon、登录页品牌标、侧栏品牌标共用，白底已抠掉，深浅两套主题上都不带一块方底），加载顺序就是原来单个 `app.js` / `style.css` 的行序（`js/events.js` 必须最后、`css/responsive.css` 必须最后；`js/theme.js` 只能排在样式表之后、`</head>` 之前——CSP 是 `script-src 'self'`，内联脚本进不来，想让首帧就是对的色只能靠一个外链文件抢在 body 之前跑，放进 body 就是每次刷新先黑一下），改哪一页只碰哪一个文件。
+**前端没有打包步骤**：`static/index.html` 逐个引用 `css/` 6 个样式表与 `js/` 21 个经典脚本（项目图标只有一份 `img/ggbot.png`，favicon、登录页品牌标、侧栏品牌标共用，白底已抠掉，深浅两套主题上都不带一块方底），加载顺序就是原来单个 `app.js` / `style.css` 的行序（`js/events.js` 必须最后、`css/responsive.css` 必须最后；`js/theme.js` 只能排在样式表之后、`</head>` 之前——CSP 是 `script-src 'self'`，内联脚本进不来，想让首帧就是对的色只能靠一个外链文件抢在 body 之前跑，放进 body 就是每次刷新先黑一下），改哪一页只碰哪一个文件。
 
 **样式只有两套尺子**：`base.css` 的九档字号 `--fs-1..9`（11/12/13/14/15/17/22/28/40px）与七档间距 `--s-1..7`（4 的倍数），新规则从阶梯里取值，别再写 13.5px、10.5px 这种「差半档」的字面值——以前 111 条字号声明冒出 21 个值，六档挤在 2.5px 里，整页看着哪儿都没对齐；唯一保留的字面字号是手机输入框的 16px（低于它 iOS 一聚焦就放大页面），控件高度（36/30/44px）也不进阶梯，那是点击区不是节奏。
 
 **颜色只有一个来源**：`base.css` 的 `:root` 定暗色，`:root[data-theme="light"]` 是唯一的反转（表面压白、墨色压暗、七条信号通道整体变深），另外五张样式表里一个十六进制都不许出现；信号色是 `--*-ch` 通道 + alpha，淡底与描边全从同一个值算——但**通道只当底用**，压在同色 .07~.1 淡底上的小字必须走比它深一档的 `--ink-*`（`#2ee6a8` 那种荧光值落在白底上只有 1.6:1，当正文色根本读不出来）。整套契约由 `tests/regression/test_web_theme.py` 离线钉住：令牌有没有漏名或拼错、暗色定义的颜色浅色是否全部覆盖、两主题的墨色与淡底读数是否都过 4.5:1
 
-### 设置页的七个分组
+### 设置页的八个分组
 
 | 分组 | 主要字段 |
 |---|---|
 | LLM 请求 | `models.chat.request.temperature` / `top_p` / `max_tokens` / `thinking` |
+| QQ 绑定 | 官方扫码连接：弹二维码 → 手机 QQ 确认 → 写入 `appid` / `appsecret`、清空旧 `bot_openid` 并热重连；`appsecret` 只写不读 |
 | 模型接入 | chat / aux / vision / embedding 四个角色的服务商、`base_url`、模型、`api_key`（只写不读）；连接参数需重启 |
 | 识图 | `models.vision.enabled` / `thinking` / `max_chars` / `max_tokens` / `timeout_sec` / `prompt`；`timeout_sec` 标“需重启” |
 | 在场与窗口 | `behavior.presence.mode`（window / legacy）、唤醒间隔、默认在线、每轮续期、单次上限、会话间隔、每轮读几条、过期阈值、名字、各类立即开窗开关、回复闸门、允许主动发送 |
@@ -104,7 +105,7 @@
 | 上下文与积压 | `models.chat.context.*`（历史窗口、tokens 预算、归档、消息格式）、`behavior.backlog.*`、`web.log_level` |
 | 生活日记 | `life.enabled` |
 
-保存走 `POST /api/config`：只接受 `ggbot/core/config.py → ALLOWED_SETTINGS` 白名单里的键，逐项校验类型与范围，返回 `updated` / `rejected`；`models.*` 的连接字段走 `POST /api/models` 专用入口。
+保存走 `POST /api/config`：只接受 `ggbot/core/config_schema.py → ALLOWED_SETTINGS`（`ggbot/core/config.py` 再导出）白名单里的键，逐项校验类型与范围，返回 `updated` / `rejected`；`models.*` 的连接字段走 `POST /api/models` 专用入口，QQ 凭据只走扫码接口写入。
 
 ---
 
@@ -118,7 +119,7 @@
 | 跨站写 | 非 GET/HEAD/OPTIONS 且 `Origin` 与 `Host` 不一致时返回 403 |
 | 响应头 | CSP（无内联脚本/样式）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy` |
 | 缓存 | `/api/*` 与首页 `no-store`；`/static/*` 是 `no-cache` + ETag，改文件刷新即生效 |
-| 密钥 | 所有回执经 `mask_secrets` 递归脱敏，密钥字段显示 `***`；`api_key` 只写不读 |
+| 密钥 | 所有回执经 `mask_secrets` 递归脱敏，密钥字段显示 `***`；`api_key` 只写不读；扫码状态只回 AppID 与二维码，不回 `appsecret` |
 | 公网 | 建议保持 `web.host=127.0.0.1` + SSH 隧道；确需公网时改 `0.0.0.0`、换强随机 `web.token`、前置 HTTPS 反代并设 `cookie_secure=true`；需要按 `X-Forwarded-For` 限流再设 `trust_proxy=true` |
 
 > 表情缩略图走 `GET /emoji/<相对路径>`，与 `/api` 分开计限流（一屏几十张图会撞上 240 次/10 秒）；该路由仍要 Cookie，且只允许素材根目录内的图片扩展名。
@@ -141,6 +142,7 @@
 |---|---|---|
 | GET | `/api/shell` | 顶栏 / 侧栏 / 仪表盘的实时读数：在场状态、本次启动统计、运行环境 |
 | GET | `/api/page/{name}` | 一次拉齐某一页：`dash` / `logs` / `sessions` / `schedule` / `memory` / `emojis` / `persona` / `settings` / `permissions` / `tools` |
+| GET | `/api/qq/onboard/status` | QQ 扫码绑定状态（含二维码 SVG / 状态 / 已绑定 AppID，不含密钥） |
 | GET | `/api/sessions/{sid}/messages` | 会话消息分页（`limit`、`before_id`）；全局会话是聚合视图 |
 | GET | `/emoji/{rel:path}` | 表情缩略图 / 原图（Cookie 鉴权，限定素材根目录与图片扩展名） |
 
@@ -169,6 +171,8 @@
 | POST | `/api/config` | 白名单配置热更新 |
 | POST | `/api/models` | 模型连接字段专用写入（含 `api_key`，只写不读） |
 | POST | `/api/system-prompt` | 保存人设 |
+| POST | `/api/qq/onboard/start` | 创建 QQ 扫码绑定任务并返回二维码 |
+| POST | `/api/qq/onboard/cancel` | 取消当前扫码任务 |
 
 > 受保护路由统一挂 `Depends(authenticated)`，新增接口只要用 `protected_router()` 就自动带鉴权。
 
@@ -187,14 +191,14 @@ ggbot/web/static/
 │   ├── layout.css      #   外壳、侧栏、顶栏、三栏工作区
 │   ├── pages.css
 │   └── responsive.css  #   唯一断点文件（900px 等）
-└── js/                 # 20 个经典脚本（无打包、无 module），加载顺序即执行顺序
+└── js/                 # 21 个经典脚本（无打包、无 module），加载顺序即执行顺序
     ├── theme.js        #   在 <head> 内，抢在首帧前定主题
     ├── util.js         #   PAGE_META、选择器与转义
     ├── api.js          #   fetch 封装、401 处理
     ├── ui.js           #   toast / modal / 表单控件
     ├── auth.js poll.js fmt.js
     ├── nav.js          #   页面切换 + 三级钻取 + wsSelect/wsBack
-    ├── dash.js sessions.js memory.js emojis.js settings.js
+    ├── dash.js sessions.js memory.js emojis.js settings.js qq_onboard.js
     ├── persona.js tools.js permissions.js logs.js schedule.js
     ├── refresh.js      #   /api/page 调度、PAGE_LIVE、reloadPage
     └── events.js       #   事件绑定、hashchange、DOMContentLoaded
