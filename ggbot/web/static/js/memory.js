@@ -1,41 +1,14 @@
 "use strict";
 
 /* ================= 记忆 =================
- * 侧栏只有一个「记忆」按钮：顶部两个子视图——长期记忆台账（单页平铺）与请求上下文（左列表右详情）。
- * 台账不分类别、不按人归属；每行直接放内容、写入/到期与编辑/删除，不再为同一条内容再开一层详情。 */
+ * 单页平铺台账：不分类别、不按人归属；每行直接放内容、写入/到期与编辑/删除，
+ * 不再为同一条内容再开一层详情。请求上下文是独立的侧栏页面。 */
 
 /* 记忆页一次拿到 {items,total,queue,searched}。
    searched 是后端说的「这批按相关度检索」，只影响表头文案，列表始终平铺。 */
 function renderMemories(d) {
   state.memQueue = d.queue || null;
   paintMemories(d.items || [], d.total, d.searched);
-}
-
-/* 切换「长期记忆 / 请求上下文」只动视图与轮询入口，两个子视图各自独立拉数据。 */
-function applyMemoryTab(tab) {
-  const t = tab === "context" ? "context" : "memory";
-  state.memoryTab = t;
-  if (state.page === "memory") state.wsPage = t === "context" ? "context" : "memory";
-  const pane = qs("#memory-pane");
-  const ctx = qs("#context-pane");
-  if (!pane || !ctx) return;
-  pane.classList.toggle("hidden", t !== "memory");
-  ctx.classList.toggle("hidden", t !== "context");
-  qsa('[data-action="memory-tab"]').forEach((b) => {
-    const on = b.dataset.tab === t;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", on ? "true" : "false");
-  });
-  if (t === "context") {
-    const ws = qs('.master-detail[data-ws="context"]');
-    if (ws) ws.classList.remove("show-detail");
-  }
-}
-
-function setMemoryTab(tab) {
-  applyMemoryTab(tab);
-  setMobileLevel("list");
-  reloadPage(state.memoryTab === "context" ? "context" : "memory");
 }
 
 function memHead(total, isSearch) {

@@ -111,21 +111,21 @@ def block_of(text, anchor):
     return text[start:text.index("\n};", start)]
 
 
-# ---- 1) 页面名单：侧栏 10 页 + 记忆子视图里的请求上下文；四处保持同批 ----
+# ---- 1) 页面名单：侧栏 11 页；四处保持同批 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 11:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
-all_pages = nav_pages + ["context"]
+all_pages = nav_pages
 meta_pages = re.findall(r'^\s{2}(\w+): "', block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 11, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
-assert sorted(render_pages) == sorted(all_pages), f"PAGE_RENDER 没覆盖侧栏 + 上下文子视图：{render_pages}"
-print(f"[PASS] 页面名单一致（侧栏 {len(nav_pages)} 页 + 上下文子视图）")
+assert render_pages == nav_pages, f"PAGE_RENDER 没跟侧栏一致：{render_pages}"
+print(f"[PASS] 四处页面名单一致（{len(nav_pages)} 页）")
 
-# ---- 2) 未登录：每一页都挡，包括 shell 与上下文子视图 ----
+# ---- 2) 未登录：每一页都挡，包括 shell ----
 for name in all_pages:
     assert anon.get(f"/api/page/{name}").status_code == 401, f"{name} 没登录也给了数据"
 assert anon.get("/api/shell").status_code == 401

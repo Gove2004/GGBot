@@ -12,6 +12,7 @@ const PAGE_META = {
   dash: "仪表盘",
   logs: "日志",
   sessions: "会话",
+  context: "上下文",
   schedule: "日程",
   memory: "记忆",
   emojis: "表情包",
@@ -36,7 +37,6 @@ const REASON = {
 const state = {
   page: "dash",
   wsPage: "dash",
-  memoryTab: "memory",
   status: null,
   stats: null,
   sessions: [],

@@ -37,7 +37,6 @@ document.addEventListener("click", async (event) => {
       toast("正在刷新…", "info");
       refreshShell();
       reloadPage();
-      if (state.page === "memory" && state.memoryTab === "context") reloadPage("context");
       break;
     case "logout":
       doLogout();
@@ -75,9 +74,6 @@ document.addEventListener("click", async (event) => {
     }
     case "session-view":
       openSessionDetail(sid);
-      break;
-    case "memory-tab":
-      setMemoryTab(el.dataset.tab);
       break;
     case "log-view":
       openLogDetail(el.dataset.key);
@@ -232,7 +228,7 @@ document.addEventListener("keydown", (event) => {
 
 window.addEventListener("hashchange", () => {
   const name = location.hash.slice(1);
-  if ((PAGE_META[name] || name === "context") && name !== state.page) switchPage(name);
+  if (PAGE_META[name] && name !== state.page) switchPage(name);
 });
 
 document.addEventListener("DOMContentLoaded", () => {

@@ -193,16 +193,16 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.locator("#page-dash .dash-overview").count() == 1
                   and page.is_visible("#dash-hero") and page.is_visible("#env-db"))
 
-            # 记忆页只展示、检索、编辑和删除已有条目，不再提供新增入口；上下文在记忆按钮里的第二个视图
+            # 记忆页只展示、检索、编辑和删除已有条目，不再提供新增入口；请求上下文是独立侧栏页
             page.click('.nav-item[data-page="memory"]')
             wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
             check("memory add entry removed",
                   page.locator('[data-action="memory-new"]').count() == 0
                   and page.locator("#mem-add").count() == 0)
-            check("memory flat ledger", page.locator("#memory-pane.master-detail").count() == 0
-                  and page.locator("#memory-pane #memory-detail").count() == 0)
+            check("memory flat ledger", page.locator("#page-memory .master-detail").count() == 0
+                  and page.locator("#memory-detail").count() == 0)
 
-            page.click('[data-action="memory-tab"][data-tab="context"]')
+            page.click('.nav-item[data-page="context"]')
             page.wait_for_selector("#context-list .ws-item", timeout=10000)
             check("context request list", page.locator("#context-list .ws-item").count() == 2)
             detail_text = page.locator("#context-detail").inner_text()

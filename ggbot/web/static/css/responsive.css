@@ -80,7 +80,6 @@
   .master-detail .session-list, .master-detail .detail-scroll {
     -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   }
-  .master-detail[data-ws="context"] { height: calc(100dvh - 146px); margin: 0 calc(-1 * var(--s-4)); }
   /* 单页模式在手机上跟着页面整体滚动，不再套一层固定高度的内滚动 */
   .logs-page, .persona-card { height: auto; max-height: none; overflow: visible; }
   .logs-page .log-wrap { max-height: calc(100dvh - 230px); margin: 0 var(--s-4) var(--s-4); }
@@ -260,7 +259,6 @@
   /* 详情头在窄屏放不下时让操作按钮换到下一行 */
   .detail-head { flex-wrap: wrap; }
   .detail-head .row-actions { width: 100%; justify-content: flex-start; }
-  .master-detail[data-ws="context"] { height: calc(100dvh - 134px); margin: 0 calc(-1 * var(--s-3)); }
 }
 
 @media (hover: none) {
