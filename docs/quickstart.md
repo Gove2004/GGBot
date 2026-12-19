@@ -80,7 +80,7 @@ bash start_mac.command
 
 启动后：QQ gateway 连接成功 → 消息只入库 → @ / 私聊 / 任务到点 / 唤醒间隔到了才开在线窗口（默认初始 1 分钟，每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5–10 秒挑一个会话处理，每轮最多读 `behavior.presence.max_unread_per_turn` 条，默认 30，0=不限）→ 模型决定接不接话。
 
-Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。面板不再强制三栏：仪表盘、日志、上下文、记忆（含上下文子视图）、表情包、人设、设置、用户、工具单页铺开，只有会话、日程用列表 + 详情分栏；手机（≤ 900px）单页自然滚动，分栏页走侧栏 → 列表 → 详情三级钻取。详见 [Web 面板](web-panel.md)。
+Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。面板不再强制三栏：仪表盘、日志、上下文、记忆、表情包、人设、设置、用户、工具单页铺开，只有会话、日程用列表 + 详情分栏；手机（≤ 900px）单页自然滚动，分栏页走侧栏 → 列表 → 详情三级钻取。详见 [Web 面板](web-panel.md)。
 
 跑测试与运维 CLI 也统一用项目 venv：
 
