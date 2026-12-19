@@ -4,7 +4,9 @@
 - 源文件 `index.html` 里仍是占位符（前端不写死第二份版本号，否则发版必漏改）。
 """
 
+import atexit
 import re
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +20,7 @@ from ggbot.web import server
 
 ROOT = Path(__file__).resolve().parents[2]
 TMP = Path(__file__).resolve().parent / "_version_badge"
+shutil.rmtree(TMP, ignore_errors=True)
 TMP.mkdir(parents=True, exist_ok=True)
 
 from ggbot.core.storage import Storage  # noqa: E402
@@ -50,6 +53,7 @@ cfg.storage = storage
 client = TestClient(server.create_app(cfg, storage, object(), SimpleNamespace(
     status=lambda: {"state": "offline", "sessions": [], "default_level": 2},
     perms=object(), executor=object())))
+atexit.register(lambda: (client.close(), storage.close(), shutil.rmtree(TMP, ignore_errors=True)))
 
 r = client.get("/")
 assert r.status_code == 200, r.status_code

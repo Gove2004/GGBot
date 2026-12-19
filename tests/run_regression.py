@@ -11,8 +11,8 @@ CASE_TIMEOUT_SEC = 120
 
 
 def main() -> int:
-    # 故意串行：不少用例用固定 temp/_xxx 路径，且有的会 shutil.rmtree 自己的目录；
-    # 直接并发会互删对方的工作区。要并行必须先逐个改成独立临时目录。
+    # 故意串行：部分用例共用 tests/regression/_* 下的固定夹具路径并各自清理；
+    # 直接并发可能互删对方的工作区。要并行必须先逐个改成独立临时目录。
     tests = sorted(CASES.glob("test_*.py"))
     if not tests:
         print(f"no tests under {CASES}")

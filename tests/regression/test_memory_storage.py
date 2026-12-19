@@ -8,6 +8,8 @@
 - 检索只读：不再有 hit_count/last_hit_at 列，重复检索不改任何状态
 """
 
+import atexit
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,7 +21,9 @@ from ggbot.llm.memory import MemoryStore  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 WORK = Path(__file__).resolve().parent / "_mem_storage_test"
+shutil.rmtree(WORK, ignore_errors=True)
 WORK.mkdir(parents=True, exist_ok=True)
+atexit.register(shutil.rmtree, WORK, ignore_errors=True)  # 运行后不留临时目录
 FAILURES = []
 
 
