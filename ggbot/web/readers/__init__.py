@@ -29,7 +29,7 @@ from .query import (  # noqa: F401
 )
 from .sessions import (  # noqa: F401
     SESSIONS_LIMIT, TIMELINE_LIMIT, TIMELINE_LIMIT_MAX,
-    _ds_session_options, _ds_sessions, _ds_timeline, _global_session_row,
+    _ds_session_options, _ds_sessions, _ds_timeline,
     _live_session_options, _live_sessions, _timeline_snapshot,
 )
 
@@ -38,7 +38,8 @@ router = protected_router()
 PAGES: dict[str, list] = {
     "dash": [_ds_dash],
     "logs": [_ds_logs],
-    "sessions": [_ds_sessions, _ds_timeline],
+    "sessions": [_ds_sessions],
+    "context": [_ds_session_options, _ds_timeline],
     "schedule": [_ds_session_options, _ds_schedules],
     # 记忆页没有会话筛选/下拉，不必为了隐藏的会话列表付一次全量 list_sessions
     "memory": [_ds_memories],

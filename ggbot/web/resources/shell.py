@@ -10,8 +10,7 @@ from fastapi import HTTPException, Request
 from ggbot.core.runtime_stats import runtime
 from ggbot.util.media import attachments_view
 from ggbot.util.session import (
-    GLOBAL_LABEL, GLOBAL_SESSION_ID, SYSTEM_SESSION_ID, SYSTEM_SESSION_LABEL,
-    session_label,
+    GLOBAL_SESSION_ID, SYSTEM_SESSION_ID, session_label,
 )
 from ggbot.web.guards import panel_of, protected_router
 
@@ -40,28 +39,19 @@ async def shell(request: Request):
 
 def _session_payload(p, sid: str, before: int, limit: int) -> dict | None:
     """会话详情整段读库都放线程里跑，避免大库上卡住收发事件循环。"""
+    # 全局时间线归「上下文」页，系统会话只作内部记录，都不作为会话详情暴露
+    if sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
+        return None
+
     def with_media(rows):
         for m in rows:
             m["attachments"] = attachments_view(p.cfg, m.get("attachments"))
         return rows
 
-    if sid == GLOBAL_SESSION_ID:
-        return {
-            "session": {"id": sid, "label": GLOBAL_LABEL, "virtual": True,
-                        "message_count": p.storage.count_messages_global(),
-                        "waiting_count": 0},
-            "messages": with_media(
-                p.storage.recent_messages_global_before(before, limit) if before
-                else p.storage.recent_messages_global(limit)),
-            "total": p.storage.count_messages_global(),
-            "sends": [],
-        }
-    if sid == SYSTEM_SESSION_ID:
-        p.storage.get_or_create_session(sid, "system")
     row = p.storage.get_session(sid)
     if not row:
         return None
-    row["label"] = SYSTEM_SESSION_LABEL if sid == SYSTEM_SESSION_ID else session_label(sid)
+    row["label"] = session_label(sid)
     return {
         "session": row,
         "messages": with_media(
@@ -87,8 +77,8 @@ async def session_messages(sid: str, request: Request):
 @router.delete("/api/sessions/{sid}/context")
 async def session_clear(sid: str, request: Request):
     p = panel_of(request)
-    if sid == GLOBAL_SESSION_ID:
-        raise HTTPException(status_code=400, detail="全局会话是聚合视图，不能清空")
+    if sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
+        raise HTTPException(status_code=404, detail="session not found")
     if not await asyncio.to_thread(p.storage.get_session, sid):
         raise HTTPException(status_code=404, detail="session not found")
     if p.presence is not None:
@@ -122,8 +112,8 @@ async def context_archive(request: Request):
 async def session_delete(sid: str, request: Request):
     """删掉整条会话：会话行、消息、锚点、出站回执与它的日程；长期记忆保留。"""
     p = panel_of(request)
-    if sid == GLOBAL_SESSION_ID:
-        raise HTTPException(status_code=400, detail="全局会话是聚合视图，不能删除")
+    if sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
+        raise HTTPException(status_code=404, detail="session not found")
     if not await asyncio.to_thread(p.storage.get_session, sid):
         raise HTTPException(status_code=404, detail="session not found")
     if p.presence is not None:

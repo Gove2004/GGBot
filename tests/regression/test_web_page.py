@@ -1,4 +1,4 @@
-"""页面读数契约：侧栏的十页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
+"""页面读数契约：侧栏的十一页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
 
 重构后面板只剩两条读路径（/api/shell 与 /api/page/<name>），好处是切一页只发一次请求，
 代价是「页面 → 数据集 → 渲染函数」这条链任何一环改名都不会报错：
@@ -112,12 +112,12 @@ def block_of(text, anchor):
 # ---- 1) 四处页面名单必须是同一批 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 11:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
 meta_pages = re.findall(r"^\s{2}(\w+): \[", block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 11, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
 assert render_pages == nav_pages, f"PAGE_RENDER 没跟侧栏一致：{render_pages}"
 print(f"[PASS] 四处页面名单一致（{len(nav_pages)} 页）")
@@ -159,37 +159,44 @@ storage.add_message(SID_A, "user", "u1", "apple 你好", sender_name="小明",
 storage.add_message(SID_A, "assistant", "bot", "banana reply")
 storage.add_message(SID_B, "user", "u2", "cherry private", sender_name="小红")
 
-tl = client.get("/api/page/sessions", params={"q": "apple"}).json()["timeline"]
+tl = client.get("/api/page/context", params={"q": "apple"}).json()["timeline"]
 assert tl["total"] == 1 and len(tl["items"]) == 1, tl
 att = tl["items"][0]["attachments"][0]
 assert att["kind"] == "图片" and att["url"].startswith("/media/"), att
 assert "local_path" not in att, "附件把服务端路径带出去了"
 
-tl = client.get("/api/page/sessions", params={"role": "assistant"}).json()["timeline"]
+tl = client.get("/api/page/context", params={"role": "assistant"}).json()["timeline"]
 assert tl["total"] == 1 and tl["items"][0]["content"] == "banana reply", tl
-tl = client.get("/api/page/sessions", params={"session_id": SID_B}).json()["timeline"]
+tl = client.get("/api/page/context", params={"session_id": SID_B}).json()["timeline"]
 assert tl["total"] == 1 and tl["items"][0]["content"] == "cherry private", tl
 
-page1 = client.get("/api/page/sessions", params={"limit": 2}).json()["timeline"]
+page1 = client.get("/api/page/context", params={"limit": 2}).json()["timeline"]
 assert page1["total"] == 3 and page1["has_more"] is True, page1
-page2 = client.get("/api/page/sessions", params={
+page2 = client.get("/api/page/context", params={
     "limit": 2, "before_id": page1["items"][0]["id"]}).json()["timeline"]
 assert page2["total"] == 3 and len(page2["items"]) == 1 and page2["has_more"] is False, page2
 assert {m["id"] for m in page1["items"] + page2["items"]} == {m["id"] for m in
        storage.get_recent_messages(SID_A, 10) + storage.get_recent_messages(SID_B, 10)}
 
 # 带筛选翻页：total / has_more 与首屏同一口径，第二页不串进机器人消息
-f1 = client.get("/api/page/sessions", params={"role": "user", "limit": 1}).json()["timeline"]
+f1 = client.get("/api/page/context", params={"role": "user", "limit": 1}).json()["timeline"]
 assert f1["total"] == 2 and len(f1["items"]) == 1 and f1["has_more"] is True, f1
-f2 = client.get("/api/page/sessions", params={
+f2 = client.get("/api/page/context", params={
     "role": "user", "limit": 1, "before_id": f1["items"][0]["id"]}).json()["timeline"]
 assert f2["total"] == 2 and len(f2["items"]) == 1 and f2["has_more"] is False, f2
 assert f1["items"][0]["role"] == f2["items"][0]["role"] == "user"
 
+# 会话页只列真实会话：系统与全局都不出现在列表里
+sessions = client.get("/api/page/sessions").json()["sessions"]
+assert all(s["id"] not in ("global:timeline", "system:0000") for s in sessions), sessions
+assert {SID_A, SID_B} <= {s["id"] for s in sessions}, sessions
 detail = client.get(f"/api/sessions/{SID_A}/messages").json()["messages"]
 assert any(m["attachments"] and m["attachments"][0]["url"].startswith("/media/")
            for m in detail), detail
-print("[PASS] timeline filter + attachment view + paging")
+for hidden_sid in ("global:timeline", "system:0000"):
+    assert client.get(f"/api/sessions/{hidden_sid}/messages").status_code == 404, hidden_sid
+    assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404, hidden_sid
+print("[PASS] context timeline filter + attachment view + paging + hidden sessions")
 
 # ---- 3) 未知页 404：拼错的页名要响，不能静默给一张空页 ----
 r = client.get("/api/page/nope")

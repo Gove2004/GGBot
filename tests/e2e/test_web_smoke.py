@@ -297,33 +297,32 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("tool category options",
                   wait_for(lambda: page.locator("#tool-cats option").count() >= 1, 10))
 
+            page.click('.nav-item[data-page="context"]')
+            page.wait_for_selector("#context-detail .timeline-filter", timeout=10000)
+            check("context filter visible", True)
+
+            first = page.locator("#context-detail .timeline-item").count()
+            check("context first page", first == 200, first)
+            check("context has_more", page.locator('[data-action="context-more"]').count() == 1)
+
+            page.fill("#context-q", "message 229")
+            filtered = wait_count(page, "#context-detail .timeline-item", lambda n: n == 1)
+            check("context keyword filter", filtered == 1, filtered)
+            page.fill("#context-q", "")
+            restored = wait_count(page, "#context-detail .timeline-item", lambda n: n == 200)
+            check("context filter cleared", restored == 200, restored)
+            check("context image attachment",
+                  wait_for(lambda: images_loaded(page, "#context-detail .attach-image img"), 10))
+
+            page.click('[data-action="context-more"]')
+            loaded = wait_count(page, "#context-detail .timeline-item", lambda n: n > 200)
+            check("context load older", loaded == TOTAL, loaded)
+
             page.click('.nav-item[data-page="sessions"]')
-            page.wait_for_selector("#session-detail .timeline-filter", timeout=10000)
-            check("timeline filter visible", True)
-            widths = page.evaluate("""() => {
-                const root = document.querySelector('#page-sessions .master-detail');
-                return [root.querySelector('.list-pane').getBoundingClientRect().width,
-                        root.querySelector('.detail-pane').getBoundingClientRect().width];
-            }""")
-            check("desktop session detail leads", widths[1] > widths[0] + 80, widths)
-
-            first = page.locator("#session-detail .timeline-item").count()
-            check("timeline first page", first == 200, first)
-            check("timeline has_more", page.locator('[data-action="timeline-more"]').count() == 1)
-
-            page.fill("#timeline-q", "message 229")
-            filtered = wait_count(page, "#session-detail .timeline-item", lambda n: n == 1)
-            check("timeline keyword filter", filtered == 1, filtered)
-            page.fill("#timeline-q", "")
-            restored = wait_count(page, "#session-detail .timeline-item", lambda n: n == 200)
-            check("timeline filter cleared", restored == 200, restored)
-            check("timeline image attachment",
-                  wait_for(lambda: images_loaded(page, "#session-detail .attach-image img"), 10))
-
-            page.click('[data-action="timeline-more"]')
-            loaded = wait_count(page, "#session-detail .timeline-item", lambda n: n > 200)
-            check("timeline load older", loaded == TOTAL, loaded)
-
+            page.wait_for_selector(f'.session-item[data-sid="{SID}"]', timeout=10000)
+            check("sessions hide global/system",
+                  page.locator('.session-item[data-sid="global:timeline"]').count() == 0
+                  and page.locator('.session-item[data-sid="system:0000"]').count() == 0)
             page.set_viewport_size({"width": 390, "height": 844})
             page.click(f'.session-item[data-sid="{SID}"]')
             page.wait_for_selector("#page-sessions .master-detail.show-detail", timeout=10000)

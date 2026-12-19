@@ -6,8 +6,7 @@ import asyncio
 
 from ggbot.util.media import attachments_view
 from ggbot.util.session import (
-    GLOBAL_LABEL, GLOBAL_SESSION_ID, SYSTEM_SESSION_ID, SYSTEM_SESSION_LABEL,
-    session_label,
+    GLOBAL_SESSION_ID, SYSTEM_SESSION_ID, session_label,
 )
 
 from .query import _Q
@@ -26,46 +25,19 @@ async def _ds_session_options(p, q: _Q) -> dict:
     return {"sessions": await asyncio.to_thread(_live_session_options, p, SESSIONS_LIMIT)}
 
 
-def _global_session_row(p) -> dict:
-    """全局会话是聚合视图，不是 sessions 表里的行；计数和最后一条直接读全局时间线。"""
-    last = p.storage.recent_messages_global(1)
-    last = last[-1] if last else {}
-    return {
-        "id": GLOBAL_SESSION_ID,
-        "key": GLOBAL_SESSION_ID,
-        "scene": "global",
-        "label": GLOBAL_LABEL,
-        "virtual": True,
-        "message_count": p.storage.count_messages_global(),
-        "waiting_count": 0,
-        "last_ts": last.get("ts"),
-        "last_message": last.get("content"),
-        "last_role": last.get("role"),
-        "updated_at": last.get("ts"),
-        "live": {"state": "offline", "reason": "timeline", "remaining_sec": 0, "idle_sec": None},
-    }
-
-
 def _live_sessions(p, limit: int) -> list[dict]:
-    if not p.storage.get_session(SYSTEM_SESSION_ID):
-        p.storage.get_or_create_session(SYSTEM_SESSION_ID, "system")
-    system = p.storage.get_session(SYSTEM_SESSION_ID)
     rows = [r for r in p.storage.list_sessions(limit)
             if r.get("id") not in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID)]
     live = {s["sid"]: s for s in (p.presence.status().get("sessions") or [])}
 
     def fill(row: dict) -> dict:
         sid = row.get("id")
-        row["label"] = SYSTEM_SESSION_LABEL if sid == SYSTEM_SESSION_ID else session_label(sid)
+        row["label"] = session_label(sid)
         row["live"] = live.get(sid) or {
             "state": "offline", "reason": "idle", "remaining_sec": 0, "idle_sec": None}
         return row
 
-    out = [_global_session_row(p)]
-    if system:
-        out.append(fill(system))
-    out.extend(fill(row) for row in rows)
-    return out
+    return [fill(row) for row in rows]
 
 
 def _live_session_options(p, limit: int) -> list[dict]:
@@ -84,8 +56,8 @@ def _timeline_snapshot(p, limit: int, before_id: int = 0, session_id: str | None
                        role: str | None = None, q: str | None = None) -> dict:
     """全局时间线快照：跨会话最新 limit 条 + 全局游标读数。
 
-    上下文不再按会话切墙（v4.0），所以「会话与时间线」页右侧默认画这一条，
-    会话详情只是点进去看某个群的原始记录；游标之后的条数就是还没进记忆的那段。
+    历史上下文是一条跨会话合并的时间线，面板「上下文」页画的就是它；
+    会话页只列真实会话，点进去看该会话的原始记录。
     带 before_id 时往上翻：取 id 更小的那一段，has_more 告诉面板还能不能继续翻。
     session_id / role / q 是面板的筛选条件，翻页与计数沿用同一口径。
     """

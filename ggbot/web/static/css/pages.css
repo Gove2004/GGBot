@@ -706,6 +706,13 @@ tr:hover .row-actions { opacity: 1; }
 }
 /* 会话是唯一内容比列表重要的数据页：会话列表只做导航，时间线/原始消息吃剩余宽度。 */
 #page-sessions .master-detail { --list-w: clamp(300px, 26vw, 360px); }
+/* 上下文是整页时间线，直接占满一张卡；不给列表让位 */
+#page-context .context-card {
+  display: flex; flex-direction: column;
+  height: calc(100vh - 132px); min-height: 440px;
+  padding: 0; overflow: hidden;
+}
+#page-context .context-card > .detail-empty { flex: 1; }
 #page-memory .master-detail,
 #page-schedule .master-detail { --detail-w: clamp(300px, 30vw, 460px); }
 #page-logs .master-detail { --detail-w: clamp(300px, 28vw, 440px); }

@@ -105,14 +105,14 @@ document.addEventListener("click", async (event) => {
     case "session-more":
       loadOlderSessionMessages();
       break;
-    case "timeline-more":
-      loadOlderTimeline();
+    case "session-back":
+      backToSessions();
       break;
-    case "timeline-back":
-      backToTimeline();
+    case "context-more":
+      loadOlderContext();
       break;
-    case "timeline-archive":
-      archiveTimeline();
+    case "context-archive":
+      archiveContext();
       break;
     case "session-delete":
       deleteSession(sid);
@@ -214,15 +214,15 @@ document.addEventListener("error", (event) => {
   if (box) box.classList.add("broken");
 }, true);
 
-/* 全局时间线的筛选控件由 JS 动态画出来，用委托挂在 document 上 */
-let timelineQTimer = null;
+/* 上下文的筛选控件由 JS 动态画出来，用委托挂在 document 上 */
+let contextQTimer = null;
 document.addEventListener("input", (event) => {
-  if (event.target.id !== "timeline-q") return;
-  state.timelineFilter.q = event.target.value.trim();
-  clearTimeout(timelineQTimer);
-  timelineQTimer = setTimeout(() => {
-    state.timelineSeq += 1;  // 输入变了：在飞的「载入更早」按旧口径返回也不认
-    reloadPage("sessions");
+  if (event.target.id !== "context-q") return;
+  state.contextFilter.q = event.target.value.trim();
+  clearTimeout(contextQTimer);
+  contextQTimer = setTimeout(() => {
+    state.contextSeq += 1;  // 输入变了：在飞的「载入更早」按旧口径返回也不认
+    reloadPage("context");
   }, 350);
 });
 
@@ -232,12 +232,12 @@ document.addEventListener("change", (event) => {
     renderTools();
     return;
   }
-  if (event.target.id === "timeline-session") {
-    setTimelineFilter({ session_id: event.target.value });
+  if (event.target.id === "context-session") {
+    setContextFilter({ session_id: event.target.value });
     return;
   }
-  if (event.target.id === "timeline-role") {
-    setTimelineFilter({ role: event.target.value });
+  if (event.target.id === "context-role") {
+    setContextFilter({ role: event.target.value });
     return;
   }
   const actorSel = event.target.closest("select[data-actor-level]");

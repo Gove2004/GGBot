@@ -69,6 +69,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
           <span>会话</span>
         </button>
+        <button class="nav-item" data-page="context">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.2"/></svg>
+          <span>上下文</span>
+        </button>
         <button class="nav-item" data-page="schedule">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><path d="M12 12.5V15l1.8 1.2"/></svg>
           <span>日程</span>
@@ -306,9 +310,16 @@
           <div id="session-detail" class="card detail-pane">
             <div class="detail-empty">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
-              <p>选择左侧会话查看上下文</p>
+              <p>选择左侧会话查看消息</p>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- 上下文：跨会话合并的全局历史 -->
+      <section id="page-context" class="page hidden">
+        <div id="context-detail" class="card context-card">
+          <div class="detail-empty">加载中…</div>
         </div>
       </section>
 
@@ -773,6 +784,7 @@
 <script src="/static/js/nav.js"></script>
 <script src="/static/js/dash.js"></script>
 <script src="/static/js/sessions.js"></script>
+<script src="/static/js/context.js"></script>
 <script src="/static/js/memory.js"></script>
 <script src="/static/js/emojis.js"></script>
 <script src="/static/js/settings.js"></script>
