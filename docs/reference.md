@@ -517,7 +517,7 @@ GGBot/
 │       ├── guards.py     #   安全层门面（再导出 security / panel，保持旧导入面）
 │       ├── security.py   #   安全原语：Cookie 签名 / CSP 与响应头 / 令牌脱敏 / 同源判定 / 进程内存读数
 │       ├── panel.py      #   面板把手 Panel（鉴权/限流/环境摘要/运行对象/扫码服务）+ 门禁依赖 protected_router + 登录三条路由
-│       ├── readers/      #   读数层包：__init__ 路由表 PAGES 与 page_data；query/sessions/logs/datasets 分域 loader
+│       ├── readers/      #   读数层包：__init__ 路由表 PAGES 与 page_data；query/sessions/logs/datasets 分域 loader（context 页读 session options + timeline）
 │       ├── resources/    #   内容侧写包：shell（外壳/会话）/ emojis / schedules / memories 按资源域拆子路由
 │       ├── settings.py   #   控制侧写：设置白名单热更新、人设、成员等级、工具开关与门槛
 │       ├── qq_onboard.py #   QQ 扫码绑定接口：创建任务 / 轮询状态 / 取消
@@ -526,8 +526,8 @@ GGBot/
 │           ├── img/      #   项目正式图标 ggbot.png（256px 透明底，favicon / 登录页与侧栏品牌标 / README 顶部用的是同一份）
 │           ├── css/      #   6 个样式表，引用顺序 = 层叠顺序：base / login / components / layout / pages / responsive
 │                         #   颜色与尺寸令牌只在 base.css（:root 是暗色，[data-theme="light"] 是唯一的浅色反转），断点只在 responsive.css
-│           └── js/       #   21 个经典脚本（无打包、无 module），加载顺序即原 app.js 的行序：
+│           └── js/       #   22 个经典脚本（无打包、无 module），加载顺序即原 app.js 的行序：
 │                         #   theme（在 head 内，抢在 body 之前定主题）→ util → api → ui → auth → poll → fmt → nav →
-│                         #   dash / sessions / memory / emojis / settings / qq_onboard / persona / tools / permissions / logs / schedule →
+│                         #   dash / sessions / context / memory / emojis / settings / qq_onboard / persona / tools / permissions / logs / schedule →
 │                         #   refresh → events
 ```

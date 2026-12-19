@@ -600,7 +600,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 这是机器人的核心特征：不在的时候它什么都不做，用文字提示"离线"不如让面板一眼看着不在岗。
   改动时注意：**信号色只说在线这件事，别把 `--live` 在离线时整体改映射**——同一个令牌还兼着「成功/已送达」的徽章色，
   离线时把成功色一起拉灰就等于撒谎；新增组件想跟着状态变色，用 `.hero.online` 这一层的定向规则，不要动全局令牌。
-- **面板改平面低饱和（2026-11-29，用户要「大幅优化简洁」，方向选的是信息精简 + 视觉统一、全站 10 页、换平面风）。**
+- **面板改平面低饱和（2026-11-29，用户要「大幅优化简洁」，方向选的是信息精简 + 视觉统一、全站 10 页、换平面风；2026-12-19 增「上下文」页后为 11 页）。**
   视觉：表面全部实底（`--body-grad/--card-grad/--side-grad/--topbar-grad/--hero-mid/--hero-end/--float-grad/--btn-sheen*/--edge-top*/--grid-dot/--field-inset/--shadow-up/--live-deep`
   这批装饰令牌**整批删掉**，不是改值），层次只靠 1px 描边 + 一档底色差；圆角收到 10/8/6；投影只留给弹窗、toast、移动抽屉；
   呼吸灯与脉冲（`breathe`/`pulse`）删除，动画只剩 fade/rise/toast-in/toast-bar；信号通道整体去饱和一档，中性灰底替代原来的蓝黑底。
@@ -632,7 +632,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：① `<img>` 是替换元素，`::before/::after` 在它身上不生成——呼吸圈那层 `::after` 必须挂在外层 `.brand-mark`，别把 span 直接换成 img；
   ② `tests/regression/test_web_task.py` 的 asset_refs 会验 index.html 里每个 `/static/` 引用都真实存在，加素材得连引用一起加，反过来引用留着、文件删了会红；
   ③ CSP 是 `img-src 'self' data:`，同域图片不用改头，换成外链图床会被挡。
-- **侧栏的四组说的是「我此刻来面板干什么」，不是后端的模块边界。** 现场（仪表盘 / 日志）、对话（会话 / 任务）、知识（记忆 / 表情 / 人设）、配置（设置 / 工具与权限）。
+- **侧栏的四组说的是「我此刻来面板干什么」，不是后端的模块边界。** 现场（仪表盘 / 日志）、对话（会话 / 上下文 / 日程）、知识（记忆 / 表情 / 人设）、配置（设置 / 用户 / 工具）。
   → 以前十项平铺，「日程」和「提醒」的词在面板里指同一件事，工具页和权限页隔着一屏却改的是同一批 Tool；重排只动分组与命名，页面和接口没动。v3.4 那一页跟着任务口径改叫「任务」（页键 `task`）；后来工具与权限合成一页（页键 `tools`），侧栏收敛到九项。
   改动时注意：组名同时是 `.nav-label` 的可见文字和 `nav-group` 的 `aria-label`，两处必须一致（`tests/regression/test_web_nav.py` 钉着）；
   收起态（`.rail`）藏的是文字的**形状**（`visibility: hidden` + 宽度收 0），不是文字本身——`display:none` 会把按钮的可访问名一起删掉，读屏就只剩一串没有名字的按钮。
@@ -682,7 +682,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **版本号只有一处：`ggbot.__version__`。** 页面标题、登录卡、侧栏徽标写的是 `{{VERSION}}`，`GET /` 返回前一次性替换；
   启动日志第一行也打它。→ 前端是可独立热改的静态文件，硬编码第二份版本号一定会过期，
   而面板显示的版本对不上部署版本，等于排查时多一个假线索。改动时注意：发版只改 `ggbot/__init__.py`。
-- **前端按页拆在 `static/js/`（20 个）与 `static/css/`（6 个），没有打包步骤，靠 `index.html` 的引用顺序拼回来。**
+- **前端按页拆在 `static/js/`（22 个）与 `static/css/`（6 个），没有打包步骤，靠 `index.html` 的引用顺序拼回来。**
   脚本仍是经典脚本（不是 module），全局 `const/function` 跨文件可见，所以顺序 = 原来单个 `app.js` 的行序，
   `events.js` 必须最后（它挂 DOMContentLoaded 并 `boot()`）；样式表 `responsive.css` 必须最后（层叠覆盖）；`theme.js` 见上面那条主题契约。
   → 用户要求「不要全堆在三个文件」，而拆分的唯一风险就是漏引/错序——`tests/regression/test_web_task.py` 里那半截
@@ -704,8 +704,8 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：`cli context` 末尾那 5 行读的是同一张表，别在面板里再拼一套口径；「清空消息」
   （`DELETE /api/sessions/{sid}/context`）与 CLI `clear` 都走 `storage.clear_session_context`，连该会话的锚点与出站记录一起删，
   但不动 `meta.global_cursor`（全局时间线里别的会话还在，游标不属于单个会话）。
-- **会话页按新架构拆成「全局时间线 + 会话原始记录」（v4.0）。** 页面默认画跨会话时间线（`/api/page/sessions`
-  的 `timeline` 键：items / cursor / unarchived / total / window），点某个会话才切到它的原始消息与最近出站；
+- **面板拆出独立的「上下文」页（2026-12-19）**：侧栏「对话」下为 会话 / 上下文 / 日程；「会话」页只列真实会话，系统会话与全局聚合视图不再出现也不能通过会话接口读取；跨会话时间线、筛选、翻页与「整理进记忆」搬到整页 `context`（`/api/page/context`，前端 `context.js`），`sessions` 页只返回 `sessions`。
+  → 以前会话页右侧默认画 `timeline`（items / cursor / unarchived / total / window），点某个会话才切到原始消息与最近出站；现在上下文是独立内容页，会话页只负责具体会话。
   面板把「转为记忆」换成全局的「整理进记忆」`POST /api/context/archive` → `HistoryArchiver.archive_all_global`。
   → 全局归档与满窗归档**同一条**提炼/写入路径，只是不受 `archive_overflow_messages` 限制，一直分批消化到
   `last_message_id_global` 为止；**消息保留、只推进 `meta.global_cursor`**（面板还要展示时间线，清消息是另一个动作）。
@@ -716,7 +716,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   **长期记忆保留**（记忆是跨会话资产，要清走记忆页）。任务必须一起删——它到点照着 session_id 找目标，
   会话没了还留着就是往刚删掉的会话里发话，而下一条消息又会把会话建回来。
 - **「消息流」页换成「表情包」浏览页，`/api/messages` 也一起删了。** 消息流和会话详情读的是同一张 `messages` 表，
-  跨会话那份没人翻（要看历史就进「会话」看全局时间线或点会话看原始记录）；仪表盘曾短暂用过 `PAGES["dash"]` 的 `recent`，
+  跨会话那份没人翻（要看历史就进「上下文」看全局时间线或进「会话」点具体会话看原始记录）；仪表盘曾短暂用过 `PAGES["dash"]` 的 `recent`，
   后来这个模块也撤了，`PAGES["dash"]` 只留会话清单
   → 删页面却留接口，接口就成了没人认领的第二真相；`renderDashRecent()` 已经随「最近消息」模块一起删掉，
   仪表盘那张「查看全部」按钮也改成跳「会话」，别留一个指向不存在页面的 `data-page`。
@@ -830,7 +830,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 [PASS] web_emojis        # 表情包页（`tests/regression/test_web_emojis.py`）：`GET /api/emojis` 列的就是目录里的图（库目录与旧 stickers//user/ 子目录并列、手动丢进去的当场出现、删掉的条目失效），回 file/desc/added_at/url/use_count/last_used_at/has_vec 与 mode/上限，既不给向量也没有来源字段；浏览只读——不写索引、不建向量与使用统计文件；`PUT /emoji/<rel>` 改描述（清空退回文件名、超长 400、不在库里 404）、`DELETE /emoji/<rel>` 连图片文件一起删、`POST /api/emojis/import?name=` 收原始字节上传并按摘要去重（非图片 / 空文件 400），三个写动作都要登录；`GET /emoji/<rel>` 出图且 `Cache-Control: private`，非图片 / 不存在 / `%2e%2e%2f` 越界一律 404；扫目录缓存：库目录一变立刻重扫，没变时 TTL 内复用同一次结果，`?force=1` 强制重扫；面板不再有来源筛选与内置/收藏徽标（「内置默认」这个词现在人设页也在用，所以这条只查表情页那一段 markup），表情页不进 1s 轮询；消息流整页下线（`js/messages.js` 删除、侧栏 10 项、util/nav/poll/refresh/events/sessions 里不再残留 `refreshMessages` 与 `#msg-` 接线），`/api/messages` 保留给仪表盘「最近消息」
 [PASS] web_nav           # 侧栏分组的结构契约（`tests/regression/test_web_nav.py`，解析 index.html，不需要浏览器）：四组十项、组名与归属固定（现场=dash/logs、对话=sessions/task、知识=memory/emojis/persona、配置=settings/permissions/tools）、可见组名 == `aria-label` 且每组带 `role=group`、`data-page` 与 `#page-*` 与 `PAGE_META` 与 `PAGE_RENDER` 是同一批十个且顺序一致、默认只有 dash 高亮并带 `aria-current="page"`（nav.js 切换时同步增删）、收起态（`.app.rail`）藏文字靠 `clip-path` + `position:absolute` 的 sr-only 写法而不是 `display:none`（否则按钮的可访问名一起没了），组名才用 `display:none` 藏、主题按钮在侧栏之外
-[PASS] web_page          # 按页面的读模型（`tests/regression/test_web_page.py`，TestClient + 临时库）：侧栏十页 == 后端 `PAGES` == 前端 `PAGE_RENDER`；每页快照的键正好是该页渲染函数从 `d` 上取的键（不多给也不少给，少给就是白屏）；`/api/page/<name>` 未登录 401、未知页 404；`/api/shell` 一次往返里 `presence.status()` 只算一次并带 `runtime`/`env`（env 含版本、系统、Python、PID/主机名、内存/线程、磁盘、Web 监听、工具数与库结构版本，且不含费用字段）；按资源开的旧 GET（status/stats/sessions/messages/logs/memories/memories-search/tasks/tools/config/emojis/actors/system-prompt）逐个断言已不存在；`PAGE_LIVE` 只留 dash/task/logs 三页，其余页面进出才拉；`PAGE_PARAMS` 里日志/记忆/任务各自读自己的控件，`PAGE_HOLD.persona` 挡住未保存时的自动重载
+[PASS] web_page          # 按页面的读模型（`tests/regression/test_web_page.py`，TestClient + 临时库）：侧栏十一页 == 后端 `PAGES` == 前端 `PAGE_RENDER`；每页快照的键正好是该页渲染函数从 `d` 上取的键（不多给也不少给，少给就是白屏）；`/api/page/<name>` 未登录 401、未知页 404；`/api/shell` 一次往返里 `presence.status()` 只算一次并带 `runtime`/`env`（env 含版本、系统、Python、PID/主机名、内存/线程、磁盘、Web 监听、工具数与库结构版本，且不含费用字段）；按资源开的旧 GET（status/stats/sessions/messages/logs/memories/memories-search/tasks/tools/config/emojis/actors/system-prompt）逐个断言已不存在；`PAGE_LIVE` 只留 dash/task/logs 三页，其余页面进出才拉；`PAGE_PARAMS` 里日志/记忆/任务各自读自己的控件，`PAGE_HOLD.persona` 挡住未保存时的自动重载
 [PASS] single_source     # 面板这些数只有一份来源（`tests/regression/test_single_source.py`，TestClient + 真 ToolExecutor）：`kind_of` 把脏值收进区间（空与不认识的类别落到 `KIND_LABELS` 第一类）；`POST /api/memories` 落库前归一（`kind=瞎写` 400、模型脏类别落库是 `profile`，行里不再有 `importance`）；`PUT` 与整组 `DELETE` 的 400 文案 == 用 `KIND_LABELS` 拼的那句；记忆页快照带 `kinds`、不再带 `importance_min/max`；工具页与权限页的 `levels` 逐字节相等且 == `readers.level_contract()`（名字表、`max_level`、`locked_level`、`locked_name`）；人设页带 `max_chars`；日志不传 `lines` 时正好回 `LOG_LINES_DEFAULT` 行（造 460 行只给 400，传 `lines=50` 才给 50）；`memory_add` 发给模型的 schema `enum` 就是 `list(KIND_LABELS)`、且不再有 `importance` 参数；`admin_manage` 发给模型的等级说明含 `0 禁止` 与 `5 归属` 这两端、`min_level` 就是 `LEVEL_MAX`、`help` 给 `LEVEL_MAX+1` 档且那句「6 为永久锁」由 `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` 拼；**静态扫描**：`index.html` + `js/*.js` + `tool/admin/permissions.py` 去掉注释后不许再出现类别叫法、`L\d 档位名`、`locked_name`、字数上限、`★`、`lines:` 或 `p.limit`（注释里举例可以，所以先剥注释；已用注入样本反证过扫描不是空跑）
 [PASS] web_theme         # 双主题的令牌契约（`tests/regression/test_web_theme.py`，离线）：颜色字面量只准出现在 `base.css`（`mask-image` 的 `#000` 是遮罩形状，放行）；每个 `var(--x)` 都在 `:root` 声明过，没有拼错名也没漏浅色覆盖；暗色定义的颜色令牌浅色必须覆盖——只由 `rgba(var(--*-ch), a)` 派生的豁免（通道一变淡底自己跟着变）；浅色七条信号通道全部比暗色更暗；`--live` 当字色落在 `--bg`/`--panel-2` 上 ≥4.5:1、白字压主按钮实底 ≥4.5:1，浅色墨色阶梯（faint/muted/ink-*）每档 ≥4.5:1；**淡底（.10 alpha，覆盖小牌 .09~.1、标签 .08、危险按钮 .07 那批）与日志暗格上的小字逐个反解**——两主题最差 4.72:1（浅色 `--faint` 直接压在日志暗格 / panel-2；平面改版后重算），这就是「通道只当底、字走 `--ink-*`」那条规则的量化版本；主题脚本的位置钉死：`theme.js` 在 `</head>` 内、样式表之后、body 之前，body 里不许再出现一次，`theme.js` 里不许抄颜色，`<meta name="color-scheme" content="dark light">` 必须在 head
 [PASS] web_persona       # 人设页（`tests/regression/test_web_persona.py`）：老 config 没有 `models.chat.system_prompt` 时加载即补空串（`set_by_path` 才写得进去）；留空/全空白 = 用代码里的内置默认，写进去后常驻的 PresenceManager 下一轮就换新人设（无需重启），`cfg.save()` 落盘重开仍在；`GET/POST /api/system-prompt` 未登录 401、回执含 `custom/default/effective/is_custom/max_chars`、清空保存回到内置默认、超过 20000 字 400；`models.chat.system_prompt` 不在设置白名单里，走 `POST /api/config` 会被记 `rejected`（人设只有一条写入路径）；前端接线：导航项 / `page-persona` / `persona.js` 引用 / `PAGE_META` / 三个按钮都在，编辑框不带 `data-path`（通用设置保存碰不到它），`poll.js` 与 `refreshAll` 都不碰它（正在打字不会被 1s 轮询冲掉），有未保存改动时切页回来仍是原样；浏览器实测（1440×900 与 390×844，无 JS 报错、无横向溢出）：进页面显示内置默认那 1551 字 + 徽标「内置默认」→ 改成一句话保存 → 徽标变「自定义」、toast「人设已保存，下一轮生效」、重载后编辑框仍是新内容 → 清空保存回到「内置默认」；「填入内置默认」把 1551 字灌回编辑框；粘 20001 字页脚变红并报「系统提示词最长 20000 字，现在 20001 字」，服务端旧值不动，绕过前端直接 POST 也拿到同一句 400
