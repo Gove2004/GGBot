@@ -207,6 +207,11 @@ class TurnDecider:
                        base_len=assembled.base_len, tokens=assembled.tokens, life=assembled.life)
             except Exception:  # noqa: BLE001
                 logger.debug("记录请求上下文快照失败", exc_info=True, extra={"session": label})
-        runner = globals().get("agent_loop") or self.executor.run_turn
-        return await runner(self.llm, self.executor, assembled.messages, ctx,
-                            base_len=assembled.base_len)
+        override = globals().get("agent_loop")
+        if override is not None:
+            # 测试注入的循环仍按完整 agent_loop 签名接收 executor
+            return await override(self.llm, self.executor, assembled.messages, ctx,
+                                  base_len=assembled.base_len)
+        # 默认走注入的 executor.run_turn：它是绑定方法，签名里不再重复传 executor
+        return await self.executor.run_turn(self.llm, assembled.messages, ctx,
+                                            base_len=assembled.base_len)

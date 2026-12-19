@@ -35,9 +35,14 @@ class StubExecutor:
 
     def __init__(self, outbox):
         self.outbox = outbox
+        self.calls = []
 
     def schemas(self):
         return []
+
+    async def run_turn(self, llm, messages, ctx, base_len=None):
+        self.calls.append((llm, messages, ctx, base_len))
+        return ""
 
 
 class StubMemory:
@@ -92,6 +97,23 @@ async def main():
     assert not hasattr(storage, "get_summary") and not hasattr(storage, "save_summary"), \
         "会话摘要机制已去掉（128k 预算装得下 1024 条历史）"
     print("[PASS] defaults", "history=1024 budget=128000 batch=64 overflow=512 backlog=256")
+
+    # 默认路径：没有测试覆写 agent_loop 时，_agent_loop 必须按绑定方法签名调用 executor.run_turn
+    probe_ctx = {"session_id": sid}
+    probe_msgs = [{
+        "session_id": sid, "content": "默认路径探针", "msg_id": "probe1",
+        "sender": "u1", "sender_name": "小明", "is_at": True, "passive_ok": True,
+        "ts": "2026-11-30 00:14:00",
+    }]
+    decision_mod.agent_loop = None
+    await default.decision._agent_loop(sid, probe_msgs, probe_ctx)
+    calls = default.decision.executor.calls
+    assert len(calls) == 1, calls
+    llm_arg, messages_arg, ctx_arg, base_len_arg = calls[0]
+    assert llm_arg is default.llm and ctx_arg is probe_ctx, "默认 run_turn 的 llm/ctx 位置错位"
+    assert messages_arg[0]["role"] == "system" and messages_arg[-1]["content"].startswith("你收到了一条新消息")
+    assert base_len_arg == len(messages_arg) - 1, (base_len_arg, len(messages_arg))
+    print("[PASS] default_executor_path", "绑定方法调用未重复传 executor")
 
     captured = {}
 
