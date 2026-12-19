@@ -88,6 +88,29 @@ async def session_clear(sid: str, request: Request):
     return {"ok": True, **removed}
 
 
+@router.post("/api/context/archive/start")
+async def context_archive_start(request: Request):
+    """面板「并入记忆」起点：后台起任务立刻返回，避免长任务被浏览器/代理超时掐断。"""
+    p = panel_of(request)
+    archiver = getattr(p.presence, "archiver", None)
+    if archiver is None:
+        raise HTTPException(status_code=503, detail="归档未就绪（Presence 未装配）")
+    out = archiver.start_archive_all_global()
+    if not out.get("ok"):
+        raise HTTPException(status_code=409, detail=out.get("error") or "归档未就绪")
+    return out
+
+
+@router.get("/api/context/archive/status")
+async def context_archive_status(request: Request):
+    """读取后台「并入记忆」任务进度（完成后保留最后一次结果）。"""
+    p = panel_of(request)
+    archiver = getattr(p.presence, "archiver", None)
+    if archiver is None:
+        raise HTTPException(status_code=503, detail="归档未就绪（Presence 未装配）")
+    return archiver.archive_status()
+
+
 @router.post("/api/context/archive")
 async def context_archive(request: Request):
     """把全局游标之后的全部历史一次性提炼进长期记忆。

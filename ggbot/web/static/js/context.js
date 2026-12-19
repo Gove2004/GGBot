@@ -28,7 +28,7 @@ function contextHtml(d) {
   const pending = Number(d.pending_count) || 0;
   const waiting = Number(d.waiting_total) || pending;
   const limit = Number(d.history_limit) || 0;
-  const toolHtml = tools.length ? tools.map((t) => `<details class="ctx-tool">
+  const toolHtml = tools.length ? tools.map((t) => `<details class="ctx-tool" data-fold-key="tool:${esc(t.name)}">
       <summary><code>${esc(t.name)}</code><span>${esc(String(t.description || "").replace(/\s+/g, " ").trim())}</span></summary>
       <pre class="ctx-pre">${esc(JSON.stringify(t.parameters || {}, null, 2))}</pre>
     </details>`).join("") : '<p class="ctx-empty-inline">当前没有下发工具</p>';
@@ -36,14 +36,18 @@ function contextHtml(d) {
     ? `<pre class="ctx-pre">${esc(d.life)}</pre>`
     : '<p class="ctx-empty-inline">当前没有日程或状态注入</p>';
   const session = d.session_id ? sessChip(d.session_id, "tiny") : '<span class="badge gray">暂无会话</span>';
+  const archiving = !!state.contextArchiving;
+  const archiveLabel = archiving
+    ? (state.contextArchiveDone ? `并入中 ${state.contextArchiveDone} 条…` : "并入中…")
+    : "并入记忆";
   return `<div class="card ctx-page">
     <div class="pane-head">
       <div>
         <h2>上下文 <span class="badge on">实时</span></h2>
-        <div class="sid-line">${esc(d.ts || "—")} · ${session}</div>
+        <div class="sid-line"><span data-ctx-ts>${esc(d.ts || "—")}</span> · ${session}</div>
       </div>
       <div class="head-ops">
-        <button class="btn ghost small" data-action="context-archive">并入记忆</button>
+        <button class="btn ghost small" data-action="context-archive"${archiving ? " disabled" : ""}>${archiveLabel}</button>
         <button class="btn ghost small" data-action="refresh-context">刷新</button>
       </div>
     </div>
@@ -55,14 +59,14 @@ function contextHtml(d) {
         <span class="stat-chip">工具 <b>${tools.length}</b></span>
         <span class="stat-chip">估算 <b>${Number(d.tokens) || 0}</b> tokens</span>
       </div>
-      <div class="modal-section">
-        <h3>系统提示词 · ${String(d.system_prompt || "").length} 字</h3>
+      <details class="ctx-fold" data-fold-key="prompt" open>
+        <summary><h3>系统提示词 · ${String(d.system_prompt || "").length} 字</h3></summary>
         <pre class="ctx-pre ctx-prompt">${esc(d.system_prompt || "（无系统提示词）")}</pre>
-      </div>
-      <div class="modal-section">
-        <h3>工具 · ${tools.length} 个</h3>
+      </details>
+      <details class="ctx-fold" data-fold-key="tools" open>
+        <summary><h3>工具 · ${tools.length} 个</h3></summary>
         <div class="ctx-tools">${toolHtml}</div>
-      </div>
+      </details>
       <div class="modal-section">
         <h3>当前状态与日程</h3>
         ${lifeHtml}
@@ -75,32 +79,95 @@ function contextHtml(d) {
   </div>`;
 }
 
-/* 并入记忆：把全局游标之后的聊天记录分批提炼进长期记忆。
-   消息本身保留，推进的只有全局游标；条数多时要跑一会儿，中途失败会停在失败处。 */
+/* 并入记忆：后台跑全局归档并轮询进度；限流由后端按 Retry-After 长退避，不把 429 直接甩给用户。 */
+function paintContextArchiveButton() {
+  const archiving = !!state.contextArchiving;
+  const label = archiving
+    ? (state.contextArchiveDone ? `并入中 ${state.contextArchiveDone} 条…` : "并入中…")
+    : "并入记忆";
+  qsa('[data-action="context-archive"]').forEach((btn) => {
+    btn.disabled = archiving;
+    btn.textContent = label;
+  });
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function archiveContextHistory() {
+  if (state.contextArchiving) return;
   const ok = await confirmAction("并入记忆",
-    "把全局游标之后的聊天记录提炼进长期记忆，消息本身保留。条数多时要等一会儿，中途失败会停在失败处。",
+    "把全局游标之后的聊天记录提炼进长期记忆，消息本身保留。条数多或触发模型限流时会自动等待重试，可放着让它跑完。",
     "开始并入");
   if (!ok) return;
-  const btn = qs('[data-action="context-archive"]');
-  const label = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "并入中…"; }
+  state.contextArchiving = true;
+  state.contextArchiveDone = 0;
+  paintContextArchiveButton();
   try {
-    const r = await api("/api/context/archive", { method: "POST", timeout: 5 * 60 * 1000 });
-    toast(`已并入 ${r.messages || 0} 条消息 → 入队 ${r.queued || 0} 条记忆，游标 #${r.cursor || 0}`, "success");
-    await reloadPage("context");
-    refreshShell();
+    await api("/api/context/archive/start", { method: "POST" });
+    let st = null;
+    while (true) {
+      st = await api("/api/context/archive/status");
+      state.contextArchiveDone = Number(st && st.messages) || 0;
+      if (!st || !st.running) break;
+      paintContextArchiveButton();
+      await sleep(1500);
+    }
+    if (st && st.ok) {
+      toast(`已并入 ${st.messages || 0} 条消息 → 入队 ${st.queued || 0} 条记忆`, "success");
+    } else {
+      toast((st && st.error) || "并入失败", "error");
+    }
   } catch (err) {
     toast(err.message, "error");
-    if (btn) { btn.disabled = false; btn.textContent = label; }
+  } finally {
+    state.contextArchiving = false;
+    state.contextArchiveDone = 0;
+    paintContextArchiveButton();
+    reloadPage("context");
+    refreshShell();
   }
 }
 
+/* 轮询只改时间戳时不重建 DOM：保留折叠状态、滚动位置与按钮禁用态。 */
+function contextSnapshotKey(d) {
+  const copy = Object.assign({}, d || {});
+  delete copy.ts;
+  return JSON.stringify(copy);
+}
+
 function renderContextPage(data) {
-  state.context = data || {};
-  const key = JSON.stringify(state.context);
-  if (state.contextKey === key) return;
+  const next = data || {};
+  state.context = next;
+  const boxes = qsa("[data-context-live]");
+  const key = contextSnapshotKey(next);
+  if (state.contextKey === key) {
+    boxes.forEach((box) => {
+      const ts = box.querySelector("[data-ctx-ts]");
+      if (ts) ts.textContent = next.ts || "—";
+    });
+    paintContextArchiveButton();
+    return;
+  }
   state.contextKey = key;
-  const html = contextHtml(state.context);
-  qsa("[data-context-live]").forEach((box) => { box.innerHTML = html; });
+  const folds = {};
+  let scrollTop = 0;
+  const first = boxes[0];
+  if (first) {
+    qsa("details[data-fold-key]", first).forEach((d) => {
+      folds[d.dataset.foldKey] = d.open;
+    });
+    const body = first.querySelector(".ctx-live-body");
+    if (body) scrollTop = body.scrollTop;
+  }
+  const html = contextHtml(next);
+  boxes.forEach((box) => {
+    box.innerHTML = html;
+    qsa("details[data-fold-key]", box).forEach((d) => {
+      const k = d.dataset.foldKey;
+      if (Object.prototype.hasOwnProperty.call(folds, k)) d.open = folds[k];
+    });
+    const body = box.querySelector(".ctx-live-body");
+    if (body && scrollTop) body.scrollTop = scrollTop;
+  });
+  paintContextArchiveButton();
 }

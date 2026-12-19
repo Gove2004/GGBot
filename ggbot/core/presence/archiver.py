@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from ggbot.core.config import retention_policy
 from ggbot.core.presence.context import fmt_archive
@@ -27,6 +28,11 @@ class HistoryArchiver:
         self.llm = llm
         self.memory = memory
         self._tasks: dict[str, asyncio.Task] = {}
+        self._last_error = ""
+        self._archive_progress = {
+            "running": False, "ok": True, "error": "", "batches": 0, "messages": 0,
+            "queued": 0, "cursor": 0, "started_at": 0.0, "finished_at": 0.0,
+        }
 
     # ---------- 配置现读 ----------
 
@@ -110,6 +116,7 @@ class HistoryArchiver:
         不再因为一次恰好跨群就整批变成全局事件。
         """
         tally = {"messages": len(batch), "queued": 0}
+        self._last_error = ""
         for seg in self._segments(batch):
             transcript = fmt_archive(seg)
             if not transcript:
@@ -120,6 +127,7 @@ class HistoryArchiver:
                     self.llm.extract_memories, transcript,
                     session=session_label(source_session) if source_session else "全局")
             except Exception as e:  # noqa: BLE001
+                self._last_error = f"提炼失败：{e}"
                 logger.warning("全局历史归档提炼失败 n=%d: %s", len(seg), e)
                 return None
             if not facts:
@@ -131,6 +139,7 @@ class HistoryArchiver:
             try:
                 out = await asyncio.to_thread(self.memory.commit, facts, source_session)
             except Exception as e:  # noqa: BLE001
+                self._last_error = f"写入记忆失败：{e}"
                 logger.warning("全局历史归档写入记忆失败: %s", e)
                 return None
             tally["queued"] += out.get("queued", 0)
@@ -150,44 +159,99 @@ class HistoryArchiver:
         if removed:
             logger.info("消息保留策略清理 %d 条（已归档、非待处理）", removed)
 
-    async def archive_all_global(self) -> dict:
-        """面板「并入记忆」：把全局游标之后的全部历史分批提炼进记忆。
+    def _blank_progress(self) -> dict:
+        return {"ok": True, "error": "", "batches": 0, "messages": 0,
+                "queued": 0, "cursor": self.storage.get_global_cursor(),
+                "started_at": time.time(), "finished_at": 0.0}
 
-        与满窗归档同一条提炼/写入路径，只是不受 overflow 上限约束——一直消化到没有
-        未归档的消息为止。消息本身保留（面板仍看得到时间线），推进的只有全局游标；
-        某一批失败就停在那里，已落地的批次照算，游标停在失败处。
-        """
-        out = {"ok": True, "error": "", "batches": 0, "messages": 0,
-               "queued": 0, "cursor": self.storage.get_global_cursor()}
+    async def _archive_loop(self, out: dict, progress: dict | None = None) -> dict:
+        """把游标后的全部历史分批消化；out 用同一份 dict 原地更新，
+        前端轮询与同步接口看到的是同一套计数。"""
+        size = self.batch or 64
+        before = self.storage.last_message_id_global() + 1
+        while True:
+            cursor = self.storage.get_global_cursor()
+            batch = self.storage.get_archive_batch_global(cursor, before, size)
+            if not batch:
+                break
+            res = await self._to_memory_global(batch)
+            if res is None:
+                out["ok"] = False
+                out["error"] = self._last_error or "提炼或写入失败，剩下的历史未动"
+                break
+            out["batches"] += 1
+            for key in ("messages", "queued"):
+                out[key] += res[key]
+            if progress is not None:
+                progress.update(out)
+        return out
+
+    async def archive_all_global(self) -> dict:
+        """同步版全局归档（接口/CLI 用）：把全局游标之后的全部历史分批提炼进记忆。"""
+        out = {"running": False, **self._blank_progress()}
         if self.memory is None or self.llm is None:
             return {**out, "ok": False, "error": "记忆或模型未就绪"}
         running = self._tasks.get(self.GLOBAL_KEY)
         if running is not None and not running.done():
             return {**out, "ok": False, "error": "全局归档正在运行，稍后再试"}
-        # 占住全局归档位：整库归档期间，满窗那条后台路径不该同时推同一个游标
         task = asyncio.current_task()
         self._tasks[self.GLOBAL_KEY] = task
         try:
-            size = self.batch or 64
-            before = self.storage.last_message_id_global() + 1
-            while True:
-                cursor = self.storage.get_global_cursor()
-                batch = self.storage.get_archive_batch_global(cursor, before, size)
-                if not batch:
-                    break
-                res = await self._to_memory_global(batch)
-                if res is None:
-                    out["ok"] = False
-                    out["error"] = "提炼或写入失败，剩下的历史未动"
-                    break
-                out["batches"] += 1
-                for key in ("messages", "queued"):
-                    out[key] += res[key]
+            return await self._archive_loop(out)
         finally:
             out["cursor"] = self.storage.get_global_cursor()
+            out["finished_at"] = time.time()
             if self._tasks.get(self.GLOBAL_KEY) is task:
                 self._tasks.pop(self.GLOBAL_KEY, None)
-        return out
+
+    def start_archive_all_global(self) -> dict:
+        """面板「并入记忆」：后台起一个全局归档任务并立即返回，由状态接口轮询进度。
+
+        同一时间只允许一个全局归档；已有一个在跑时直接把当前进度返回，让页面接着看。
+        """
+        if self.memory is None or self.llm is None:
+            return {**self._archive_progress, "ok": False, "error": "记忆或模型未就绪"}
+        running = self._tasks.get(self.GLOBAL_KEY)
+        if running is not None and not running.done():
+            if self._archive_progress.get("running"):
+                return {**self._archive_progress, "ok": True, "already_running": True}
+            return {**self._archive_progress, "ok": False,
+                    "error": "全局归档正在运行，稍后再试"}
+        progress = {"running": True, **self._blank_progress()}
+        self._archive_progress = progress
+        task = asyncio.create_task(self._archive_job(progress))
+        self._tasks[self.GLOBAL_KEY] = task
+
+        def _done(t: asyncio.Task) -> None:
+            if self._tasks.get(self.GLOBAL_KEY) is t:
+                self._tasks.pop(self.GLOBAL_KEY, None)
+
+        task.add_done_callback(_done)
+        return {**progress}
+
+    async def _archive_job(self, progress: dict) -> None:
+        try:
+            await self._archive_loop(progress, progress)
+        except asyncio.CancelledError:
+            progress["ok"] = False
+            progress["error"] = "归档已取消"
+            raise
+        except Exception as e:  # noqa: BLE001 - 后台任务不能悄悄死掉
+            progress["ok"] = False
+            progress["error"] = f"归档异常：{e}"
+            logger.exception("全局历史归档后台任务异常: %s", e)
+        finally:
+            progress["cursor"] = self.storage.get_global_cursor()
+            progress["running"] = False
+            progress["finished_at"] = time.time()
+
+    def archive_status(self) -> dict:
+        st = dict(self._archive_progress)
+        task = self._tasks.get(self.GLOBAL_KEY)
+        if st.get("running") and (task is None or task.done()):
+            st["running"] = False
+        st["cursor"] = self.storage.get_global_cursor()
+        return st
 
     async def cancel_all(self) -> None:
         for task in list(self._tasks.values()):
