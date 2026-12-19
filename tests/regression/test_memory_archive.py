@@ -9,7 +9,9 @@
 import asyncio
 import atexit
 import gc
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,7 +25,8 @@ from ggbot.core.storage import READ_READ, REPLY_ANSWERED, REPLY_NONE, Storage
 _STORES: list = []   # 连接每线程常驻：收尾必须显式关，Windows 才删得掉临时库
 
 
-_HERE = Path(__file__).resolve().parent
+_TMP = Path(tempfile.mkdtemp(prefix="ggbot_archive_"))
+atexit.register(shutil.rmtree, _TMP, ignore_errors=True)
 
 
 def _purge():
@@ -33,8 +36,6 @@ def _purge():
         except Exception:  # noqa: BLE001
             pass
     gc.collect()
-    for p in _HERE.glob("_archive_test*.db*"):
-        p.unlink(missing_ok=True)
 
 
 atexit.register(_purge)
@@ -153,9 +154,7 @@ CTX = {"max_history_messages": 128, "archive_batch_messages": 16,
 
 
 async def main():
-    db = Path(__file__).resolve().parent / "_archive_test.db"
-    for p in Path(__file__).resolve().parent.glob("_archive_test*.db*"):
-        p.unlink(missing_ok=True)
+    db = _TMP / "archive_test.db"
     storage = Storage(db)
     _STORES.append(storage)
     _fresh_dbs = [db]
@@ -163,7 +162,7 @@ async def main():
 
     def fresh():
         """v3.7 全局时间线跨会话：每段换一只空库，全局游标才从 0 起。"""
-        p = db.with_name(f"_archive_test_{len(_fresh_dbs)}.db")
+        p = db.with_name(f"archive_test_{len(_fresh_dbs)}.db")
         _fresh_dbs.append(p)
         st = Storage(p)
         _fresh_stores.append(st)

@@ -3,8 +3,11 @@
 覆盖 POST /api/config 的实际写入路径（Config.set_by_path + save），
 再断言 PresenceManager / VisionClient 这些常驻对象立刻反映出来。
 """
+import atexit
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,9 +21,10 @@ from ggbot.core.config import (
 from ggbot.core.outbox import Outbox
 from ggbot.core.presence import PresenceManager
 from ggbot.llm.vision import VisionClient
-from ggbot.core.config import ALLOWED_SETTINGS, RESTART_SETTINGS
 
-CFG_PATH = Path(__file__).resolve().parent / "_hotapply_config.json"
+TMP = Path(tempfile.mkdtemp(prefix="ggbot_hotapply_"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+CFG_PATH = TMP / "config.json"
 
 BASE = {
     "appid": "app-id", "appsecret": "app-secret",
@@ -43,7 +47,7 @@ BASE = {
         "reply": {"debounce_sec": 5, "debounce_max_sec": 10, "segment_gap_sec": 2},
         "backlog": {"max_scan_messages": 256, "online_max_messages": 16},
     },
-    "storage": {"temp_dir": "temp/_hotapply", "db_path": "db/_hotapply.db"},
+    "storage": {"temp_dir": str(TMP / "temp"), "db_path": str(TMP / "test.db")},
     "web": {"host": "127.0.0.1", "port": 11028, "token": "t", "log_level": "INFO"},
 }
 

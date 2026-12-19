@@ -3,9 +3,12 @@
 读走人设页的快照（GET /api/page/persona 里的 system_prompt），写走 POST /api/system-prompt；
 两边都断言 ContextBuilder.system_prompt 现读到同一份，最后检查前端接线。
 """
+import atexit
 import json
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +21,9 @@ from ggbot.core.outbox import Outbox
 from ggbot.core.presence import SYSTEM_TEMPLATE, PresenceManager
 from ggbot.web.server import create_app
 
-CFG_PATH = Path(__file__).resolve().parent / "_persona_config.json"
+TMP = Path(tempfile.mkdtemp(prefix="ggbot_persona_"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+CFG_PATH = TMP / "config.json"
 TOKEN = "persona-token"
 
 BASE = {
@@ -29,7 +34,7 @@ BASE = {
         "context": {"max_history_messages": 128, "token_budget": 2000},
     },
     "behavior": {"presence": {}, "reply": {}, "backlog": {}},
-    "storage": {"temp_dir": "temp/_persona", "db_path": "db/_persona.db"},
+    "storage": {"temp_dir": str(TMP / "temp"), "db_path": str(TMP / "test.db")},
     "web": {"host": "127.0.0.1", "port": 11029, "token": TOKEN, "log_level": "INFO"},
 }
 

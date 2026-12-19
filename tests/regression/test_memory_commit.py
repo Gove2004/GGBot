@@ -9,8 +9,11 @@
 - 只给日期（`2026-11-20`）的到期时间写入/编辑都补成当天 23:59:59；空串 = 取消到期
 """
 
+import atexit
 import logging
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +24,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.llm.memory import MemoryStore, is_expired, normalize_expires  # noqa: E402
 
-WORK = Path(__file__).resolve().parent / "_commit_test.db"
+TMP = Path(tempfile.mkdtemp(prefix="ggbot_commit_"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+WORK = TMP / "commit_test.db"
 FAILURES = []
 _CLOCK = [1_000_000_000.0]
 
