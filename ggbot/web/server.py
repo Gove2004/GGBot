@@ -4,8 +4,8 @@
 - server.py    装配：安全中间件、静态托管、首页与签名媒体，再把下面四张 router 挂上去
 - guards.py    安全层：令牌/Cookie 鉴权、按 IP 限流、跨站拦截、密钥脱敏、登录三条路由；
                Panel 还是面板伸进运行中对象的唯一一只把手（工具注册表/表情库/任务/权限）
-- readers.py   读数：GET /api/page/<name>，一进页面一次拿齐的快照
-- resources.py 资源：会话、表情素材、任务、记忆——动的是对话产生的内容
+- readers/   读数：GET /api/page/<name>，一进页面一次拿齐的快照（query/sessions/logs/datasets）
+- resources/ 资源：会话、表情素材、日程、记忆——动的是对话产生的内容（shell/emojis/schedules/memories）
 - settings.py  控制：工具启停与门槛、成员等级、配置热更新、人设——动的是行为
 
 鉴权不写在处理函数里：受保护的 router 统一挂依赖，新增一条路由自动带上门禁，

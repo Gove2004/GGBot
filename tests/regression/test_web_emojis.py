@@ -211,7 +211,7 @@ assert 'emoji-file' in events and "uploadEmoji" in events, "上传入口没接�
 assert "emojis" not in re.search(r"const PAGE_LIVE = \{[^}]*\}", refresh_js).group(0), \
     "表情页吃轮询会把用户正在编辑的描述冲掉"
 # 浏览页不该自己算向量：读走 rows()，只有工具动作与写入才用 items()
-assert "lib.rows(" in (ROOT / "ggbot" / "web" / "readers.py").read_text(encoding="utf-8")
+assert "lib.rows(" in (ROOT / "ggbot" / "web" / "readers" / "datasets.py").read_text(encoding="utf-8")
 # 「刷新」就是要立刻重扫，不是再吃一次扫目录缓存
 assert 'reloadPage("emojis", { force: "1" })' in events, "刷新按钮没走 force=1"
 static = client.get("/static/js/emojis.js")

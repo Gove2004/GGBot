@@ -212,7 +212,7 @@ ggbot/web/static/
 
 1. **`index.html`**：在对应导航分组加 `<button class="nav-item" data-page="xxx">`；在 `<main class="content">` 加 `<section id="page-xxx" class="page hidden">`，内部按三栏放 `.master-detail[data-ws="xxx"]` → `.list-pane` + `.detail-pane`。
 2. **`util.js`**：在 `PAGE_META` 加 `xxx: ["导航名", "副标题"]`。
-3. **后端 `ggbot/web/readers.py`**：在 `PAGES` 注册 `xxx: [_ds_xxx]`，实现 `_ds_xxx(p, q)` 返回这一页的整份数据。没有注册会 404「没有这一页」。
+3. **后端 `ggbot/web/readers/`**：在 `datasets.py` 实现 `_ds_xxx(p, q)` 返回这一页的整份数据，并在 `__init__.py` 的 `PAGES` 注册 `xxx: [_ds_xxx]`。没有注册会 404「没有这一页」。
 4. **新增 JS**：写 `static/js/xxx.js`，渲染逻辑挂在 `PAGE_RENDER.xxx`，必要时在 `WS_SELECT.xxx` / `WS_BACK.xxx` 里处理列表选中与返回；在 `index.html` 的脚本区按顺序引入。
 5. **`refresh.js`**：如果这一页的数据会自己变，在 `PAGE_LIVE` 加刷新间隔；否则不要加。
 6. **样式**：新组件放 `components.css` / `pages.css`；断点只进 `responsive.css`；不要在 `<style>` 或 `style=` 里写内联样式（CSP 会拦）。

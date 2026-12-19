@@ -442,13 +442,15 @@ GGBot/
 │   ├── media/           #   富媒体（send_voice）
 │   │   └── audio/       #     send_voice：config.json（MiMo key）+ voice_ref.wav（参考音频）
 │   ├── life/            #   diary_at / diary_write（预写日记读取与改写；由 life.* 统一控制，无独立 config.json）
-│   ├── schedule/        #   schedule_add / schedule_self / schedule_list / schedule_del + _rule.py（when 与周期规则的唯一实现）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
+│   ├── schedule/        #   schedule_add / schedule_self / schedule_list / schedule_del（schedule.py 只放 schema 壳）+ _engine.py（增删查/巡检/清理引擎）+ _rule.py（when 与周期规则的唯一实现）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
 │   ├── kvdb/            #   kv_set / kv_get / kv_list / kv_del + _kv_store.py + config.json（每会话键数与长度上限、列表截断）+ kv.db（按键值库，gitignored）
 │   ├── web/             #   search / fetch：web.py 只留两个 Tool 壳，实现按域拆 _ssrf / _html / _fetch / _browser / _search / _quota（下划线开头不被工具发现扫到）+ config.json（元宝 api_key / mode / 每日次数 / 抓取上限）+ search_usage.json（当天用了几次，gitignored）
 │   ├── email/           #   send_email + config.json（SMTP 账号 / 收件人白名单）
 │   └── admin/           #   admin_manage（L5：按昵称 / 4 位 id 授予或收回等级）
+├── tool/_engine/        # 工具内部引擎（_ 开头不被插件发现）：executor.py 执行与鉴权 / runner.py agent 循环
 ├── temp/                # 富媒体附件临时落地 + 日志 + Tool 运行产物（temp/tool/<name>/；默认 24h 清理，gitignored）
 ├── requirements.txt
+├── docs/architecture.md # 分层依赖、模块拆分约定与架构守卫（tests/regression/test_architecture.py）
 ├── main.py              # 入口
 ├── README.md            # 使用说明（本文件）
 ├── MEMORY.md            # 设计决策与踩坑记录（分档 README，只记「为什么这么定」）
@@ -465,9 +467,18 @@ GGBot/
 ├── .github/workflows/
 │   └── deploy.yml       # push master → rsync（跳过密钥与运行时数据）→ ssh 跑 deploy_server.sh
 ├── ggbot/
-│   ├── cli.py            # 运维 CLI（python -m ggbot.cli stats|sessions|context|clear|reset-chat|memory|schedule）
+│   ├── paths.py          # BASE_DIR 等项目路径常量（最底层，不依赖任何内部模块）
+│   ├── cli/              # 运维 CLI 包（python -m ggbot.cli stats|sessions|context|clear|reset-chat|memory|schedule）
+│   │   ├── __init__.py   #   main() 命令分派 + 对外再导出
+│   │   ├── __main__.py   #   python -m 入口（UTF-8 输出）
+│   │   ├── parser.py     #   argparse 命令树
+│   │   ├── system.py     #   stats / sessions / context / clear / reset-chat
+│   │   ├── memory.py     #   memory list/search/add/edit/delete/purge/merge
+│   │   └── schedules.py  #   schedule list/show/cancel/delete/purge/sweep
 │   ├── core/             # 核心业务
-│   │   ├── config.py     #   配置加载（纯配置文件驱动 + Web 热更新）
+│   │   ├── config.py     #   配置加载/保存/访问 + 再导出配置契约（纯配置文件驱动 + Web 热更新）
+│   │   ├── config_schema.py  # 白名单 / 模型字段 / 默认值补全 / 类型校验 / 保留策略（纯函数）
+│   │   ├── config_resolve.py # 四个模型角色与记忆参数的派生解析（继承/降级/默认值）
 │   │   ├── auth.py       #   发送者等级解析 / 成员列表
 │   │   ├── storage.py    #   SQLite 组合入口：连接管理 + 跨域 reset/stats + 把各域 DAO 组合成 Storage（一次操作一个连接，用完即关）
 │   │   ├── storage_meta.py   #   表结构 SCHEMA、状态常量与纯函数 helpers（各域 DAO 共享，不碰 sqlite3）
@@ -489,14 +500,13 @@ GGBot/
 │   │   ├── models.py     #   ModelSet：从 config.models 解析 chat / aux / embedding
 │   │   ├── llm.py        #   主聊天客户端（重试 / usage / 延迟）与辅助模型 _aux_chat
 │   │   ├── vision.py     #   识图（图片→文字描述，缺省沿用 chat 端点）
-│   │   ├── memory.py     #   记忆（两类：人物档案/事件；限速队列 + 取代判定 + LLM 合并 + 关键词降级）
+│   │   ├── memory/       #   记忆子系统（包）：rules 纯规则 / retrieval 嵌入检索 / write 写入取代 / merge 相似簇与 LLM 合并 / queue 限速 worker / panel 展示 / store 门面
 │   │   ├── tokens.py     #   token 估算（叶子模块，不依赖本包其它模块）
 │   │   ├── usage.py      #   usage 解析 / 会话标签（叶子模块）
 │   │   └── memory_types.py  # 记忆类别契约（叶子模块）
 │   ├── prompts/          # 提示词文案层：identity / schedule / context / memory / vision / tools（只放文案常量）
 │   ├── migrations/       # 一次性迁移系统：runner/context + versions/（配置对齐、记忆身份、工具目录搬迁、费用配置移除）
-│   ├── qq/
-│   │   └── bot.py        #   QQ 网关（botpy 连接 / 事件解析 / 富媒体落地）
+│   ├── qq/               # QQ 网关：bot.py 生命周期与事件，message 纯解析、inbound 入站、media 附件、send 出站
 │   ├── util/
 │   │   ├── logging_setup.py  # 日志系统（四列格式 / 文件轮转 / 面板 tail）
 │   │   ├── media.py          #   本地媒体 HMAC 签名 URL（/media/<exp>/<sig>/<rel>）
@@ -504,9 +514,11 @@ GGBot/
 │   │   └── session.py        # 会话显示标签（场景 + #4 位 openid）
 │   └── web/              # 控制面板
 │       ├── server.py     #   装配：创建 Panel、挂四张 router、安全响应头中间件、静态托管 + 签名媒体路由（不内嵌前端）
-│       ├── guards.py     #   安全层：Cookie 鉴权 / IP 限流 / 登录失败计数 / CSP 与令牌脱敏，以及面板握着的运行对象 `Panel`
-│       ├── readers.py    #   读数层：`GET /api/page/<name>` 与 `PAGES` 表、各页 `_ds_*` 装载函数、各页窗口默认值
-│       ├── resources.py  #   内容侧写：会话 / 表情 / 日程 / 记忆的增删改
+│       ├── guards.py     #   安全层门面（再导出 security / panel，保持旧导入面）
+│       ├── security.py   #   安全原语：Cookie 签名 / CSP 与响应头 / 令牌脱敏 / 同源判定 / 进程内存读数
+│       ├── panel.py      #   面板把手 Panel（鉴权/限流/环境摘要/运行对象）+ 门禁依赖 protected_router + 登录三条路由
+│       ├── readers/      #   读数层包：__init__ 路由表 PAGES 与 page_data；query/sessions/logs/datasets 分域 loader
+│       ├── resources/    #   内容侧写包：shell（外壳/会话）/ emojis / schedules / memories 按资源域拆子路由
 │       ├── settings.py   #   控制侧写：设置白名单热更新、人设、成员等级、工具开关与门槛
 │       └── static/       #   前端（经 /static 托管，改完即热加载；已按页拆成多文件，不再是三个大文件）
 │           ├── index.html

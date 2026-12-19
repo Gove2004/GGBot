@@ -10,6 +10,7 @@ config.json 实际结构（与文件保持一致）：
 - behavior / storage / web
 
 配置字段以当前模板为准；缺键在启动时补齐默认值，不保留旧版结构的运行期兼容。
+契约与纯函数在 config_schema.py，派生参数解析在 config_resolve.py，本文件只负责加载/保存与访问。
 """
 
 from __future__ import annotations
@@ -21,181 +22,21 @@ import shutil
 import threading
 from pathlib import Path
 
+from ggbot.core.config_resolve import (
+    resolve_aux, resolve_embedding, resolve_memory, resolve_vision,
+)
+# 再导出：调用方与测试仍从 ggbot.core.config 取这些名字
+from ggbot.core.config_schema import (  # noqa: F401
+    ALLOWED_SETTINGS, DEFAULT_AUX, DEFAULT_EMBEDDING, DEFAULT_VISION,
+    MODEL_FIELDS, MODEL_PROVIDERS, RESTART_SETTINGS, SECRET_KEYS,
+    SYSTEM_PROMPT_MAX_CHARS, _INVALID, _as_number, coerce_setting,
+    fill_defaults, retention_policy,
+)
+
+from ggbot.paths import BASE_DIR
+
 logger = logging.getLogger("ggbot.config")
-
-from ggbot.prompts.vision import DEFAULT_VISION_PROMPT
-
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
 EXAMPLE_NAME = "config.example.json"
-
-# 允许热更新的配置路径（其余只读，避免误改关键结构）。
-# 这份名单是「config.json 里哪些键可以被外部改写」的契约，跟配置本身同源，
-# 不放在面板层是因为 CLI 和测试也要问同一个问题，而面板只是使用者之一。
-ALLOWED_SETTINGS = [
-    "models.chat.request.temperature",
-    "models.chat.request.top_p",
-    "models.chat.request.max_tokens",
-    "models.chat.request.thinking",
-    "models.chat.request.stop",
-    "behavior.presence.mode",
-    "behavior.presence.start_online",
-    "behavior.presence.online_duration_sec",
-    "behavior.presence.offline_interval_sec",
-    "behavior.presence.wake_on_at_message",
-    "behavior.presence.wake_on_c2c",
-    "behavior.presence.wake_on_private",
-    "behavior.presence.wake_interval_min",
-    "behavior.presence.online_window_min",
-    "behavior.presence.online_extend_per_turn_min",
-    "behavior.presence.online_max_min",
-    "behavior.presence.session_turn_gap_min_sec",
-    "behavior.presence.session_turn_gap_max_sec",
-    "behavior.presence.max_unread_per_turn",
-    "behavior.presence.reply_gate_enabled",
-    "behavior.presence.stale_min",
-    "behavior.presence.renew_on_reply",
-    "behavior.presence.renew_per_reply_sec",
-    "behavior.presence.renew_max_sec",
-    "behavior.presence.proactive_enabled",
-    "behavior.presence.proactive_per_minute",
-    "behavior.presence.proactive_per_day",
-    "behavior.presence.self_names",
-    "behavior.presence.wake_on_name",
-    "behavior.reply.segment_gap_sec",
-    "behavior.reply.max_segments",
-    "behavior.reply.debounce_sec",
-    "behavior.reply.debounce_max_sec",
-    "behavior.backlog.max_scan_messages",
-    "behavior.backlog.online_max_messages",
-    "models.chat.context.max_history_messages",
-    "models.chat.context.history_slide_ratio",
-    "models.chat.context.token_budget",
-    "models.chat.context.archive_overflow_messages",
-    "models.chat.context.archive_batch_messages",
-    "models.chat.context.archive_enabled",
-    "life.enabled",
-    "life.role",
-        "models.vision.enabled",
-    "models.vision.thinking",
-    "models.vision.prompt",
-    "models.vision.max_chars",
-    "models.vision.max_tokens",
-    "models.vision.timeout_sec",
-    "web.log_level",
-]
-
-# 白名单里仍需重启才生效的项：建连参数在进程启动时固定（面板据此打「需重启」标记）
-RESTART_SETTINGS = [
-    "models.vision.timeout_sec",
-]
-
-# 模型连接字段：不进 ALLOWED_SETTINGS（其中含 api_key），由专用模型接口 + 面板模型卡片处理。
-# chat 的连接改动一律需重启；aux/vision/embedding 也一样，只有行为参数是热更新。
-MODEL_FIELDS = {
-    "chat": ("provider", "base_url", "api_key", "model"),
-    "aux": ("enabled", "provider", "base_url", "api_key", "model"),
-    "vision": ("provider", "base_url", "api_key", "model"),
-    "embedding": ("enabled", "provider", "base_url", "api_key", "model", "batch_size"),
-}
-MODEL_PROVIDERS = ("", "openai", "openai-compatible")
-
-DEFAULT_AUX = {
-    "enabled": True,
-    "provider": "openai",
-    "base_url": "",
-    "api_key": "",
-    "model": "",
-    "request": {},
-}
-DEFAULT_VISION = {
-    "enabled": True,
-    "provider": "openai",
-    "base_url": "",
-    "api_key": "",
-    "model": "",
-    "thinking": "",
-    "prompt": DEFAULT_VISION_PROMPT,
-    "max_chars": 240,
-    "max_tokens": 200,
-    "timeout_sec": 30,
-}
-DEFAULT_EMBEDDING = {
-    "enabled": True,
-    "provider": "",
-    "base_url": "",
-    "api_key": "",
-    "model": "",
-    "batch_size": 32,
-}
-
-# 密钥字段：任何对外回执（面板、CLI）都要先按这些键名脱敏
-SECRET_KEYS = ("api_key", "secret", "appsecret", "token", "auth_code", "password")
-
-# 系统提示词（人设）的字数上限：内置默认约 2.6k 字，留出重写和加设定的余量
-SYSTEM_PROMPT_MAX_CHARS = 20000
-
-_INVALID = object()
-
-
-def _as_number(cast, value):
-    if isinstance(value, bool):
-        return _INVALID
-    try:
-        return cast(value)
-    except (TypeError, ValueError):
-        return _INVALID
-
-
-def coerce_setting(current, value):
-    """按当前配置的类型校验/转换；不合法返回 _INVALID。
-
-    数值一律不接受负值：白名单里全是时长、条数、概率与比例，负数没有对应语义，
-    而写进去的代价是运行期才炸（比如负的在线时长）。
-    """
-    if isinstance(current, bool):
-        if isinstance(value, bool):
-            out = value
-        elif isinstance(value, str) and value.lower() in ("true", "false"):
-            out = value.lower() == "true"
-        else:
-            out = _INVALID
-    elif isinstance(current, float):
-        out = _as_number(float, value)
-    elif isinstance(current, int):
-        out = _as_number(int, value)
-    elif isinstance(current, list):
-        # 列表型键（models.chat.request.stop）：只接受字符串列表。
-        # 否则一个字符串会被消费方当数组逐字符迭代，静默算出错误结果。
-        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-            out = _INVALID
-        else:
-            out = list(value)
-    elif isinstance(current, str):
-        out = str(value)
-    else:
-        out = value
-    if isinstance(out, (int, float)) and not isinstance(out, bool) and out < 0:
-        return _INVALID
-    return out
-
-
-
-def retention_policy(cfg) -> dict:
-    """消息保留策略（storage.*）：0 表示关闭，只清理已归档且非待处理的消息。
-
-    做成独立函数而不是 Config 属性：入口与归档器都要用，测试里的轻量 cfg
-    也能直接喂进来（没有 storage 段就按全关处理）。
-    """
-    sc = getattr(cfg, "storage_cfg", None) or {}
-
-    def _n(key: str) -> int:
-        try:
-            return max(0, int(sc.get(key, 0) or 0))
-        except (TypeError, ValueError):
-            return 0
-
-    return {"keep_days": _n("message_retention_days"),
-            "max_messages": _n("max_messages")}
 
 
 class Config:
@@ -235,99 +76,9 @@ class Config:
         }
 
     def _ensure_defaults(self) -> bool:
-        """按当前模板补齐缺失键；不转换旧版字段（旧版升级由一次性迁移脚本完成）。"""
-        changed = False
+        return fill_defaults(self.data)
 
-        def fill(section: dict, defaults: dict) -> None:
-            nonlocal changed
-            for key, value in defaults.items():
-                if key not in section:
-                    section[key] = value
-                    changed = True
-
-        models = self.data.get("models")
-        if not isinstance(models, dict):
-            models = self.data["models"] = {}
-            changed = True
-
-        chat = models.setdefault("chat", {})
-        if not isinstance(chat, dict):
-            chat = models["chat"] = {}
-            changed = True
-        fill(chat, {"provider": "openai", "base_url": "", "api_key": "", "model": "",
-                    "system_prompt": "", "request": {}, "context": {}})
-        context = chat.setdefault("context", {})
-        if not isinstance(context, dict):
-            context = chat["context"] = {}
-            changed = True
-        for key, default in (("history_slide_ratio", 0.5),
-                             ("archive_overflow_messages", 512)):
-            if key not in context:
-                context[key] = default
-                changed = True
-
-        vision = models.setdefault("vision", {})
-        if not isinstance(vision, dict):
-            vision = models["vision"] = {}
-            changed = True
-        fill(vision, DEFAULT_VISION)
-
-        embedding = models.setdefault("embedding", {})
-        if not isinstance(embedding, dict):
-            embedding = models["embedding"] = {}
-            changed = True
-        fill(embedding, DEFAULT_EMBEDDING)
-
-        aux = models.setdefault("aux", {})
-        if not isinstance(aux, dict):
-            aux = models["aux"] = {}
-            changed = True
-        fill(aux, DEFAULT_AUX)
-
-        self.data["models"] = models
-
-        mem = self.data.get("memory")
-        if not isinstance(mem, dict):
-            self.data["memory"] = {"reconcile": True}
-            changed = True
-        elif "reconcile" not in mem:
-            mem["reconcile"] = True
-            changed = True
-        if "life" not in self.data:
-            self.data["life"] = {
-                "enabled": True,
-                "role": "neutral",
-            }
-            changed = True
-        # 消息保留策略默认全关：存量配置只补键不改变行为，用户显式改大才清理
-        storage = self.data.setdefault("storage", {})
-        for key in ("message_retention_days", "max_messages"):
-            if key not in storage:
-                storage[key] = 0
-                changed = True
-        # 主动发送闸门三键：outbox 一直在读（带默认值），但旧配置与模板里曾缺项，
-        # 面板也改不了；补齐让模板成为唯一真相，存量配置下次启动自动带上
-        presence = self.data.setdefault("behavior", {}).setdefault("presence", {})
-        for key, default in (("proactive_enabled", True),
-                             ("proactive_per_minute", 20),
-                             ("proactive_per_day", 0),
-                             ("self_names", "童心然"),
-                             ("wake_on_name", True),
-                             ("mode", "window"),
-                             ("wake_on_private", True),
-                             ("wake_interval_min", 60),
-                             ("online_window_min", 1),
-                             ("online_extend_per_turn_min", 1),
-                             ("online_max_min", 60),
-                             ("session_turn_gap_min_sec", 5),
-                             ("session_turn_gap_max_sec", 10),
-                             ("max_unread_per_turn", 30),
-                             ("reply_gate_enabled", True),
-                             ("stale_min", 120)):
-            if key not in presence:
-                presence[key] = default
-                changed = True
-        return changed
+    # ---------- 模型与行为派生 ----------
 
     @property
     def llm(self) -> dict:
@@ -350,110 +101,19 @@ class Config:
 
     @property
     def embedding(self) -> dict:
-        """向量化配置（仅读 config.json，项目靠配置文件驱动，无环境变量覆盖）。
-
-        api_key / base_url / model 任一缺失或 enabled=false 时视为未启用，
-        记忆改用关键词检索，不影响启动。
-        """
-        emb = (self.data.get("models") or {}).get("embedding") or {}
-        base_url = str(emb.get("base_url", "") or "").strip()
-        model = str(emb.get("model", "") or "").strip()
-        api_key = str(emb.get("api_key", "") or "").strip()
-        try:
-            batch_size = max(1, int(emb.get("batch_size", 32)))
-        except (TypeError, ValueError):
-            # 手改配置写成 "32条" / null 不该让启动直接崩，回默认批次
-            batch_size = 32
-        return {
-            "provider": str(emb.get("provider", "") or "").strip(),
-            "base_url": base_url,
-            "model": model,
-            "api_key": api_key,
-            "batch_size": batch_size,
-            "enabled": bool(emb.get("enabled", True)) and bool(base_url and model and api_key),
-        }
+        return resolve_embedding(self.data)
 
     @property
     def aux(self) -> dict | None:
-        """辅助聊天模型：记忆提炼/合并等后台任务使用。
-
-        返回解析后的完整连接配置；以下情况返回 None（调用方回退主模型）：
-        - enabled=false；
-        - 整个 aux 段没有任何显式内容（连接、request 都空）；
-        - 继承主模型后仍缺 base_url / api_key / model。
-        """
-        a = (self.data.get("models") or {}).get("aux") or {}
-        if not isinstance(a, dict) or a.get("enabled") is False:
-            return None
-        chat = self.llm or {}
-        explicit = any(str(a.get(k) or "").strip()
-                       for k in ("base_url", "api_key", "model"))
-        explicit = explicit or bool(a.get("request"))
-        if not explicit:
-            return None
-
-        merged = {
-            "provider": str(a.get("provider") or chat.get("provider") or "openai").strip(),
-            "base_url": str(a.get("base_url") or chat.get("base_url") or "").strip(),
-            "api_key": str(a.get("api_key") or chat.get("api_key") or "").strip(),
-            "model": str(a.get("model") or chat.get("model") or "").strip(),
-        }
-        if not all(merged[k] for k in ("base_url", "api_key", "model")):
-            logger.warning("辅助模型继承主模型后仍不完整，回退主模型")
-            return None
-        for key in ("request",):
-            base = chat.get(key) if isinstance(chat.get(key), dict) else {}
-            extra = a.get(key) if isinstance(a.get(key), dict) else {}
-            merged[key] = {**base, **extra}
-        return merged
+        return resolve_aux(self.data)
 
     @property
     def memory(self) -> dict:
-        """记忆层参数：只有写入时的取代判定（reconcile）。读取处每次现读，改了不用重启。
-
-        记忆没有容量上限，也不做命中强化与到期淡出；到期只认条目自己的 expires_at。"""
-        m = self.data.get("memory", {}) or {}
-        return {"reconcile": bool(m.get("reconcile", True))}
+        return resolve_memory(self.data)
 
     @property
     def vision(self) -> dict:
-        """识图配置：base_url / api_key / model 留空时沿用 llm 段（同一厂商直接可用）。
-
-        thinking 不参与沿用：与对话同厂商且未显式配置时固定 disabled。
-        """
-        v = (self.data.get("models") or {}).get("vision") or {}
-        llm = self.llm or {}
-
-        def pick(key: str) -> str:
-            return str(v.get(key) or llm.get(key) or "").strip()
-
-        def integer(key: str, default: int) -> int:
-            try:
-                value = int(v.get(key, default))
-            except (TypeError, ValueError):
-                return default
-            return value if value > 0 else default
-
-        base_url, api_key, model = pick("base_url"), pick("api_key"), pick("model")
-        thinking = str(v.get("thinking") or "").strip()
-        same_endpoint = base_url.rstrip("/") == str(llm.get("base_url") or "").rstrip("/")
-        if not thinking and same_endpoint:
-            # 识图只要一句话，思考是纯亏：flash 这类推理模型会把 max_tokens 全花在思考上、
-            # 正文返空（线上实测）。所以同厂商时固定禁用，不跟随对话的 thinking——
-            # 对话开思考是对话的事，不该顺手把识图弄坏。显式写了 enabled 仍照办。
-            thinking = "disabled"
-        return {
-            "enabled": bool(v.get("enabled", True)) and bool(base_url and api_key and model),
-            "base_url": base_url,
-            "api_key": api_key,
-            "model": model,
-            "thinking": thinking,
-            "provider": str(v.get("provider") or llm.get("provider") or "openai").strip(),
-            "prompt": str(v.get("prompt") or DEFAULT_VISION_PROMPT),
-            "max_chars": integer("max_chars", 240),
-            "max_tokens": integer("max_tokens", 200),
-            "timeout_sec": integer("timeout_sec", 30),
-        }
+        return resolve_vision(self.data)
 
     @property
     def context(self) -> dict:
@@ -476,6 +136,8 @@ class Config:
     @property
     def backlog(self) -> dict:
         return self.behavior.get("backlog", {})
+
+    # ---------- 路径 ----------
 
     @property
     def temp_dir(self) -> Path:
@@ -524,6 +186,8 @@ class Config:
     @property
     def log_file(self) -> Path:
         return self.logs_dir / "ggbot.log"
+
+    # ---------- 读写入口 ----------
 
     def get_by_path(self, dotted: str):
         """按 'a.b.c' 读取嵌套配置。"""

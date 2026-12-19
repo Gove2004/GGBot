@@ -134,7 +134,7 @@ def sign_path(cfg, path: Path | str, ttl: int = DEFAULT_TTL) -> str | None:
         return None
     p = Path(path)
     if not p.is_absolute():
-        from ggbot.core.config import BASE_DIR
+        from ggbot.paths import BASE_DIR
 
         p = BASE_DIR / p
     try:

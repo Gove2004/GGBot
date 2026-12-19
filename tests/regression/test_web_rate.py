@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from fastapi.testclient import TestClient
 
-from ggbot.web import guards, server
+from ggbot.web import security, server
 
 
 class Cfg:
@@ -38,8 +38,8 @@ def make_app():
 
 
 def test_api_window():
-    old_limit = guards.API_RATE_LIMIT
-    guards.API_RATE_LIMIT = 5
+    old_limit = security.API_RATE_LIMIT
+    security.API_RATE_LIMIT = 5
     try:
         client = TestClient(make_app())
         codes = [client.get("/api/auth").status_code for _ in range(6)]
@@ -49,13 +49,13 @@ def test_api_window():
         assert resp.headers.get("retry-after"), resp.headers
         assert "Content-Security-Policy" in resp.headers
     finally:
-        guards.API_RATE_LIMIT = old_limit
+        security.API_RATE_LIMIT = old_limit
     print("[PASS] api_window")
 
 
 def test_login_lock():
-    old_fails = guards.LOGIN_MAX_FAILS
-    guards.LOGIN_MAX_FAILS = 3
+    old_fails = security.LOGIN_MAX_FAILS
+    security.LOGIN_MAX_FAILS = 3
     try:
         client = TestClient(make_app())
         codes = [client.post("/api/login", json={"token": "bad"}).status_code for _ in range(4)]
@@ -65,7 +65,7 @@ def test_login_lock():
         assert resp.status_code == 429
         assert resp.headers.get("retry-after")
     finally:
-        guards.LOGIN_MAX_FAILS = old_fails
+        security.LOGIN_MAX_FAILS = old_fails
     print("[PASS] login_lock")
 
 

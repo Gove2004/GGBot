@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 ROOT = Path(__file__).resolve().parents[2]
 CATEGORIES = {"core", "memory", "media", "emoji", "life", "schedule", "kvdb", "web", "email",
-              "admin", "base", "__init__"}
+              "admin", "base", "__init__", "_engine"}
 RETIRED = ("tool.remind", "tool.remind.remind", "tool.mail", "tool.fs", "tool.media.emoji", "tool.media.sticker",
            "tool.memory.context", "tool.chat", "tool.knowledge", "tool.send_text",
            "tool.task", "tool.task.task", "tool.task._rule")

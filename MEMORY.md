@@ -582,7 +582,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 ## 面板（web）
 
-- **后端按「门面 / 安全 / 读数 / 内容 / 控制」拆成五个模块，`server.py` 只剩装配。** `server.py`（建 app、挂 router、安全头中间件、静态托管与签名媒体）+ `guards.py`（`Panel` 与鉴权、限流、登录计数、CSP、密钥脱敏）+ `readers.py`（`GET /api/page/<name>`、`PAGES`、`_ds_*` 与各页窗口默认值）+ `resources.py`（会话/表情/任务/记忆的写）+ `settings.py`（设置热更新、人设、成员等级、工具开关与门槛）。
+- **后端按「门面 / 安全 / 读数 / 内容 / 控制」拆块，`server.py` 只剩装配。** `server.py`（建 app、挂 router、安全头中间件、静态托管与签名媒体）+ `guards.py`（门面，再导出 `security.py` 的响应头/脱敏/同源/Cookie 签名与 `panel.py` 的 `Panel` 把手、限流、登录三条路由）+ `readers/` 包（`__init__.py` 的 `GET /api/page/<name>` 与 `PAGES`；`query` / `sessions` / `logs` / `datasets` 分域 loader）+ `resources/` 包（`shell` / `emojis` / `schedules` / `memories` 子路由摊平汇总）+ `settings.py`（设置热更新、人设、成员等级、工具开关与门槛）。整体分层与拆分约定见 `docs/architecture.md`，`tests/regression/test_architecture.py` 守卫依赖方向与 500 行上限。
   → 拆之前 `create_app` 一个函数 807 行、28 个内嵌路由，是全仓最长函数的七倍；不是「文件大不好读」，是每加一个接口都要在同一个函数里找位置，而 24 个接口各自手写一次 `_auth(request, x_token)`——漏写这一行的接口不会报错，只会安静地对全世界开放。
   改动时注意：① **新接口别再自己调鉴权**，`readers`/`resources`/`settings` 三张 router 由 `guards.protected_router()` 带了依赖，登录那三条挂在 `guards.open_router` 上；副作用是没登录的畸形请求现在先 401、不再先 422（依赖比 body 校验先跑）。② 限流阈值必须在**调用时**读 `guards` 的模块级常量（`API_RATE_LIMIT` / `LOGIN_MAX_FAILS`），别改成默认参数或局部常量绑死，`tests/regression/test_web_rate.py` 靠 monkeypatch 这两个名字测限流。③ FastAPI 0.162 的 `include_router` 存的是 `_IncludedRouter` 壳，`app.routes` 拿不到真 `APIRoute`；凡是要扫「面板有哪些路由」的测试都得走 `tests/regression/test_web_page.py` 里的 `route_list()` 拆壳，不然只看得见首页和媒体两条。④ `create_app(cfg, storage, memory, presence)` 与 `start_web` 的签名没动，`main.py` 和十三份 web 测试因此不用跟着改。
 
@@ -646,8 +646,8 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   ② 只有会自己变的页面挂定时器（`PAGE_LIVE`：仪表盘与任务 5s、日志 1s），其余进出才拉；③ 编辑器页不吃自动重载靠 `PAGE_HOLD`，
   带 params 的调用（刷新按钮、写完回读、人设页的「重载」）是明确要拉的，绕过这条限制；④ 写操作照旧按资源走，改完调 `reloadPage()`，
   不要在模块里自己拼「该刷哪几块」；⑤ **新增一页要同时动六处**（`index.html` 的 section、`index.html` 里挂进某一组的 nav 按钮、
-  `util.js` 的 `PAGE_META`、`readers.py` 的 `_ds_*` 装载函数、`readers.py` 的 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；要自动刷新再补 `PAGE_LIVE`，页面上有筛选控件再补 `PAGE_PARAMS`。
-- **面板不留第二份手写数：这些契约量只在 Python 一处，页面从回包里渲染。** 类别有哪几种、叫什么（`KIND_LABELS`）归 `ggbot/llm/memory_types.py`（`kind_of` 兜底，库里那一列仍叫 `type`；重要度/星级系统已移除，不再有 `importance_min/max`）；类别/归属不上屏；等级每档叫什么、上限到哪档、最高档叫什么归 `ggbot/core/auth.py`（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`，`readers.py` 的 `level_contract()` 是唯一出口，挂在 `page/tools` 与 `page/permissions` 的 `levels` 上，两页必须逐字节相等——工具页可能先于权限页打开，所以谁都得自己带）；人设最长多少字与设置白名单归 `ggbot/core/config.py`（`SYSTEM_PROMPT_MAX_CHARS` / `ALLOWED_SETTINGS` / `Config.apply_setting`）；`tool/admin/permissions.py` 的 `_default_level` 因为拿不到 `Permissions` 实例，自己读了同一条 `permissions.default_level`，但兜底数字只有 `DEFAULT_LEVEL` 一份；一页一次读多少行归 `ggbot/web/readers.py`（`LOG_LINES_DEFAULT` 等，前端不再传 `lines`，记忆页不再传 `limit`）。
+  `util.js` 的 `PAGE_META`、`readers/datasets.py` 的 `_ds_*` 装载函数、`readers/__init__.py` 的 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；要自动刷新再补 `PAGE_LIVE`，页面上有筛选控件再补 `PAGE_PARAMS`。
+- **面板不留第二份手写数：这些契约量只在 Python 一处，页面从回包里渲染。** 类别有哪几种、叫什么（`KIND_LABELS`）归 `ggbot/llm/memory_types.py`（`kind_of` 兜底，库里那一列仍叫 `type`；重要度/星级系统已移除，不再有 `importance_min/max`）；类别/归属不上屏；等级每档叫什么、上限到哪档、最高档叫什么归 `ggbot/core/auth.py`（`LEVEL_NAMES` / `LEVEL_MAX` / `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` / `DEFAULT_LEVEL`，`readers/query.py` 的 `level_contract()` 是唯一出口，挂在 `page/tools` 与 `page/permissions` 的 `levels` 上，两页必须逐字节相等——工具页可能先于权限页打开，所以谁都得自己带）；人设最长多少字与设置白名单归 `ggbot/core/config.py`（`SYSTEM_PROMPT_MAX_CHARS` / `ALLOWED_SETTINGS` / `Config.apply_setting`）；`tool/admin/permissions.py` 的 `_default_level` 因为拿不到 `Permissions` 实例，自己读了同一条 `permissions.default_level`，但兜底数字只有 `DEFAULT_LEVEL` 一份；一页一次读多少行归 `ggbot/web/readers/logs.py`（`LOG_LINES_DEFAULT` 等，前端不再传 `lines`，记忆页不再传 `limit`）。
   → 前端原来抄了第二遍（`personaMax = 20000`、`L0..L5` 的名字、六个 `<option value="n">★</option>`、类别的中文叫法、`lines: "400"`）：后端改白名单或等级口径时面板不会报错，只会安静地显示一份过期的数——这类 bug 看不见；改成"从契约生成"之后退化成一屏空白，看得见才不会漏。`admin_manage` 的口语表与它发给模型的等级说明、`help` 的档位数与「6 为永久锁」那句、CLI 的 `--kind` choices、`memory_add` 的 schema enum、400 提示语也一起从同一份常量拼，不再各写一遍。
   改动时注意：① 加一类记忆或改档位只动那一处所有者，面板与 CLI 自然跟上；② `index.html` 的等级下拉必须是空的 `<select>`，选项由那一页的渲染函数生成（`levelOptions`）；③ 契约缺席时前端显示空而不是兜底值——`state.levelNames` 不留兜底名字，`levelLabel()` 拿不到名字就只画 `L几`；④ 新增手写的中文档位名会被 `tests/regression/test_single_source.py` 的静态扫描挡下（扫的是 `index.html` + `js/*.js` + `tool/admin/permissions.py`；注释里举例可以写，扫描先去注释）。
 - **记忆页表头显示限速队列状态（不再有上限/临界提示，2026-12-19）**：`queue_stats()` 给 `pending / failed / last_at / interval_sec`；`memory.js` 在表头拼「共 N 条 · 整理队列 N 条 · 失败 N 条 · 上次处理 HH:MM:SS」。旧的 `limits` / `usage` / `mem-cap` / `memory-sweep` 已随上限与遗忘扫描一起删除（仪表盘 `env` 也不再下发 `memory_limit`）。
@@ -689,7 +689,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 用户要求「不要全堆在三个文件」，而拆分的唯一风险就是漏引/错序——`tests/regression/test_web_task.py` 里那半截
   就是守这个的：引用的文件必须存在、`js/` 与 `css/` 里不许有没被引用的文件、首尾顺序钉死（`task.js` 排在 `refresh.js` 之前，页面自己也要在 nav 里登记）。
   改动时注意：**新增一页要动的就是上面那条读模型列出的六处**（`index.html` 的 section 与 nav、`util.js` 的 `PAGE_META`、
-  `readers.py` 的 `_ds_*` 与 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；
+  `readers/datasets.py` 的 `_ds_*` 与 `readers/__init__.py` 的 `PAGES`、`refresh.js` 的 `PAGE_RENDER`），少一处就是点了没反应或画成空白页；
   `nav.js` 的 `switchPage` 不再按页面分支取数（只管 `reloadPage(name)`），要自动刷新再补 `PAGE_LIVE`、有筛选控件再补 `PAGE_PARAMS`。
   例外是"编辑器页"：「人设」不进 `PAGE_LIVE`，编辑中还由 `PAGE_HOLD` 暂缓自动重载，只有带 params 的调用（「重载」按钮 `{ force: "1" }`）绕得过——
   否则轮询会把用户正在敲的字冲掉；`tests/regression/test_web_persona.py` 把"poll.js 与 PAGE_LIVE 里不许出现 persona"钉成了断言。
@@ -763,6 +763,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] llm_chat          # LLM 真实调用（实测 DeepSeek deepseek-flash，thinking=disabled 生效）
 [PASS] tool_layout       # 根目录 tool/ 按分类包自动发现（core/admin/memory/media/emoji/task/kvdb/web/email 九个分类、共 21 个工具）+ 嵌套数据目录（media/audio、media/generate）+ config-less 工具 toggle 生效 + 正文通道不在 registry 里 + task 三件套与 kvdb 四件套各共享一份 config（附属工具不可单独启停）+ 旧分类不残留目录（chat/knowledge/mail/schedule/remind/fs）
 [PASS] module_refs       # 静态守住「改了名没人跟」：扫全仓每一条 `tool.*` 导入（11 条）要求逐段落得到真实文件、且不含已下线的旧包名（`tool.schedule`/`tool.remind`/`tool.mail`/`tool.fs`/`tool.media.emoji`…），再查注册表 21 个工具的 category 都在九个分类内、声明了 data_name 的都有对应数据目录。加这条是因为 `main.py` 里那句任务导入没人测——本地全绿的同时线上崩循环，`import main` 不在任何测试路径里
+[PASS] architecture     # 分层依赖与模块行数守卫（`test_architecture.py`）：core ↛ tool/web/qq/llm、llm ↛ tool/web/qq/presence、util ↛ 业务层、qq ↛ web/tool、web ↛ qq；生产模块单文件 ≤500 行（见 `docs/architecture.md`）
 [PASS] gen_tools         # Agnes 生图：无 api_key 时不进下发列表（L4 心腹，填上 key 才下发，不按发送者等级裁剪）、参数与比例校验、参考图只允许 temp/ 与 emoji/ 素材（配置/密钥/越界路径拒绝）、纯文生图不带 image 字段与单张参考图写成字符串两种载荷、只给 URL 的形态补一次下载、503 退避重试、产物落 temp/tool/media/generate 并按 file_type=1 发出、`生图 2K/4:3 …（…s）` 日志形状
 [PASS] permissions       # 发送者等级解析（未登记→默认 1、空 id→0）、构造不写成员不发 WARN（owners 引导已整个删掉）、全量下发（每个等级拿到同一份列表、6 级永久锁不进列表、没有工具提示词注入）、门槛覆盖、执行期拒绝/放行/未知工具/永久锁；正文通道不是工具（不在 registry 里）
 [PASS] media_paths       # 本地媒体只允许 temp/ 与 tool/emoji/ 里的图片，日志、其他工具目录、emoji 目录下的代码与配置/密钥拒绝发送

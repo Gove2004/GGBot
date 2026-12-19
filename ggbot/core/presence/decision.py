@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from tool import agent_loop
 from ggbot.core.outbox import Outbox
 from ggbot.core.storage import REPLY_ANSWERED, REPLY_FAILED, REPLY_SKIPPED
 from ggbot.util.session import session_label
@@ -27,6 +26,9 @@ from ggbot.core.presence.state import SessionState
 from ggbot.core.presence.trigger import TurnKind, TurnStatus, TurnTrigger
 
 logger = logging.getLogger("ggbot.presence")
+
+# 可选的循环执行器覆写：默认调用注入的 executor.run_turn；测试可替换本模块属性
+agent_loop = None
 
 
 class TurnDecider:
@@ -192,5 +194,6 @@ class TurnDecider:
         if assembled.overflow_before_id is not None:
             # 全局窗口已满：把最旧一段交给后台分批写入记忆，不阻塞本轮回复
             self.archiver.schedule_global(assembled.overflow_before_id)
-        return await agent_loop(self.llm, self.executor, assembled.messages, ctx,
-                                base_len=assembled.base_len)
+        runner = globals().get("agent_loop") or self.executor.run_turn
+        return await runner(self.llm, self.executor, assembled.messages, ctx,
+                            base_len=assembled.base_len)
