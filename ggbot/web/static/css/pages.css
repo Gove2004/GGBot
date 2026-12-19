@@ -137,7 +137,7 @@
 .mini-meta { display: flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-2); }
 .mini-text { margin-top: var(--s-1); color: var(--ink-body); font-size: var(--fs-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 请求上下文详情：系统提示词 / 工具 / 日程与状态 / messages */
+/* 实时上下文详情：系统提示词 / 工具 / 当前状态与日程 / messages */
 .ctx-pre {
   margin: 0; padding: var(--s-3); border-radius: var(--radius-sm);
   background: var(--recess); border: 1px solid var(--border-soft);
@@ -735,7 +735,7 @@ tr:hover .row-actions { opacity: 1; }
 
 /* ================= 分栏工作区 =================
  * 只有会话、日程需要「列表 + 详情」并排；其余页面各自选更合适的单页模式。
- * 请求上下文挂在记忆页里，走顶部选请求 + 下方看详情的单页布局，不分栏。 */
+ * 上下文是单页实时读数（侧栏与记忆子视图共用），不分栏。 */
 .master-detail {
   display: grid;
   grid-template-columns: var(--list-w, clamp(300px, 26vw, 360px)) minmax(0, 1fr);
@@ -760,29 +760,16 @@ tr:hover .row-actions { opacity: 1; }
 .list-filter .sel { flex: 0 0 auto; width: auto; max-width: 118px; }
 .list-filter .btn { flex: 0 0 auto; }
 
-/* 请求上下文：单页，顶部横排请求卡片，下方完整快照（不是三栏） */
+/* 上下文：单页实时读数（系统提示词 / 工具 / 状态 / messages），不设列表或分栏 */
 .ctx-page { padding: 0; display: flex; flex-direction: column; max-height: calc(100vh - 184px); min-height: 420px; overflow: hidden; }
 .ctx-page .pane-head { padding: var(--s-4) var(--s-5) 0; }
-.ctx-picker {
-  flex: 0 0 auto; display: flex; align-items: stretch; gap: var(--s-2);
-  overflow-x: auto; padding: var(--s-3) var(--s-5);
-  border-bottom: 1px solid var(--border-soft);
+.ctx-live { min-height: 0; }
+.ctx-live-body {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: var(--s-3) var(--s-5) var(--s-5);
+  display: flex; flex-direction: column; gap: var(--s-4);
 }
-.ctx-pick {
-  flex: 0 0 auto; width: clamp(300px, 26vw, 320px);
-  display: flex; flex-direction: column; gap: 3px;
-  padding: 9px var(--s-3);
-  border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
-  background: var(--panel-solid); color: var(--text); text-align: left;
-  transition: border-color .12s, background .12s;
-}
-.ctx-pick:hover { border-color: var(--border-hover); background: var(--wash-hover); }
-.ctx-pick.active { border-color: var(--live); background: var(--panel-2); }
-.ctx-pick-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-3); font-weight: 600; min-width: 0; }
-.ctx-pick-title .muted { margin-left: auto; font-family: var(--mono); font-weight: 500; white-space: nowrap; }
-.ctx-pick-sub { color: var(--muted); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-detail { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.ctx-detail .detail-empty { flex: 1; }
+.ctx-live-body .modal-section { margin: 0; }
 
 .detail-pane > [data-panel] { flex: 1; min-height: 0; }
 .detail-pane > .detail-inner { overflow: hidden; }
@@ -796,7 +783,7 @@ tr:hover .row-actions { opacity: 1; }
 .log-meta #log-count { flex: 0 0 auto; white-space: nowrap; }
 #page-logs .pane-head .head-ops { flex-wrap: nowrap; }
 .persona-default { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
-/* 记忆页：顶部两个子视图（长期记忆 / 请求上下文） */
+/* 记忆页：顶部两个子视图（长期记忆 / 上下文） */
 .subview-tabs {
   display: inline-flex; gap: 2px; padding: 3px; margin-bottom: var(--s-3);
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-solid);

@@ -1,4 +1,4 @@
-"""上下文页读数：面板看的是「发给模型的这次请求」，不是所有历史消息。"""
+"""上下文页读数：按当前库里的历史与待处理消息现算一份实时上下文，不保存请求历史。"""
 
 from __future__ import annotations
 
@@ -6,14 +6,24 @@ import asyncio
 
 from .query import _Q
 
+EMPTY_CONTEXT = {
+    "ts": "", "session_id": "", "session": "", "system_prompt": "", "messages": [],
+    "tools": [], "life": "", "base_len": 0, "tokens": 0, "history_limit": 0,
+    "history_count": 0, "pending_count": 0, "waiting_total": 0, "budget_tokens": 0,
+}
+
 
 async def _ds_context(p, q: _Q) -> dict:
     builder = getattr(p.presence, "context", None)
-    rid = q.num("rid", 0, 0) or None
     if builder is None:
-        return {"context": {"requests": [], "selected": None, "total": 0}}
+        return {"context": dict(EMPTY_CONTEXT)}
+    schemas = getattr(getattr(p.presence, "executor", None), "schemas", None)
     try:
-        snapshot = await asyncio.to_thread(builder.requests_snapshot, rid)
+        tools = schemas() if callable(schemas) else []
+    except Exception:  # noqa: BLE001 - 读数失败不该影响运行
+        tools = []
+    try:
+        snapshot = await asyncio.to_thread(builder.live_snapshot, tools)
     except Exception:  # noqa: BLE001 - 面板读数失败不该影响运行
-        snapshot = {"requests": [], "selected": None, "total": 0}
+        snapshot = dict(EMPTY_CONTEXT)
     return {"context": snapshot}

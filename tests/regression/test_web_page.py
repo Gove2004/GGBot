@@ -1,4 +1,4 @@
-"""页面读数契约：侧栏十页 + 记忆页内的请求上下文 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
+"""页面读数契约：侧栏 11 页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
 
 重构后面板只剩两条读路径（/api/shell 与 /api/page/<name>），好处是切一页只发一次请求，
 代价是「页面 → 数据集 → 渲染函数」这条链任何一环改名都不会报错：
@@ -51,6 +51,7 @@ class Cfg:
         self.reply = {}
         self.model = "stub"
         self.log_file = WORK / "ggbot.log"
+        self.context = {"max_history_messages": 128, "token_budget": 2048}
         self.web_cfg = {"token": "tok", "cookie_secure": False, "trust_proxy": False}
         self.embedding = {"enabled": False, "model": "", "base_url": "", "api_key": "",
                           "batch_size": 8}
@@ -111,19 +112,19 @@ def block_of(text, anchor):
     return text[start:text.index("\n};", start)]
 
 
-# ---- 1) 页面名单：侧栏 10 页 + 记忆页里的请求上下文 = 后端 11 个数据页 ----
+# ---- 1) 页面名单：侧栏 11 页 = 后端 11 个数据页 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 11:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
-all_pages = nav_pages + ["context"]
+all_pages = nav_pages
 meta_pages = re.findall(r'^\s{2}(\w+): "', block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 11, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
-assert sorted(render_pages) == sorted(all_pages), f"PAGE_RENDER 没覆盖 10 页 + 请求上下文：{render_pages}"
-print(f"[PASS] 四处页面名单一致（侧栏 {len(nav_pages)} 页 + 请求上下文子视图）")
+assert sorted(render_pages) == sorted(all_pages), f"PAGE_RENDER 没覆盖全部侧栏页：{render_pages}"
+print(f"[PASS] 四处页面名单一致（侧栏 {len(nav_pages)} 页）")
 
 # ---- 2) 未登录：每一页都挡，包括 shell ----
 for name in all_pages:
@@ -148,7 +149,7 @@ print("[PASS] empty_token_bind_guard")
 
 assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 
-# ---- 2c) 上下文页读的是真实请求快照（系统提示词/工具/日程/消息），不是所有历史消息 ----
+# ---- 2c) 上下文页按当前库现算一份实时上下文（系统提示词/工具/状态/messages），不保存请求快照 ----
 SID_A = "group:AAAABBBB11112222"
 SID_B = "c2c:CCCC22222222"
 storage.get_or_create_session(SID_B, "c2c")
@@ -156,41 +157,34 @@ img = WORK / "emoji" / "demo.png"
 img.parent.mkdir(parents=True, exist_ok=True)
 img.write_bytes(b"\x89PNG demo")
 storage.add_message(SID_A, "user", "u1", "apple 你好", sender_name="小明",
+                    read_state="read", reply_state="answered",
                     attachments=[{"content_type": "image/png", "filename": "demo.png",
                                   "url": "https://example.com/demo.png", "size": 1234,
                                   "local_path": str(img), "asr_text": ""}])
 storage.add_message(SID_A, "assistant", "bot", "banana reply")
 storage.add_message(SID_B, "user", "u2", "cherry private", sender_name="小红")
 
-presence.context = ContextBuilder(cfg, storage, SimpleNamespace(estimate_messages_tokens=lambda ms: 0))
-rid_msg = presence.context.record_request(
-    SID_A,
-    [{"role": "system", "content": "人设"},
-     {"role": "assistant", "content": "banana reply"},
-     {"role": "user", "content": "你收到了一条新消息\napple 你好"}],
-    tools=[{"type": "function", "function": {
-        "name": "send_text", "description": "发送正文", "parameters": {"type": "object"}}}],
-    base_len=2, tokens=123, life="【当前状态】今天下午写代码")
-rid_sched = presence.context.record_request(
-    SID_B,
-    [{"role": "system", "content": "人设"},
-     {"role": "user", "content": "【日程到点】提醒喝水"}],
-    tools=[], schedule={"id": 9, "due_ts": int(time.time()),
-                        "content": "提醒喝水", "action": "叫小红喝水"},
-    base_len=1, tokens=45)
+presence.executor = SimpleNamespace(schemas=lambda: [{"type": "function", "function": {
+    "name": "send_text", "description": "发送正文", "parameters": {"type": "object"}}}])
+presence.context = ContextBuilder(
+    cfg, storage, SimpleNamespace(estimate_messages_tokens=lambda ms: sum(len(m["content"]) for m in ms)))
 
 ctx = client.get("/api/page/context").json()["context"]
-assert set(ctx) == {"requests", "selected", "total"}, ctx.keys()
-assert ctx["total"] == 2 and [r["id"] for r in ctx["requests"]] == [rid_sched, rid_msg], ctx
-assert ctx["selected"]["id"] == rid_sched and ctx["selected"]["kind"] == "schedule", ctx["selected"]
-assert ctx["selected"]["schedule"]["content"] == "提醒喝水", ctx["selected"]["schedule"]
-
-sel = client.get("/api/page/context", params={"rid": rid_msg}).json()["context"]["selected"]
-assert sel["id"] == rid_msg and sel["kind"] == "message", sel
-assert sel["system_prompt"] == "人设" and sel["messages"][0]["content"] == "人设", sel
-assert sel["life"].startswith("【当前状态】") and sel["tokens"] == 123, sel
-assert sel["tools"][0]["name"] == "send_text" and sel["tools"][0]["description"] == "发送正文", sel
-assert client.get("/api/page/context", params={"rid": 99999}).json()["context"]["selected"] is None
+assert set(ctx) == {"ts", "session_id", "session", "system_prompt", "messages", "tools",
+                    "life", "base_len", "tokens", "history_limit", "history_count",
+                    "pending_count", "waiting_total", "budget_tokens"}, ctx.keys()
+assert ctx["session_id"] == SID_B and ctx["pending_count"] == 1 and ctx["waiting_total"] == 1, ctx
+assert ctx["history_count"] == 1 and ctx["history_limit"] == 128, ctx
+assert ctx["system_prompt"] and ctx["messages"][0] == {"role": "system", "content": ctx["system_prompt"]}
+assert "apple 你好" in ctx["messages"][1]["content"], ctx["messages"][:2]
+assert "cherry private" in ctx["messages"][-1]["content"] and "你收到了一条新消息" in ctx["messages"][-1]["content"]
+assert ctx["tools"][0]["name"] == "send_text" and ctx["tools"][0]["description"] == "发送正文", ctx["tools"]
+assert ctx["tokens"] > 0 and "requests" not in ctx and "selected" not in ctx, ctx
+presence.context.life_snapshot = lambda: (None, "【当前状态】今天下午写代码")
+ctx_life = client.get("/api/page/context").json()["context"]
+assert ctx_life["life"] == "【当前状态】今天下午写代码" and "今天下午写代码" in ctx_life["messages"][-1]["content"]
+presence.context.life_snapshot = lambda: (None, "")
+presence.executor = None
 
 # 会话页只列真实会话：系统与全局都不出现在列表里
 sessions = client.get("/api/page/sessions").json()["sessions"]
@@ -204,9 +198,12 @@ for hidden_sid in ("global:timeline", "system:0000"):
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404, hidden_sid
 context_js = read_js("context.js")
 assert "timeline" not in context_js and "context-archive" not in context_js, "上下文页还残留时间线/归档界面"
+assert "context-list" not in context_js and "ctx-picker" not in context_js and "requests" not in context_js, \
+    "上下文页不该再是请求快照列表"
 events_js = read_js("events.js")
 assert "context-archive" not in events_js and "context-more" not in events_js, "事件表还残留旧上下文动作"
-print("[PASS] context request snapshot (system/tools/schedule/life/messages) + hidden sessions")
+assert "context-view" not in events_js, "上下文页不再有请求选择动作"
+print("[PASS] context live snapshot (system/tools/life/messages) + hidden sessions")
 
 # ---- 3) 未知页 404：拼错的页名要响，不能静默给一张空页 ----
 r = client.get("/api/page/nope")
@@ -284,10 +281,12 @@ print(f"[PASS] 读只剩 {len(gets)} 条 GET，写入 {len(writes)} 条按资源
 # 浏览器后台标签会把长寿命 setInterval 节流到分钟级，实测数不出秒数，只能在测试里钉住这份节奏
 live = dict(re.findall(r"(\w+): (\d+)",
                        re.search(r"const PAGE_LIVE = \{[^}]*\}", read_js("refresh.js")).group(0)))
-assert live == {"schedule": "5000", "logs": "1000"}, f"会自己变的页只有这两张：{live}"
+assert live == {"schedule": "5000", "context": "5000", "logs": "1000"}, \
+    f"会自己变的页只有这三张：{live}"
 poll = read_js("poll.js")
 assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一次"
-assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
+assert "livePageKey()" in poll and "PAGE_LIVE[key]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
+assert "state.memoryTab === \"context\"" in poll, "记忆页的上下文子视图也要挂实时轮询"
 assert "tick % 5 !== 0" in poll, "日志页带筛选时没有降频，仍在每秒回溯 2MB"
 assert 'qs("#log-level").value !== "DEBUG"' in poll, \
     "等级门槛也是筛选，没算进日志页降频条件"

@@ -194,19 +194,6 @@ class TurnDecider:
         if assembled.overflow_before_id is not None:
             # 全局窗口已满：把最旧一段交给后台分批写入记忆，不阻塞本轮回复
             self.archiver.schedule_global(assembled.overflow_before_id)
-        # 记下这次真实请求的完整上下文（系统提示词 / 工具 / 日程与状态 / messages）供面板查看
-        record = getattr(self.context, "record_request", None)
-        if callable(record):
-            schemas = getattr(self.executor, "schemas", None)
-            try:
-                tools = schemas() if callable(schemas) else []
-            except Exception:  # noqa: BLE001 - 记快照失败不能拖垮本轮
-                tools = []
-            try:
-                record(sid, assembled.messages, tools=tools, schedule=schedule,
-                       base_len=assembled.base_len, tokens=assembled.tokens, life=assembled.life)
-            except Exception:  # noqa: BLE001
-                logger.debug("记录请求上下文快照失败", exc_info=True, extra={"session": label})
         override = globals().get("agent_loop")
         if override is not None:
             # 测试注入的循环仍按完整 agent_loop 签名接收 executor

@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -30,8 +29,6 @@ logger = logging.getLogger("ggbot.presence")
 
 # 当前会话被别群消息挤到时间线中间时，尾部重复最近多少条做衔接
 TAIL_REPEAT_LIMIT = 12
-# 面板「上下文」页保留最近多少次真实请求的快照（内存环）
-REQUEST_HISTORY = 20
 
 
 def sender_label(m: dict) -> str:
@@ -162,10 +159,6 @@ class ContextBuilder:
         # 日程块只在第一次注入时落一条系统会话记录，之后的请求直接跳过。
         self._life_seen: set[str] = set()
         self._life_lock = threading.Lock()
-        # 面板「上下文」页读的是真实请求快照，不是所有历史消息。
-        self._requests: deque[dict] = deque(maxlen=REQUEST_HISTORY)
-        self._request_seq = 0
-        self._request_lock = threading.Lock()
 
     # ---------- 配置现读 ----------
 
@@ -232,7 +225,9 @@ class ContextBuilder:
         history = self.storage.get_recent_messages_global(fetch_n, cursor)
         window = history[-self.history_limit:] if self.history_limit > 0 else []
         keep_from = len(window) - overflow
-        before_id = window[keep_from]["id"] if (len(window) >= self.history_limit and keep_from > 0) else None
+        before_id = window[keep_from]["id"] if (
+            overflow > 0 and len(window) >= self.history_limit and 0 < keep_from < len(window)
+        ) else None
         return window, before_id
 
     # ---------- 组装 ----------
@@ -303,77 +298,95 @@ class ContextBuilder:
         return Assembled(messages=messages, base_len=len(messages) - 1, window=display,
                          overflow_before_id=before_id, tokens=int(total or 0), life=life)
 
-    # ---------- 请求快照（面板上下文页） ----------
+    # ---------- 面板实时上下文 ----------
 
-    def record_request(self, sid: str, messages: list[dict], *, tools: list[dict] | None = None,
-                       schedule: dict | None = None, base_len: int = 0, tokens: int = 0,
-                       life: str = "") -> int:
-        """记下一次真实发给模型的上下文：系统提示词、工具清单、日程/状态注入与 messages。
+    def live_snapshot(self, tools: list[dict] | None = None) -> dict:
+        """按此刻的库与配置现算一份上下文，供面板「上下文」页展示。
 
-        只保存在内存环里供面板浏览，不落库；重启后从下一次请求重新积累。
+        只读不写：不记系统会话、不动游标、不发请求。有等待回复的消息时以队首会话为本轮，
+        否则以时间线上最近一条真实消息所属会话为本轮；历史窗口与正式 assemble 保持同一口径。
         """
-        tool_rows = []
-        for schema in tools or []:
-            fn = (schema or {}).get("function") or schema or {}
-            tool_rows.append({
-                "name": str(fn.get("name") or ""),
-                "description": str(fn.get("description") or ""),
-                "parameters": fn.get("parameters") or {},
-            })
-        schedule_row = None
-        if schedule:
-            due_ts = schedule.get("due_ts")
+        window, _ = self.history_window("", 0, 0)
+        backlog = self.storage.backlog_sessions() if hasattr(self.storage, "backlog_sessions") else []
+        waiting_total = sum(int(row.get("pending") or 0) for row in backlog)
+        sid = ""
+        pending: list[dict] = []
+        if backlog:
+            sid = str(backlog[0].get("session_id") or "")
+            if sid:
+                pending = self.storage.get_backlog_messages(sid, 1000)
+        if not sid:
+            recent = next((h for h in reversed(window)
+                           if h.get("session_id") != SYSTEM_SESSION_ID), None)
+            if recent:
+                sid = str(recent.get("session_id") or "")
+
+        display = [h for h in window
+                   if h.get("session_id") != SYSTEM_SESSION_ID
+                   and (not sid or h.get("session_id") == sid or h.get("role") == "user")]
+        messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
+        prev_date = ""
+
+        def add_line(h: dict) -> None:
+            nonlocal prev_date
+            if h.get("role") == "assistant":
+                messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
+                return
+            line, prev_date = fmt_pipe_message(h, prev_date)
+            messages.append({"role": h["role"], "content": line})
+
+        for h in display:
+            add_line(h)
+        if sid and display and display[-1].get("session_id") != sid:
+            recent = [h for h in display if h.get("session_id") == sid][-TAIL_REPEAT_LIMIT:]
+            if recent:
+                messages.append({"role": "system", "content": tail_bridge(session_label(sid))})
+                for h in recent:
+                    add_line(h)
+
+        _block, life = self.life_snapshot()
+        tail_parts: list[str] = []
+        if life:
+            tail_parts.append("【当前状态】系统标注，不是群友消息：\n" + life)
+        if pending:
+            body = fmt_user_messages(pending, prev_date=prev_date)
+            tail_parts.append(NEW_MESSAGE_PREFIX + body)
+        if tail_parts:
+            messages.append({"role": "user", "content": "\n\n".join(tail_parts)})
+
+        tokens = 0
+        estimate = getattr(self.llm, "estimate_messages_tokens", None)
+        if callable(estimate):
             try:
-                due = datetime.fromtimestamp(int(due_ts)).strftime("%Y-%m-%d %H:%M") if due_ts else ""
-            except (TypeError, ValueError, OSError):
-                due = ""
-            schedule_row = {
-                "id": schedule.get("id"),
-                "due": due,
-                "content": str(schedule.get("content") or ""),
-                "action": str(schedule.get("action") or ""),
-            }
-        copied = []
-        for m in messages or []:
-            row = {"role": str(m.get("role") or ""), "content": m.get("content") or ""}
-            if m.get("tool_calls"):
-                row["tool_calls"] = m["tool_calls"]
-            if m.get("tool_call_id"):
-                row["tool_call_id"] = m["tool_call_id"]
-            copied.append(row)
-        last_text = " ".join(str((copied[-1] if copied else {}).get("content") or "").split())
-        snapshot = {
+                tokens = int(estimate(messages) or 0)
+            except Exception:  # noqa: BLE001 - 估算失败只影响读数
+                tokens = 0
+        return {
             "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "session_id": sid,
-            "session": session_label(sid),
-            "kind": "schedule" if schedule_row else "message",
-            "schedule": schedule_row,
+            "session": session_label(sid) if sid else "",
+            "system_prompt": self.system_prompt,
+            "messages": messages,
+            "tools": _tool_rows(tools),
             "life": life or "",
-            "system_prompt": copied[0].get("content", "") if copied and copied[0].get("role") == "system" else "",
-            "messages": copied,
-            "tools": tool_rows,
-            "base_len": int(base_len or 0),
-            "tokens": int(tokens or 0),
-            "preview": last_text[:96],
+            "base_len": len(messages) - (1 if tail_parts else 0),
+            "tokens": tokens,
+            "history_limit": self.history_limit,
+            "history_count": len(display),
+            "pending_count": len(pending),
+            "waiting_total": waiting_total,
+            "budget_tokens": self.budget_tokens,
         }
-        with self._request_lock:
-            self._request_seq += 1
-            snapshot["id"] = self._request_seq
-            self._requests.append(snapshot)
-            return self._request_seq
 
-    def requests_snapshot(self, rid: int | None = None) -> dict:
-        """面板上下文页读数：按时间倒序的请求摘要 + 选中的完整上下文。"""
-        with self._request_lock:
-            items = list(self._requests)
-        summaries = [{
-            "id": x["id"], "ts": x["ts"], "session_id": x["session_id"], "session": x["session"],
-            "kind": x["kind"], "preview": x["preview"],
-            "message_count": len(x["messages"]), "tool_count": len(x["tools"]),
-            "tokens": x["tokens"],
-        } for x in reversed(items)]
-        if rid is not None:
-            selected = next((x for x in items if x["id"] == int(rid)), None)
-        else:
-            selected = items[-1] if items else None
-        return {"requests": summaries, "selected": selected, "total": len(items)}
+
+def _tool_rows(tools: list[dict] | None) -> list[dict]:
+    """工具 schema → 面板读数用的扁平结构。"""
+    rows = []
+    for schema in tools or []:
+        fn = (schema or {}).get("function") or schema or {}
+        rows.append({
+            "name": str(fn.get("name") or ""),
+            "description": str(fn.get("description") or ""),
+            "parameters": fn.get("parameters") or {},
+        })
+    return rows

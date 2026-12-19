@@ -1,4 +1,4 @@
-"""浏览器冒烟（Playwright）：登录 → 请求上下文 → 会话详情 → 手机断点。
+"""浏览器冒烟（Playwright）：登录 → 实时上下文 → 会话详情 → 手机断点。
 
 不在 run_regression 的自动发现范围（tests/regression/test_*.py），需要先装好
 playwright 与 chromium：
@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import uvicorn
 from playwright.sync_api import sync_playwright
@@ -49,8 +50,8 @@ class Cfg:
                           "batch_size": 8}
         self.memory = {"reconcile": False}
         self.vision = {"enabled": False, "model": "", "base_url": ""}
-        self.llm = {"system_prompt": "", "model": "stub"}
-        self.context = {"max_history_messages": 1024}
+        self.llm = {"system_prompt": "你是测试人设", "model": "stub"}
+        self.context = {"max_history_messages": 128}
         self.permissions = {"default_level": 1}
         self.storage_cfg = {}
         self.data = {"web": {"token": TOKEN, "log_level": "DEBUG"},
@@ -76,6 +77,20 @@ class Presence:
     def status(self):
         return {"state": "offline", "sessions": [], "online_sessions": 0,
                 "default_level": 1}
+
+
+class StubExecutor:
+    """上下文页读工具 schema；其余页面的数据读取走同一对象的空工具表。"""
+
+    def __init__(self, schemas):
+        self._schemas = schemas
+        self.registry = SimpleNamespace(tools={})
+
+    def schemas(self):
+        return self._schemas
+
+    def list_tools(self):
+        return []
 
 
 def free_port() -> int:
@@ -144,8 +159,10 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             attachments = [{"content_type": "image/png", "filename": "pixel.png",
                             "size": png.stat().st_size, "url": "",
                             "local_path": str(png), "asr_text": ""}]
+        # 最后一条保持 waiting：实时上下文以它为本轮待处理输入；其余已回消息进历史窗口
+        state = {} if i == TOTAL - 1 else {"read_state": "read", "reply_state": "answered"}
         storage.add_message(SID, "user", "u1", f"e2e message {i}", sender_name="小明",
-                            attachments=attachments)
+                            attachments=attachments, **state)
     memory = MemoryStore(cfg, storage, None)
     presence = Presence()
     presence.perms = Permissions(cfg, storage)
@@ -153,19 +170,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
     tool_schema = [{"type": "function", "function": {
         "name": "send_text", "description": "发送群聊正文",
         "parameters": {"type": "object", "properties": {"content": {"type": "string"}}}}}]
-    presence.context.record_request(
-        SID,
-        [{"role": "system", "content": "你是测试人设"},
-         {"role": "assistant", "content": "e2e reply"},
-         {"role": "user", "content": "你收到了一条新消息\ne2e message 229"}],
-        tools=tool_schema, base_len=2, tokens=321, life="【当前状态】测试日程块")
-    presence.context.record_request(
-        SID,
-        [{"role": "system", "content": "你是测试人设"},
-         {"role": "user", "content": "【日程到点】e2e 日程驱动"}],
-        tools=tool_schema, schedule={"id": 7, "due_ts": due,
-                                     "content": "e2e 日程驱动", "action": "提醒喝水"},
-        base_len=1, tokens=88)
+    presence.executor = StubExecutor(tool_schema)
     app = server.create_app(cfg, storage, memory, presence)
 
     port = free_port()
@@ -193,7 +198,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.locator("#page-dash .dash-overview").count() == 1
                   and page.is_visible("#dash-hero") and page.is_visible("#env-db"))
 
-            # 记忆页只展示、检索、编辑和删除已有条目；请求上下文是记忆页内的单页子视图
+            # 记忆页只展示、检索、编辑和删除已有条目；上下文是记忆页内的单页子视图
             page.click('.nav-item[data-page="memory"]')
             wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
             check("memory add entry removed",
@@ -206,20 +211,25 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.is_visible("#memory-pane"))
 
             page.click('[data-action="memory-tab"][data-tab="context"]')
-            page.wait_for_selector("#context-list .ctx-pick", timeout=10000)
+            page.wait_for_selector("#context-pane .ctx-live-body", timeout=10000)
             check("context single page", page.is_visible("#context-pane")
                   and not page.is_visible("#memory-pane")
-                  and page.locator("#page-memory .master-detail").count() == 0)
-            check("context request list", page.locator("#context-list .ctx-pick").count() == 2)
-            detail_text = page.locator("#context-detail").inner_text()
-            check("context schedule driven",
-                  "日程驱动" in detail_text and "e2e 日程驱动" in detail_text
-                  and "提醒喝水" in detail_text)
-            check("context system prompt", "你是测试人设" in detail_text and "系统提示词" in detail_text)
+                  and page.locator("#page-memory .master-detail").count() == 0
+                  and page.locator(".ctx-pick, .ctx-picker").count() == 0)
+            detail_text = page.locator("#context-pane [data-context-live]").inner_text()
+            check("context live tag", "实时" in detail_text and "上下文" in detail_text)
+            check("context pending input", "你收到了一条新消息" in detail_text
+                  and "e2e message 229" in detail_text)
+            check("context history", "e2e message 228" in detail_text)
+            check("context system prompt", "你是测试人设" in detail_text)
             check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
-            page.locator("#context-list .ctx-pick").nth(1).click()
-            switched = wait_for(lambda: "测试日程块" in page.locator("#context-detail").inner_text(), 10)
-            check("context message request", switched and "消息驱动" in page.locator("#context-detail").inner_text())
+
+            page.click('.nav-item[data-page="context"]')
+            page.wait_for_selector("#page-context .ctx-live-body", timeout=10000)
+            check("context sidebar page", page.is_visible("#page-context")
+                  and not page.is_visible("#page-memory")
+                  and page.locator("#page-context .master-detail").count() == 0
+                  and "e2e message 229" in page.locator("#page-context [data-context-live]").inner_text())
 
             # 日程页只喂会话下拉、不重画隐藏的会话列表；这里确认这条新路径能正常出页
             page.click('.nav-item[data-page="schedule"]')

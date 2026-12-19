@@ -91,9 +91,6 @@ document.addEventListener("click", async (event) => {
     case "session-more":
       loadOlderSessionMessages();
       break;
-    case "context-view":
-      contextView(id);
-      break;
     case "refresh-context":
       reloadPage("context");
       break;
@@ -192,7 +189,7 @@ document.addEventListener("error", (event) => {
   if (box) box.classList.add("broken");
 }, true);
 
-/* 上下文页的筛选控件已移除，列表点击走 data-action="context-view" */
+/* 上下文页没有筛选控件；实时读数由 refresh-context / 定时轮询刷新 */
 
 document.addEventListener("change", (event) => {
   if (event.target.id === "tool-cats") {
@@ -229,7 +226,7 @@ document.addEventListener("keydown", (event) => {
 
 window.addEventListener("hashchange", () => {
   const name = location.hash.slice(1);
-  if ((PAGE_META[name] || name === "context") && name !== state.page) switchPage(name);
+  if (PAGE_META[name] && name !== state.page) switchPage(name);
 });
 
 document.addEventListener("DOMContentLoaded", () => {

@@ -2,9 +2,8 @@
 
 /* ================= 页面切换 ================= */
 function switchPage(name) {
-  if (name === "context") { name = "memory"; state.memoryTab = "context"; }
-  else if (name === "memory") state.memoryTab = "memory";
   if (!PAGE_META[name]) name = "dash";
+  if (name === "memory") state.memoryTab = "memory";
   state.page = name;
   state.wsPage = name;
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
@@ -50,7 +49,7 @@ function setRail(on) {
 
 /* ================= 分栏工作区 =================
  * 只有真正需要「列表 + 详情」同时看的页（会话 / 日程）才用 .master-detail；
- * 仪表盘、设置、人设、用户、工具、表情、日志、记忆（含请求上下文）直接单页铺开。
+ * 仪表盘、设置、人设、用户、工具、表情、日志、上下文、记忆直接单页铺开。
  * 手机：侧栏独立成一屏（m-nav）→ 列表（m-list）→ 详情（m-detail），逐级返回。 */
 const MOBILE_QUERY = "(max-width: 900px)";
 

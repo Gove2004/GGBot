@@ -15,16 +15,23 @@ function startPolling() {
 }
 
 /* 切页时重新挂：只有会自己变的那几页有定时器，间隔写在 PAGE_LIVE 里 */
+function livePageKey() {
+  return state.page === "memory" && state.memoryTab === "context" ? "context" : state.page;
+}
+
 function armPageTimer() {
   if (pageTimer) clearInterval(pageTimer);
   pageTimer = null;
-  const every = PAGE_LIVE[state.page];
+  const key = livePageKey();
+  const every = PAGE_LIVE[key];
   if (!every) return;
   let tick = 0;
   pageTimer = setInterval(() => {
     if (document.hidden) return;
     tick += 1;
-    if (state.page === "logs") {
+    const live = livePageKey();
+    if (!PAGE_LIVE[live]) return;
+    if (live === "logs") {
       if (!qs("#log-auto").checked) return;
       // 带会话/关键词筛选时，后端要回溯最多 2MB 才能先筛后截；等级门槛同样要走
       // 先筛后截，不能按「每秒一轮」扫。降到 5 秒一轮，清掉筛选就回到 1 秒。
@@ -32,7 +39,7 @@ function armPageTimer() {
         || qs("#log-level").value !== "DEBUG";
       if (filtered && tick % 5 !== 0) return;
     }
-    reloadPage(state.page);
+    reloadPage(live);
   }, every);
 }
 

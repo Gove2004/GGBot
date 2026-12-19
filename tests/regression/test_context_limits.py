@@ -153,19 +153,14 @@ async def main():
     assert all(m["role"] != "system" for m in messages[1:]), "记忆段已彻底退出上下文"
     assert mem.queries == [], "固定注入已删除：组装上下文不再自己检索记忆"
     assert captured["base_len"] == 1 + 128, captured["base_len"]
-    # 面板上下文页读的是这次真实请求的快照：系统提示词 / 工具 / 日程与状态 / messages
-    snap = pm.context.requests_snapshot()["selected"]
-    assert snap["session_id"] == sid and snap["kind"] == "message", snap
-    assert snap["system_prompt"] == SYSTEM_TEMPLATE and snap["messages"] == messages, snap
-    assert snap["tools"] == [] and snap["base_len"] == 1 + 128 and snap["tokens"] > 0, snap
-    # 日程驱动请求同样记录，并带上日程信息
+    # 日程驱动请求仍按完整上下文组装（面板实时上下文只在请求时现算，不保存请求快照）
     captured.clear()
     sched = {"id": 5, "due_ts": 1700000000, "content": "提醒喝水", "action": "叫小明喝水",
              "owner": "u1", "owner_name": "小明"}
     await pm.decision._agent_loop(sid, [], {"session_id": sid}, schedule=sched)
-    snap2 = pm.context.requests_snapshot()["selected"]
-    assert snap2["kind"] == "schedule" and snap2["schedule"]["content"] == "提醒喝水", snap2["schedule"]
-    assert "日程" in snap2["messages"][-1]["content"] and "提醒喝水" in snap2["messages"][-1]["content"], snap2["messages"][-1]
+    sched_messages = captured["messages"]
+    assert "日程" in sched_messages[-1]["content"] and "提醒喝水" in sched_messages[-1]["content"], sched_messages[-1]
+    assert not hasattr(pm.context, "record_request"), "面板不再保存每次请求的上下文快照"
     total = pm.llm.estimate_messages_tokens(messages)
     print("[PASS] context_assembly",
           f"system=静态 历史={len(body)}/128 本轮=1 无记忆段 total={total}")

@@ -5,7 +5,7 @@
   限制、archive_enabled=false 也照做），消息保留、只推进全局游标
 - 跨会话：G 与 H 的消息在同一条时间线上按批消化，写入记忆时 session_id=None
 - 中途写失败：409，已落地的批次算数，游标停在失败处
-- GET /api/page/context 只返回真实请求上下文快照（无快照时为空）；会话页不含系统/全局
+- GET /api/page/context 返回按当前库现算的实时上下文（无 context 时为空结构）；会话页不含系统/全局
 - DELETE /api/sessions/{sid}/context：只清该会话消息与出站记录，全局游标不动
 - DELETE /api/sessions/{sid}：会话行 + 消息 + 锚点 + 出站 + 该会话任务一起删，长期记忆保留
 - 未知会话 404、未登录 401
@@ -194,7 +194,7 @@ assert r.status_code == 200 and r.json()["messages"] == 5, r.text
 assert len(llm.calls) == before + 1, "游标之后的 5 条一批就够"
 print("[PASS] archive_respects_cursor")
 
-# ---- 6) 上下文页只读真实请求快照；会话页只列真实会话 ----
+# ---- 6) 上下文页按当前库现算实时读数；会话页只列真实会话 ----
 page = client.get("/api/page/sessions").json()
 assert set(page) == {"sessions"}, page
 assert all(s["id"] not in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID) for s in page["sessions"]), page["sessions"][:2]
@@ -206,8 +206,9 @@ for hidden_sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404
 ctx = client.get("/api/page/context").json()
 assert set(ctx) == {"context"}, ctx.keys()
-assert ctx["context"] == {"requests": [], "selected": None, "total": 0}, ctx
-print("[PASS] context_page", "无请求快照时上下文页为空，会话页不含系统/全局")
+assert ctx["context"]["messages"] == [] and ctx["context"]["pending_count"] == 0, ctx
+assert "requests" not in ctx["context"] and "selected" not in ctx["context"], ctx
+print("[PASS] context_page", "无 context 时返回空实时结构，会话页不含系统/全局")
 
 # ---- 6b) 往更早翻：会话详情按 before_id 分段，顺序不乱 ----
 d1 = client.get(f"/api/sessions/{G}/messages", params={"limit": 15}).json()

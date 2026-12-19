@@ -1,7 +1,7 @@
 "use strict";
 
 /* ================= 记忆 =================
- * 侧栏只有一个「记忆」按钮：顶部两个子视图——长期记忆台账与请求上下文（均为单页）。
+ * 顶部两个子视图——长期记忆台账与实时上下文（均为单页）。
  * 台账不分类别、不按人归属；每行直接放内容、写入/到期与编辑/删除，不再为同一条内容再开一层详情。 */
 
 /* 记忆页一次拿到 {items,total,queue,searched}。
@@ -11,7 +11,7 @@ function renderMemories(d) {
   paintMemories(d.items || [], d.total, d.searched);
 }
 
-/* 切换「长期记忆 / 请求上下文」只动视图与数据入口，两个子视图各自独立拉数据。 */
+/* 切换「长期记忆 / 上下文」只动视图与数据入口，两个子视图各自独立拉数据。 */
 function applyMemoryTab(tab) {
   const t = tab === "context" ? "context" : "memory";
   state.memoryTab = t;
@@ -30,6 +30,7 @@ function applyMemoryTab(tab) {
 function setMemoryTab(tab) {
   applyMemoryTab(tab);
   setMobileLevel("list");
+  armPageTimer();
   reloadPage(state.memoryTab === "context" ? "context" : "memory");
 }
 
