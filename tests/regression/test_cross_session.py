@@ -180,12 +180,12 @@ async def main():
                    "actor": ctx["actor"], "msg_id": "m1"},
                   "[群聊#61AA] [我] [引用 在吗] 在的")
     check("tag_strip_keeps_quote", bot.calls[0]["content"], "在的")
-    # 句中照抄也剔除（两侧文字用空格隔开）
+    # 句中照抄也剔除（两侧中文短句按新口径收成标点，不留空格）
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
                    "actor": ctx["actor"]},
                   "嗯 [群聊#61AA] [我] 我来了")
-    check("tag_strip_inline", bot.calls[0]["content"], "嗯 我来了")
+    check("tag_strip_inline", bot.calls[0]["content"], "嗯，我来了")
     # 发送者标签照抄也剥
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",

@@ -18,6 +18,9 @@ from ggbot.util.text import (
     PLACEHOLDER_INLINE_RE,
     PLACEHOLDER_RE,
     QUOTE_RE,
+    SILENCE_CALL_INLINE_RE,
+    SILENCE_RE,
+    normalize_reply_spacing,
     strip_context_tags,
     to_str,
     tool_placeholder_res,
@@ -49,6 +52,9 @@ class Outbound:
             reference = None
         if not content:
             return {"ok": False, "error": "content 为空"}
+        if SILENCE_RE.match(content):
+            logger.warning("正文只有沉默标志，已拦截不发送: %s", clip(content, 40), extra=extra)
+            return {"ok": False, "error": "这一轮不接话请直接调用 silence 工具"}
         if PLACEHOLDER_RE.match(content):
             logger.warning("正文只有占位符，已拦截不发送: %s", clip(content, 40), extra=extra)
             return {
@@ -71,6 +77,13 @@ class Outbound:
             content = cleaned
             if not content:
                 return {"ok": False, "error": "content 只剩占位符，请改用媒体工具发送"}
+        cleaned = SILENCE_CALL_INLINE_RE.sub("", content).strip()
+        if cleaned != content:
+            removed = " ".join(dict.fromkeys(SILENCE_CALL_INLINE_RE.findall(content)))
+            logger.warning("正文夹带沉默调用文字已剔除: %s（余文照常发送）", removed, extra=extra)
+            content = cleaned
+            if not content:
+                return {"ok": False, "error": "这一轮不接话请直接调用 silence 工具"}
         cleaned = tool_inline.sub("", content).strip()
         if cleaned != content:
             removed = " ".join(dict.fromkeys(tool_inline.findall(content)))
@@ -78,6 +91,7 @@ class Outbound:
             content = cleaned
             if not content:
                 return {"ok": False, "error": "content 只剩工具名占位，请直接调用工具"}
+        content = normalize_reply_spacing(content)
         # 入库与回传给模型的都用这份"人看的"文本；发给 QQ 的 wire 只在群聊里把
         # @昵称 换成官方 at 标记（标记只在 markdown 消息生效，见 QQBot.send_text）
         display = content

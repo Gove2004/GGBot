@@ -44,11 +44,56 @@ PLACEHOLDER_RE = re.compile(
 )
 # 同一类占位符夹在正常文字里（“哈哈[表情]”）时直接剔除，避免用户看到方括号
 PLACEHOLDER_INLINE_RE = re.compile(_MEDIA_TOKEN, re.IGNORECASE)
-# 整条正文只是沉默标志（可夹标点）——意图是这一轮不接话，按 silence 同等处理
+
+# 模型会把“调用工具”写成正文里的说明文字（如 `[调用 silence 工具]`）：
+# 空格和“调用/工具”前后缀让它躲过了上面的占位符形状，单独收一份完整形状。
+_SILENCE_CALL_CORE = (
+    rf"(?:调用|使用|执行|call|invoke)\s*(?:工具\s*)?[:：]?\s*"
+    rf"(?:{_SILENCE_WORDS})\s*(?:工具|tool)?"
+)
+_SILENCE_CALL_BRACKETED = rf"[\[【(（]\s*{_SILENCE_CALL_CORE}\s*[\]】)）]"
+_SILENCE_CALL_BARE = _SILENCE_CALL_CORE
+# 整条正文只是沉默标志或沉默调用字样（可夹标点）——意图是这一轮不接话，按 silence 同等处理
 SILENCE_RE = re.compile(
-    rf"^(?:\s*{_token(_SILENCE_WORDS)}\s*[。.!！?？~～…]*\s*)+$",
+    rf"^(?:\s*(?:{_token(_SILENCE_WORDS)}|{_SILENCE_CALL_BRACKETED}|{_SILENCE_CALL_BARE})"
+    rf"\s*[。.!！?？~～…]*\s*)+$",
     re.IGNORECASE,
 )
+# 夹在正常正文里的沉默调用文字同样剔除，绝不发给用户
+SILENCE_CALL_INLINE_RE = re.compile(
+    rf"{_SILENCE_CALL_BRACKETED}|{_SILENCE_CALL_BARE}", re.IGNORECASE
+)
+
+# 模型偶尔用空格分隔中文短句（“行吧 那我认了 你说…”），读起来没有停顿。
+# 只处理「中文字符 + 水平空白 + 中文字符」：不动英文/数字两侧的空格，也不动换行分段。
+_CJK = r"\u3400-\u4dbf\u4e00-\u9fff"
+_CJK_GAP_RE = re.compile(rf"(?<=[{_CJK}])[ \t\u3000]+(?=[{_CJK}])")
+_CJK_PUNCT_GAP_RE = re.compile(
+    rf"(?<=[{_CJK}])[ \t\u3000]+(?=[，。！？；：、])|(?<=[，。！？；：、])[ \t\u3000]+(?=[{_CJK}])"
+)
+_AT_SPAN_RE = re.compile(
+    r"(?<![\w@])@[\w\u4e00-\u9fff·._-]{1,32}(?:#[0-9A-Fa-f]{4,8})?"
+)
+
+
+def _space_to_comma(s: str) -> str:
+    return _CJK_GAP_RE.sub("，", s)
+
+
+def normalize_reply_spacing(s: str) -> str:
+    """把模型用空格硬隔开的中文短句改成中文标点；@昵称、英文和换行保持原样。"""
+    if not s:
+        return s
+    # @昵称 后面的空格是称呼与正文的分界，先跳过，避免变成“@小明，你好”里的怪标点
+    out = []
+    last = 0
+    for m in _AT_SPAN_RE.finditer(s):
+        out.append(_space_to_comma(s[last:m.start()]))
+        out.append(m.group(0))
+        last = m.end()
+    out.append(_space_to_comma(s[last:]))
+    s = "".join(out)
+    return _CJK_PUNCT_GAP_RE.sub("", s)
 
 
 @lru_cache(maxsize=8)
