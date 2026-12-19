@@ -126,34 +126,6 @@ if (typeof WS_BACK === "object") {
   };
 }
 
-/* 写入收进弹窗：中栏只留检索与列表，不再摆一整排输入框 */
-function openMemoryNew() {
-  openModal(
-    "写入记忆",
-    `<label class="field"><span>内容</span><textarea id="mem-add" rows="3" placeholder="例如：小明周五前要交稿"></textarea></label>
-     <label class="field"><span>到期日</span><input id="mem-add-expires" class="input" type="date"><span class="muted small">留空表示不过期</span></label>`,
-    `<button class="btn ghost" data-action="modal-close">取消</button>
-     <button class="btn primary" data-action="memory-add">写入</button>`
-  );
-  qs("#mem-add")?.focus();
-}
-
-async function addMemory() {
-  const input = qs("#mem-add");
-  const content = (input?.value || "").trim();
-  if (!content) { toast("内容不能为空", "error"); return; }
-  const body = { content };
-  const expires = qs("#mem-add-expires")?.value;
-  if (expires) body.expires_at = expires;
-  try {
-    const r = await api("/api/memories", { method: "POST", body });
-    closeModal();
-    toast("已记入整理队列，后台每分钟处理一条", "success");
-    reloadPage();
-    refreshShell();
-  } catch (err) { toast(err.message, "error"); }
-}
-
 async function searchMemories() {
   state.memoryQuery = qs("#mem-q").value.trim();
   state.memoryUseSearch = !!state.memoryQuery;

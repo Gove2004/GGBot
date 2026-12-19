@@ -114,12 +114,6 @@ document.addEventListener("click", async (event) => {
     case "memory-search":
       searchMemories();
       break;
-    case "memory-new":
-      openMemoryNew();
-      break;
-    case "memory-add":
-      addMemory();
-      break;
     case "memory-edit":
       openMemoryEdit(id);
       break;

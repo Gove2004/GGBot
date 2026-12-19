@@ -289,6 +289,11 @@ assert node, "memory.js 行为断言需要 node"
 for js_name in ("memory.js", "events.js"):
     assert "memory-sweep" not in read_js(js_name), f"{js_name} 还在引用已删除的遗忘扫描"
 assert "mem-cap" not in index_html, "遗忘上限提示元素还在页面里"
+assert 'data-action="memory-new"' not in index_html, "记忆页新增记忆按钮还在页面里"
+assert "openMemoryNew" not in read_js("memory.js") and "addMemory" not in read_js("memory.js"), \
+    "memory.js 还留着新增记忆逻辑"
+assert "memory-new" not in read_js("events.js") and "memory-add" not in read_js("events.js"), \
+    "events.js 还留着新增记忆事件"
 script = f"""
 const fs = require("fs"), vm = require("vm");
 globalThis.state = {{memQueue: null, memItems: [], memoryQuery: "", memSel: null}};

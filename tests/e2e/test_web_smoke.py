@@ -172,40 +172,12 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.wait_for_selector("#app:not(.hidden)", timeout=10000)
             check("login", True)
 
-            # 记忆写入已收进弹窗：点新增 → 填内容 → 弹窗内提交 → 列表出现
+            # 记忆页只展示、检索、编辑和删除已有条目，不再提供新增入口
             page.click('.nav-item[data-page="memory"]')
             wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
-            page.click('[data-action="memory-new"]')
-            page.wait_for_selector("#mem-add", timeout=5000)
-            # Tab 从最后一个按钮往后应回到弹窗内的第一个可聚焦控件，不能跑到页面后面
-            page.focus('#modal-foot [data-action="memory-add"]')
-            page.keyboard.press("Tab")
-            check("modal focus trap",
-                  page.evaluate("document.activeElement.getAttribute('aria-label')") == "关闭")
-            page.focus("#mem-add")
-            mem_text = "e2e 面板弹窗写入的记忆"
-            page.fill("#mem-add", mem_text)
-            page.click('#modal-foot [data-action="memory-add"]')
-            page.wait_for_selector("#modal-root", state="hidden", timeout=10000)
-            mem_added = wait_for(
-                lambda: mem_text in page.locator("#mem-body").inner_text(), 10)
-            check("memory modal add", mem_added)
-            # 选中态要挂在真正可聚焦的按钮上，读屏才会把当前项念出来
-            page.locator("#mem-body .mem-open").first.click()
-            check("memory aria-current", page.evaluate(
-                "document.activeElement"
-                " && document.activeElement.classList.contains('mem-open')"
-                " && document.activeElement.getAttribute('aria-current') === 'true'"))
-            check("memory no row aria-current",
-                  page.locator("#mem-body .mem-item[aria-current]").count() == 0)
-            check("memory detail", wait_for(
-                lambda: mem_text in page.locator("#memory-detail").inner_text(), 5))
-            # 编辑按钮也走 data-id：SQLite 主键是整数，不能被字符串比较挡住
-            page.click('#memory-detail [data-action="memory-edit"]')
-            page.wait_for_selector("#mem-edit-content", timeout=5000)
-            check("memory edit opens", mem_text in page.input_value("#mem-edit-content"))
-            page.click('#modal-foot [data-action="modal-close"]')
-            page.wait_for_selector("#modal-root", state="hidden", timeout=5000)
+            check("memory add entry removed",
+                  page.locator('[data-action="memory-new"]').count() == 0
+                  and page.locator("#mem-add").count() == 0)
 
             # 日程页只喂会话下拉、不重画隐藏的会话列表；这里确认这条新路径能正常出页
             page.click('.nav-item[data-page="schedule"]')
