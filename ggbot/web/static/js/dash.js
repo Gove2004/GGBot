@@ -59,10 +59,8 @@ function renderStatus(s) {
   pend.className = `pill ${waiting > 0 ? "warn" : "ghost"}`;
   pend.textContent = `${waiting} 待处理`;
 
-  // 离线态：侧栏发光边褪成中性（hero 那一侧靠下面摘掉 online 类转成结构蓝），一眼看着不在岗
+  // 离线态：发光边褪成中性（hero 那一侧靠下面摘掉 online 类转成结构蓝），一眼看着不在岗
   qs("#app").classList.toggle("offline", !online);
-  qs("#side-dot").className = `dot${online ? "" : " off"}`;
-  qs("#side-state").textContent = online ? "在线" : "离线";
 
   qs("#dash-hero").classList.toggle("online", online);
   qs("#dash-dot").className = `state-dot ${online ? "on" : "off"}`;
@@ -147,11 +145,6 @@ function renderData(d) {
 
 function renderEnv(env) {
   if (!env) return;
-  const side = qs("#side-model");
-  if (side) {
-    side.textContent = env.chat_model || "配置文件驱动";
-    side.title = `${env.chat_model} @ ${env.chat_host}`;
-  }
   const set = (id, text, title) => {
     const el = qs(id);
     if (!el) return;

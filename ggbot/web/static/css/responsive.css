@@ -16,8 +16,7 @@
   }
   .app.rail .nav-item svg { width: 19px; height: 19px; }
   .app.rail .nav-item.active::before { left: -8px; }
-  .app.rail .side-live span:last-child, .app.rail .side-ver { display: none; }
-  .app.rail .side-foot { align-items: center; padding: var(--s-4) 0; }
+  .app.rail .side-foot { display: none; }
 }
 
 /* ================= 响应式 ================= */
