@@ -13,7 +13,7 @@
     .venv\\Scripts\\python -m ggbot.cli memory edit <id> --content "新的内容"
     .venv\\Scripts\\python -m ggbot.cli memory delete <id> --yes
     .venv\\Scripts\\python -m ggbot.cli memory purge --subject 小明 --yes
-    .venv\\Scripts\\python -m ggbot.cli memory sweep --yes
+    .venv\\Scripts\\python -m ggbot.cli memory merge --yes
 
     .venv\\Scripts\\python -m ggbot.cli schedule list [--status all] [--session 群1A2B3C4D] [--q 交稿]
     .venv\\Scripts\\python -m ggbot.cli schedule show 12
@@ -168,9 +168,8 @@ def cmd_memory_list(storage: Storage, memory: MemoryStore, sid: str | None, limi
     if not rows:
         print("（暂无记忆）")
         return
-    print(f"{'ID':<17} {'类':<8} {'归属':<10} {'保留':>5} {'命中':>4} {'安静天':>6} "
-          f"{'到期':<11} 内容")
-    print("-" * 120)
+    print(f"{'ID':<17} {'类':<8} {'归属':<10} {'到期':<11} 内容")
+    print("-" * 100)
     for m in rows:
         scope = m.get("subject") or "—"
         exp = (m.get("expires_at") or "—")[:10]
@@ -178,9 +177,7 @@ def cmd_memory_list(storage: Storage, memory: MemoryStore, sid: str | None, limi
             exp += "(已过)"
         print(
             f"{m['id']:<17} {m['kind']:<8} {_clip(scope, 10):<10} "
-            f"{m['retention']:>5.2f} "
-            f"{int(m.get('hit_count') or 0):>4} "
-            f"{m['quiet_days']:>6.0f} {exp:<11} {_clip(m.get('content'), 46)}"
+            f"{exp:<11} {_clip(m.get('content'), 60)}"
         )
 
 
@@ -204,14 +201,11 @@ def cmd_memory_add(memory: MemoryStore, content: str, kind: str, subject: str | 
         "session_id": sid,
         "expires_in_days": expires_days,
     }])
-    if out["written"]:
-        print("已写入记忆")
-    elif out["updated"]:
-        print("已改写库里已有的那条记忆")
-    else:
-        print("库里已经有这条说法，没有重复写")
-    if out["retired"]:
-        print(f"顺带作废了 {out['retired']} 条被推翻的旧记忆")
+    if not out.get("queued"):
+        print("没有可入队的记忆（内容为空？）")
+        return
+    pending = memory.storage.memory_job_pending_count()
+    print(f"已记入记忆队列（本次入队 {out['queued']} 条，待处理 {pending} 条；由运行中的服务每分钟处理一条）")
 
 
 def cmd_memory_edit(memory: MemoryStore, mid: str, content: str | None,
@@ -248,15 +242,15 @@ def cmd_memory_purge(storage: Storage, subject: str | None, kind: str | None,
     print(f"已删除 {storage.delete_memories_by(sid, subject, kind)} 条记忆")
 
 
-def cmd_memory_sweep(memory: MemoryStore, threshold: float | None, yes: bool) -> None:
-    label = f"≥ {threshold}" if threshold is not None else "自动（随记忆条数放宽 0.95→0.86）"
+def cmd_memory_merge(memory: MemoryStore, threshold: float | None, yes: bool) -> None:
+    label = f"≥ {threshold}" if threshold is not None else "自动（随记忆条数放宽 0.95→0.80）"
     if not yes and not _confirm(
-        f"遗忘扫描：删掉到期与淡出的事件、按上限淘汰最弱的、合并相似度 {label} 的重复记忆？"):
+        f"扫描相似度 {label} 的相似记忆并登记合并任务？后台会每分钟调一次模型合并一组。"):
         print("已取消")
         return
-    r = memory.sweep(threshold)
-    print(f"到期 {r['expired']} · 淡出 {r['faded']} · 超限 {r['over_cap']} · "
-          f"合并 {r['merged']}（剩 {r['total']} 条）")
+    r = memory.merge_similar(threshold)
+    print(f"阈值 {r['threshold']} · 发现 {r['groups']} 组 · 新入队 {r['queued']} 组 · "
+          f"待处理 {r['pending']} 条 · 当前共 {r['total']} 条")
 
 
 def _schedules_for_cli(cfg: Config, storage: Storage):
@@ -388,7 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
     mem = sub.add_parser("memory", help="记忆管理")
     msub = mem.add_subparsers(dest="mem_cmd", required=True)
 
-    sp = msub.add_parser("list", help="列出记忆（含归属、命中、到期与保留分）")
+    sp = msub.add_parser("list", help="列出记忆（含归属、到期与内容）")
     sp.add_argument("--session", default=None)
     sp.add_argument("--subject", default=None, help="只看某个人的档案")
     sp.add_argument("--kind", default=None, choices=list(KIND_LABELS))
@@ -424,9 +418,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--session", default=None)
     sp.add_argument("--yes", action="store_true")
 
-    sp = msub.add_parser("sweep", help="遗忘扫描：到期/淡出/超上限删除 + 合并近似重复")
+    sp = msub.add_parser("merge", help="扫描相似记忆并登记合并任务（后台每分钟调模型合并一组）")
     sp.add_argument("--threshold", type=float, default=None,
-                    help="合并相似度阈值；不填按记忆条数自动放宽（0.95 起，最低 0.86）")
+                    help="合并相似度阈值；不填按记忆条数自动放宽（0.95 起，最低 0.80）")
     sp.add_argument("--yes", action="store_true")
 
     sch = sub.add_parser("schedule", help="日程管理：查看 / 改 / 取消 / 清理历史")
@@ -510,8 +504,8 @@ def main() -> None:
             elif args.mem_cmd == "edit":
                 cmd_memory_edit(memory, args.memory_id, args.content,
                                 args.subject, args.kind, args.expires)
-            elif args.mem_cmd == "sweep":
-                cmd_memory_sweep(memory, args.threshold, args.yes)
+            elif args.mem_cmd == "merge":
+                cmd_memory_merge(memory, args.threshold, args.yes)
         elif args.cmd == "schedule":
             sid = _resolve_session(storage, args.session) if getattr(args, "session", None) else None
             if args.schedule_cmd == "show":

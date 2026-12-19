@@ -109,7 +109,7 @@ class HistoryArchiver:
         于是 event 的作用域是确定的（有来源会话 → 只在该会话可见，无会话 → global），
         不再因为一次恰好跨群就整批变成全局事件。
         """
-        tally = {"messages": len(batch), "written": 0, "updated": 0, "retired": 0}
+        tally = {"messages": len(batch), "queued": 0}
         for seg in self._segments(batch):
             transcript = fmt_archive(seg)
             if not transcript:
@@ -133,11 +133,10 @@ class HistoryArchiver:
             except Exception as e:  # noqa: BLE001
                 logger.warning("全局历史归档写入记忆失败: %s", e)
                 return None
-            for key in ("written", "updated", "retired"):
-                tally[key] += out[key]
+            tally["queued"] += out.get("queued", 0)
         self.storage.set_global_cursor(batch[-1]["id"])
-        logger.info("全局历史归档 %d 条消息 → 记忆 新增 %d · 改写 %d · 作废 %d",
-                    len(batch), tally["written"], tally["updated"], tally["retired"])
+        logger.info("全局历史归档 %d 条消息 → 记忆队列 入队 %d 条（由后台每分钟处理）",
+                    len(batch), tally["queued"])
         self._trim_retention()
         return tally
 
@@ -159,8 +158,7 @@ class HistoryArchiver:
         某一批失败就停在那里，已落地的批次照算，游标停在失败处。
         """
         out = {"ok": True, "error": "", "batches": 0, "messages": 0,
-               "written": 0, "updated": 0, "retired": 0,
-               "cursor": self.storage.get_global_cursor()}
+               "queued": 0, "cursor": self.storage.get_global_cursor()}
         if self.memory is None or self.llm is None:
             return {**out, "ok": False, "error": "记忆或模型未就绪"}
         running = self._tasks.get(self.GLOBAL_KEY)
@@ -183,7 +181,7 @@ class HistoryArchiver:
                     out["error"] = "提炼或写入失败，剩下的历史未动"
                     break
                 out["batches"] += 1
-                for key in ("messages", "written", "updated", "retired"):
+                for key in ("messages", "queued"):
                     out[key] += res[key]
         finally:
             out["cursor"] = self.storage.get_global_cursor()

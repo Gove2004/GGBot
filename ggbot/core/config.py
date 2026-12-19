@@ -286,13 +286,12 @@ class Config:
 
         self.data["models"] = models
 
-        if "memory" not in self.data:
-            self.data["memory"] = {
-                "max_memories": 1024,
-                "forget_after_days": 30,
-                "sweep_every_writes": 50,
-                "reconcile": True,
-            }
+        mem = self.data.get("memory")
+        if not isinstance(mem, dict):
+            self.data["memory"] = {"reconcile": True}
+            changed = True
+        elif "reconcile" not in mem:
+            mem["reconcile"] = True
             changed = True
         if "life" not in self.data:
             self.data["life"] = {
@@ -410,18 +409,11 @@ class Config:
 
     @property
     def memory(self) -> dict:
-        """记忆层参数：遗忘（整库上限/淡出）与取代（写入判定）。缺省即用代码里的默认值，
-        读取处每次现读，所以面板/配置文件改了不用重启。
+        """记忆层参数：只有写入时的取代判定（reconcile）。读取处每次现读，改了不用重启。
 
-        容量只有一条整库上限：原来还有一条「每份档案上限」，两把尺子同时淘汰，
-        既难解释也会把某个人的档案整组削掉，已去掉（旧配置里的 max_per_subject 直接忽略）。"""
+        记忆没有容量上限，也不做命中强化与到期淡出；到期只认条目自己的 expires_at。"""
         m = self.data.get("memory", {}) or {}
-        return {
-            "max_memories": max(50, int(m.get("max_memories", 1024))),
-            "forget_after_days": max(7, int(m.get("forget_after_days", 30))),
-            "sweep_every_writes": max(10, int(m.get("sweep_every_writes", 50))),
-            "reconcile": bool(m.get("reconcile", True)),
-        }
+        return {"reconcile": bool(m.get("reconcile", True))}
 
     @property
     def vision(self) -> dict:

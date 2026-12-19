@@ -296,19 +296,6 @@ tr:hover .row-actions { opacity: 1; }
 /* ================= 记忆 ================= */
 /* 两条工具条各带一个小标题，右边缘靠 grow 的输入框对齐；
    以前两行控件数量不同、又没有归属标记，看着像两条不相干的横条 */
-/* 记忆容量临界条：文案由 memory.js 按遗忘扫描的口径生成，不到阈值整个元素都不出现。
-   字色取「通道的墨」（--ink-amber / --ink-rose），底和边取通道淡色——和 .lv-warning / .lv-error 同一套，
-   所以浅色主题不用另写一行：通道一变，墨和底自己跟着变。 */
-.mem-cap {
-  display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap;
-  margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3);
-  border: 1px solid; border-radius: var(--radius-sm);
-  font-size: var(--fs-2); line-height: 1.5;
-}
-.mem-cap.warn { color: var(--ink-amber); background: rgba(var(--amber-ch), .1); border-color: rgba(var(--amber-ch), .24); }
-.mem-cap.over { color: var(--ink-rose); background: rgba(var(--rose-ch), .1); border-color: rgba(var(--rose-ch), .26); }
-.mem-cap strong { font-weight: 700; }
-.mem-cap .btn { margin-left: auto; }
 /* 合并相似：预览里每组一段，内容逐条列出 */
 .mem-similar-groups { max-height: 46vh; overflow: auto; }
 .mem-similar-list { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
@@ -782,7 +769,6 @@ tr:hover .row-actions { opacity: 1; }
 .persona-default { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
 
 /* 记忆：中栏是列表语义的平铺台账，行不是表格，读屏按列表念 */
-#page-memory .mem-cap { margin: var(--s-2) var(--s-3); }
 #page-memory .table-wrap.tall { flex: 1; min-height: 0; max-height: none; margin: 0 var(--s-2) var(--s-3); }
 .mem-list {
   list-style: none; margin: 0; padding: var(--s-2) 0;

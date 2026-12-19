@@ -245,7 +245,6 @@ class Panel:
             except OSError:
                 log_bytes = 0
         cfg_path = getattr(cfg, "path", None)
-        memory_cfg = getattr(cfg, "memory", None) or {}
         host = str(web.get("host") or "127.0.0.1")
         port = int(web.get("port") or 11028)
         token = str(web.get("token") or "").strip()
@@ -278,8 +277,7 @@ class Panel:
             "vision_host": urlparse(str(vision["base_url"] or "")).netloc or "",
             "memory_model": embedding["model"] if embedding["enabled"] else "",
             "memory_mode": "向量" if embedding["enabled"] else "关键词",
-            "memory_limit": memory_cfg.get("max_memories"),
-            "log_level": str(web.get("log_level", "DEBUG")),
+                        "log_level": str(web.get("log_level", "DEBUG")),
             "log_file": _rel(log_file) if log_file is not None else "",
             "log_bytes": log_bytes,
             "presence_mode": str((getattr(cfg, "presence", None) or {}).get("mode") or "legacy"),

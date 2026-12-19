@@ -417,21 +417,18 @@ async def _ds_schedules(p, q: _Q) -> dict:
 
 
 async def _ds_memories(p, q: _Q) -> dict:
-    # v4.0 记忆是全局台账：面板不再提供「按会话筛选/分组」，session_id 只留在回包里供调试
+    # 记忆是全局台账：面板不再提供「按会话筛选/分组」，session_id 只留在回包里供调试
     subject, kind = q.text("subject") or None, q.text("kind") or None
     needle = q.text("q")
-    mcfg = p.memory.m
     out = {
-        "limits": {"max_memories": mcfg["max_memories"],
-                   "forget_after_days": mcfg["forget_after_days"]},
         # 类别的取值与叫法是记忆这一层的契约：面板从这份生成，前端不留第二份手写数
         "kinds": KIND_LABELS,
-        # 整库容量读数与筛选无关，而且已经按遗忘扫描的口径扣掉到期/淡出
-        "usage": await asyncio.to_thread(p.memory.usage),
+        # 限速队列状态：待处理 / 失败 / 上次处理时间，与筛选无关
+        "queue": await asyncio.to_thread(p.memory.queue_stats),
         "searched": bool(needle),
     }
     if needle:
-        # 「检索」也只列命中，但 limits/usage 照样带上——临界提示在检索时说的是同一套口径
+        # 「检索」也只列命中；queue 照样带上
         hits = await asyncio.to_thread(
             p.memory.search, needle, q.num("k", 50, 1, 50))
         out["items"] = await asyncio.to_thread(p.memory.panel_rows, hits)

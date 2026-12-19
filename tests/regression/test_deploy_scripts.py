@@ -300,7 +300,9 @@ with tempfile.TemporaryDirectory() as td:
           and "max_writes_per_day" not in cfg["life"]
           and "message_format" not in cfg["models"]["chat"]["context"]
           and cfg["models"]["chat"]["context"]["max_history_messages"] == 1024)
-    check("迁移记忆整库旧默认对齐到 1024", cfg["memory"]["max_memories"] == 1024)
+    check("迁移移除记忆上限配置", "max_memories" not in cfg["memory"]
+          and "forget_after_days" not in cfg["memory"]
+          and "sweep_every_writes" not in cfg["memory"], cfg["memory"])
     check("迁移保留非 ASCII 原值", cfg["web"]["token"] == "本机令牌", cfg["web"])
 
     # 主人自己收紧了主动频控：再部署一次不能把它改回 20

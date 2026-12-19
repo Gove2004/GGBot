@@ -74,14 +74,14 @@ class StubMemory:
         self.batches = []  # [(facts, session_id)]
         self.fail = False
 
-    def search(self, query, k=3, min_score=None, touch=False):
+    def search(self, query, k=3, min_score=None):
         return []
 
     def commit(self, facts, session_id=None):
         if self.fail:
             raise RuntimeError("embedding 服务不可用")
         self.batches.append((facts, session_id))
-        return {"written": len(facts), "updated": 0, "dropped": 0, "retired": 0}
+        return {"queued": len(facts)}
 
     @property
     def facts(self):

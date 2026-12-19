@@ -56,8 +56,9 @@ CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
 def test_registry_order():
     ids = [m.id for m in runner.discover()]
-    check("registry_order", ids[:4] == ["0001_config_limits", "0002_memory_identity",
-                                        "0003_tool_dirs", "0004_remove_pricing"], ids)
+    check("registry_order", ids == ["0001_config_limits", "0002_memory_identity",
+                                    "0003_tool_dirs", "0004_remove_pricing",
+                                    "0005_memory_queue"], ids)
     check("registry_has_desc", all(m.description for m in runner.discover()))
 
 
@@ -99,7 +100,7 @@ def test_dry_run_and_full(tmp: Path):
     with redirect_stdout(buf):
         res = runner.run(root, dry_run=True)
     out = buf.getvalue()
-    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 4, res)
+    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 5, res)
     check("dry_run_output", "proactive_per_minute 6 -> 20" in out and "[dry-run]" in out)
     check("dry_run_no_write", json.loads(cfg_path.read_text(encoding="utf-8"))
           ["behavior"]["presence"]["proactive_per_minute"] == 6)
@@ -112,16 +113,19 @@ def test_dry_run_and_full(tmp: Path):
         res = runner.run(root)
     out = buf.getvalue()
     check("full_applied", res["applied"] == ["0001_config_limits", "0002_memory_identity",
-                                             "0003_tool_dirs", "0004_remove_pricing"], res)
+                                             "0003_tool_dirs", "0004_remove_pricing",
+                                             "0005_memory_queue"], res)
     check("backup_copied", res["backup"] and (Path(res["backup"]) / "db" / "config.json").is_file()
           and (Path(res["backup"]) / "db" / "ggbot.db").is_file()
           and (Path(res["backup"]) / "tool" / "schedule" / "config.json").is_file(), res["backup"])
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     check("config_aligned", cfg["behavior"]["presence"]["proactive_per_minute"] == 20
-          and cfg["memory"]["max_memories"] == 1024
           and "message_format" not in cfg["models"]["chat"]["context"]
           and "max_writes_per_day" not in cfg["life"]
           and "max_per_subject" not in cfg["memory"]
+          and "max_memories" not in cfg["memory"]
+          and "forget_after_days" not in cfg["memory"]
+          and "sweep_every_writes" not in cfg["memory"]
           and "pricing" not in cfg["models"]["chat"]
           and "pricing" not in cfg["models"]["aux"]
           and cfg["web"]["token"] == "本机令牌", cfg)
@@ -138,16 +142,20 @@ def test_dry_run_and_full(tmp: Path):
     conn.row_factory = sqlite3.Row
     user_version = conn.execute("PRAGMA user_version").fetchone()[0]
     cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)")}
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     row = dict(conn.execute("SELECT * FROM memories WHERE id='m1'").fetchone())
     conn.close()
     check("db_user_version", user_version == DB_SCHEMA_VERSION, user_version)
     check("memory_columns_added", {"subject_id", "source_session", "scope"} <= cols)
+    check("memory_hit_columns_removed", {"hit_count", "last_hit_at"}.isdisjoint(cols), cols)
+    check("memory_jobs_created", "memory_jobs" in tables, tables)
     check("memory_resolved", row["subject_id"] == "AAAA0001", row)
     check("report_written", any((root / "db").glob("memory_identity_migration_*.json")))
 
     ledger = runner.load_ledger(root)
     check("ledger_recorded", sorted(ledger["applied"]) ==
-          ["0001_config_limits", "0002_memory_identity", "0003_tool_dirs", "0004_remove_pricing"]
+          ["0001_config_limits", "0002_memory_identity", "0003_tool_dirs",
+           "0004_remove_pricing", "0005_memory_queue"]
           and all(v.get("checksum") for v in ledger["applied"].values()), ledger)
     buf = io.StringIO()
     with redirect_stdout(buf):

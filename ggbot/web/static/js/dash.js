@@ -174,9 +174,7 @@ function renderEnv(env) {
   set("#env-vision", env.vision_model || "未启用",
       env.vision_model ? env.vision_host : "vision.enabled=false 或未填模型");
   set("#env-vision-host", env.vision_model ? env.vision_host : "vision.enabled=false 或未填模型");
-  const memNote = env.memory_model
-    ? `${env.memory_model}${env.memory_limit ? ` · 上限 ${fmtNum(env.memory_limit)}` : ""}`
-    : "未配置向量服务，记忆改用关键词检索";
+  const memNote = env.memory_model || "未配置向量服务，记忆改用关键词检索";
   set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索", memNote);
   set("#env-memory-model", memNote);
   const windowMode = env.presence_mode === "window";

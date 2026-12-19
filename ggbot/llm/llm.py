@@ -17,7 +17,8 @@ from ggbot.core.runtime_stats import runtime
 from ggbot.core.storage_meta import split_subject_label
 from ggbot.llm.memory_types import kind_of
 from ggbot.prompts.memory import (
-    EXTRACT_SYSTEM, RECONCILE_SYSTEM, extract_prompt, reconcile_prompt,
+    EXTRACT_SYSTEM, MERGE_SYSTEM, RECONCILE_SYSTEM, extract_prompt, merge_prompt,
+    reconcile_prompt,
 )
 # 旧调用方仍从本模块取这些名字（识图等）；实现已下沉到 usage/tokens 两个叶子模块
 from ggbot.llm.tokens import estimate_messages_tokens, estimate_tokens
@@ -245,3 +246,24 @@ class LLMClient:
         )
         return [v for v in self._json_array(resp.choices[0].message.content or "")
                 if isinstance(v, dict)]
+
+    def merge_memories(self, items: list[dict], session: str | None = None) -> str | None:
+        """把一组相似记忆交给模型合成一条；模型判断不能合并时返回 None。"""
+        resp = self._aux_chat(
+            [
+                {"role": "system", "content": MERGE_SYSTEM},
+                {"role": "user", "content": merge_prompt(items)},
+            ],
+            session=session,
+        )
+        raw = (resp.choices[0].message.content or "").strip()
+        if not raw:
+            return None
+        lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        if not lines:
+            return None
+        first = next((ln for ln in lines if not ln.startswith("```")), lines[0])
+        first = first.strip().strip('"“”').strip()
+        if not first or first.upper().startswith("NO_MERGE"):
+            return None
+        return first[:500]

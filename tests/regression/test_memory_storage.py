@@ -1,11 +1,11 @@
-"""记忆存储层与命中强化回归：分组筛选、批量删的护栏、检索计分。
+"""记忆存储层回归：分组筛选、批量删的护栏、检索计分（命中强化已移除）。
 
 覆盖：
 - subject_key：折叠空白、掐长度、空串归 None
 - list_memories / count_memories 按 subject / kind 组合筛
 - delete_memories_by：三个条件全空时一条不删（清空整库走 reset，不靠这个接口）
 - update_memory 的 expires_at 传空串 = 取消到期
-- MemoryStore.search(touch=True) 才写 hit_count/last_hit_at，面板那种看一眼不算「想起来过」
+- 检索只读：不再有 hit_count/last_hit_at 列，重复检索不改任何状态
 """
 
 import sys
@@ -78,28 +78,22 @@ check("purge_left", sorted(r["content"] for r in st.get_all_memories()),
       ["上周一起爬了南山", "群规：不许刷屏", "阿泽担心集合时间"])
 st.close()
 
-# ---------- 3) 命中强化 ----------
+# ---------- 3) 检索只读（命中强化已移除） ----------
 st2 = fresh_db("touch.db")
 mem = MemoryStore.__new__(MemoryStore)
-mem.cfg = SimpleNamespace(memory={"max_memories": 800,
-                                  "forget_after_days": 90, "sweep_every_writes": 50,
-                                  "reconcile": False})
+mem.cfg = SimpleNamespace(memory={"reconcile": False})
 mem.storage = st2
 mem.llm = None
 mem.enabled = False
-mem._writes = 0
 sid2 = st2.get_or_create_session("c2c:TOUCH001", "c2c")
 mid = mem.add("小明喜欢喝美式，不加糖", "profile", sid2, subject="小明")
 
 hits = mem.search("小明喜欢喝什么")
 check("keyword_hit", [h["id"] for h in hits], [mid])
-check("browse_no_touch", st2.get_memory(mid)["hit_count"], 0)
-mem.search("小明喜欢喝什么", touch=True)
 row = st2.get_memory(mid)
-check("search_touches", (row["hit_count"], bool(row["last_hit_at"])), (1, True))
-mem.search("小明喜欢喝什么", touch=True)
-check("touch_accumulates", st2.get_memory(mid)["hit_count"], 2)
-check("touch_not_expired", len(mem.search("小明")), 1)
+check("no_hit_columns", ("hit_count" in row or "last_hit_at" in row), False)
+check("search_repeat_readonly", [h["id"] for h in mem.search("小明喜欢喝什么")], [mid])
+check("search_not_expired", len(mem.search("小明")), 1)
 st2.close()
 
 print("FAIL" if FAILURES else "ALL PASS", FAILURES or "")

@@ -35,18 +35,25 @@ def new_store():
     storage = Storage(db)
     storage.set_actor("AAAAAAAA0001", 2, name="小明")
     m = object.__new__(MemoryStore)
-    m.cfg = SimpleNamespace(memory={"max_memories": 800, "forget_after_days": 90,
-                                    "sweep_every_writes": 1000, "reconcile": False})
+    m.cfg = SimpleNamespace(memory={"reconcile": False})
     m.storage = storage
     m.llm = None
     m.enabled = False
-    m._writes = 0
     m._reconcile_runs = 0
     return m
 
 
 def fact(content, subject="小明#AAAAAAAA"):
     return {"content": content, "kind": "profile", "subject": subject}
+
+
+_CLOCK = [1000000.0]
+
+
+def commit_now(m, facts, session_id=None):
+    m.commit(facts, session_id)
+    _CLOCK[0] += 100
+    return m.run_due(now=_CLOCK[0])
 
 
 class FakeBot:
@@ -85,11 +92,11 @@ class StubMem:
 async def main():
     # ---------- 1) 记忆全局可读：A 群记的 B 群搜得到 ----------
     m = new_store()
-    m.commit([fact("小明喜欢喝美式，不加糖")], session_id="group:a")
+    commit_now(m, [fact("小明喜欢喝美式，不加糖")], session_id="group:a")
     hits = m.search("小明喜欢喝什么", k=3)
     check("memory_global_read", len(hits) >= 1, True)
     # ---------- 2) 同 subject 跨群写入即归并（全局去重，不留两条） ----------
-    m.commit([fact("小明喜欢喝美式，不加糖")], session_id="group:b")
+    commit_now(m, [fact("小明喜欢喝美式，不加糖")], session_id="group:b")
     check("memory_cross_merge", len(m.storage.get_all_memories()), 1)
     m.storage.close()
 

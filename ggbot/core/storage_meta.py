@@ -12,7 +12,7 @@ from datetime import datetime
 
 # 数据库结构版本（PRAGMA user_version）：改表结构时 +1，并在 ggbot/migrations/versions/ 配一次性迁移。
 # Storage 启动时版本不符直接拒绝，提示先跑 deploy/migrate.py。
-DB_SCHEMA_VERSION = 1
+DB_SCHEMA_VERSION = 2
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS messages(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,9 +72,18 @@ CREATE TABLE IF NOT EXISTS memories(
     source_session TEXT,
     source_msg_id TEXT,
     scope TEXT NOT NULL DEFAULT 'global',
-    hit_count INTEGER DEFAULT 0,
-    last_hit_at TEXT,
     expires_at TEXT
+);
+CREATE TABLE IF NOT EXISTS memory_jobs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    key TEXT UNIQUE,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS actors(
     openid TEXT PRIMARY KEY,
@@ -123,6 +132,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
 -- @昵称 反查 openid 会按 sender_name 过滤；不建索引时消息表一大就线性扫
 CREATE INDEX IF NOT EXISTS idx_messages_sender_name ON messages(sender_name);
 CREATE INDEX IF NOT EXISTS idx_memories_subject_id ON memories(subject_id);
+CREATE INDEX IF NOT EXISTS idx_memory_jobs_status ON memory_jobs(status, id);
 CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(name);
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, due_ts);
 CREATE INDEX IF NOT EXISTS idx_schedules_session ON schedules(session_id, status);

@@ -46,8 +46,7 @@ class Cfg:
         self.web_cfg = {"token": TOKEN, "cookie_secure": False, "trust_proxy": False}
         self.embedding = {"enabled": False, "model": "", "base_url": "", "api_key": "",
                           "batch_size": 8}
-        self.memory = {"max_memories": 800, "forget_after_days": 90,
-                       "sweep_every_writes": 50, "reconcile": False}
+        self.memory = {"reconcile": False}
         self.vision = {"enabled": False, "model": "", "base_url": ""}
         self.llm = {"system_prompt": "", "model": "stub"}
         self.context = {"max_history_messages": 1024}

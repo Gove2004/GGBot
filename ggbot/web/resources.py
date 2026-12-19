@@ -178,9 +178,8 @@ async def context_archive(request: Request):
     out = await asyncio.shield(archiver.archive_all_global())
     if not out["ok"]:
         raise HTTPException(status_code=409, detail=out["error"])
-    logger.info("Web 全局时间线转记忆: %d 条消息 / %d 批 → 新增 %d · 改写 %d · 作废 %d，游标 #%d",
-                out["messages"], out["batches"], out["written"], out["updated"],
-                out["retired"], out["cursor"])
+    logger.info("Web 全局时间线转记忆: %d 条消息 / %d 批 → 入队 %d 条，游标 #%d",
+                out["messages"], out["batches"], out["queued"], out["cursor"])
     return out
 
 
@@ -353,8 +352,7 @@ async def memory_add(body: MemoryIn, request: Request):
         "session_id": body.session_id or None,
         "expires_at": expires,
     }])
-    return {"ok": True, "written": out["written"], "updated": out["updated"],
-            "dropped": out["dropped"], "retired": out["retired"]}
+    return {"ok": True, "queued": out.get("queued", 0)}
 
 
 @router.put("/api/memories/{memory_id}")
@@ -391,14 +389,9 @@ async def memory_similar(request: Request,
 @router.post("/api/memories/merge-similar")
 async def memory_merge_similar(request: Request,
                                threshold: float | None = Query(default=None, ge=0, le=1)):
-    """自动识别相似分组并合并：每组保留最优的一条，正文去重拼接。"""
+    """自动识别相似分组并登记合并任务：后台每分钟调一次 LLM 综合一条。"""
     return await asyncio.to_thread(
         panel_of(request).memory.merge_similar, threshold)
-
-
-@router.post("/api/memories/sweep")
-async def memory_sweep(request: Request):
-    return await asyncio.to_thread(panel_of(request).memory.sweep)
 
 
 @router.delete("/api/memories")

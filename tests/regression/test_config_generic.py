@@ -73,7 +73,8 @@ def test_embedding_optional(tmp: Path):
     assert hits and hits[0]["id"] == mid, hits
     mem.update(mid, content="小明喜欢喝拿铁")
     assert mem.search("拿铁")
-    assert mem.sweep() == {"expired": 0, "faded": 0, "over_cap": 0, "merged": 0, "total": 1}
+    assert mem.m == {"reconcile": True}
+    assert mem.queue_stats()["pending"] == 0
     assert mem.embed_status()["enabled"] is False
     assert not storage.get_memory(mid)["embedding"]
     storage.close()

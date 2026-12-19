@@ -8,7 +8,7 @@
 messages 表存每条消息：role=user/assistant，sender=openid，sender_name=昵称，
 content=正文，attachments=附件JSON（图片URL等），msg_id/msg_seq/event_id=官方平台消息ID/序号/事件ID。
 两条独立时间线：read_state（有没有读进上下文）/ reply_state（这条要不要回、回合结果）。
-memories 表存长期记忆：type=profile/event（profile 取代判定、event 到期淡出），embedding=向量字节。
+memories 表存长期记忆：type=profile/event（profile 取代判定、event 到期），embedding=向量字节；memory_jobs 存限速写入/合并队列。
 schedules 表统一存日程：plan/task 都先落记录，再由 wake 决定要不要开回合。
 """
 
@@ -186,15 +186,15 @@ class _StorageBase:
             return {"messages": m, "sessions": s}
 
     def reset_all_data(self) -> dict:
-        """清空全部业务数据：messages + sessions + memories + 出站记账。"""
+        """清空全部业务数据：messages + sessions + memories + 记忆队列 + 出站记账。"""
         with self._lock, self._conn() as c:
             counts = {
                 "messages": c.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
                 "sessions": c.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
                 "memories": c.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
             }
-            for table in ("messages", "sessions", "memories", "reply_anchors", "sends",
-                          "schedules"):
+            for table in ("messages", "sessions", "memories", "memory_jobs", "reply_anchors",
+                          "sends", "schedules"):
                 c.execute(f"DELETE FROM {table}")
         self.bump_memory_revision()
         return counts

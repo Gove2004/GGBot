@@ -1,21 +1,23 @@
-"""长期记忆：结构化写入 + 向量检索 + 取代判定 + 遗忘扫描。
+"""长期记忆：结构化写入 + 向量检索 + 取代判定 + 限速队列与 LLM 合并。
 
 两类记忆各有各的活法：
-- `profile`（人物档案）：关于某个人的当前状态，同一份档案靠"新说法改写旧说法"滚动更新，不按年龄删
-- `event`（事件流水）：发生过的事，按时间追加，靠到期/淡出/上限清理
+- `profile`（人物档案）：关于某个人的当前状态，同一份档案靠"新说法改写旧说法"滚动更新
+- `event`（事件流水）：发生过的事，按时间追加；到期只认条目自己的 expires_at
 
-写入不再只是追加：一批新事实先找出库里的相关旧条目（向量近邻 + 同一个人的档案），
-整批一次交给 LLM 判「新增 / 改写某条 / 不写 / 顺带作废哪几条」，判不了才退回余弦去重直写。
-遗忘扫描（sweep）做四件事：到期删、事件淡出、整库超上限淘汰、近似重复合并。
+写入不再直接爆发式落库：`commit` 只把事实记进 `memory_jobs` 队列，由后台 worker
+每 60 秒最多处理一条——写入时做一次取代判定（LLM），合并时做一次综合（LLM），
+避免短时间内打爆服务商 RPM。近似重复合并阈值随记忆条数放宽，且合并结果由 LLM 综合，
+不再做正文拼接；没有容量上限、命中强化与到期淡出。
 
 - 嵌入走云端 OpenAI 兼容接口（POST /embeddings），无本地模型依赖；向量存 SQLite（float32 BLOB）
-- 未配置 embedding 时自动降级为关键词检索与纯去重直写，不影响机器人启动
+- 未配置 embedding 时自动降级为关键词检索与关键词去重，不影响机器人启动
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
-import math
 import re
 import threading
 import time
@@ -35,15 +37,20 @@ DEDUP_SCORE = 0.95        # 没走取代判定时：余弦到这一步才算同�
 CANDIDATE_SCORE = 0.55    # 取代判定的候选门槛：够得着的旧条目才拿给模型看
 CANDIDATE_K = 5           # 每条新事实最多带几张向量近邻进判定
 SUBJECT_POOL = 8          # 同一个人的档案最多带几张进判定
-HIT_LONGEN = 3.0          # 被命中过的事件，淡出门槛按这个倍数放宽
 
 TS_FMT = "%Y-%m-%d %H:%M:%S"
 
 # 合并（近似重复）阈值：记忆越多越宽松。条数一多，同一件事的不同说法很难再撞上 0.95，
 # 固定阈值只会让合并越来越无效；按规模放宽，最低降到 TIDY_MIN，防止误合不相干条目。
+# 真正合并前还有一次 LLM 判断，阈值可以放得比原来更宽。
 TIDY_BASE = 0.95
-TIDY_MIN = 0.86
+TIDY_MIN = 0.80
 TIDY_PER = 50  # 每多 50 条放宽 0.01
+
+# 记忆队列 worker：每 60 秒最多处理一条（写入或合并），避免 RPM 爆发。
+WORK_INTERVAL_SEC = 60
+WORK_MAX_ATTEMPTS = 3
+META_LAST_WORK = "memory_worker_last_ts"
 
 
 def _tidy_threshold(count: int) -> float:
@@ -149,24 +156,6 @@ def is_expired(row: dict, now: datetime | None = None) -> bool:
     return exp is not None and exp < (now or datetime.now())
 
 
-def quiet_days(row: dict, now: datetime | None = None) -> float:
-    """离最后一次"被提起"过了多少天：写入时间与命中时间取较晚的那个。"""
-    stamps = [t for t in (_as_ts(row.get("last_hit_at")), _as_ts(row.get("ts"))) if t]
-    if not stamps:
-        return 0.0
-    return max(0.0, ((now or datetime.now()) - max(stamps)).total_seconds() / 86400.0)
-
-
-def retention(row: dict, half_life: float, now: datetime | None = None) -> float:
-    """综合保留分 0~1：新鲜度衰减（半衰期 = forget_after_days）+ 命中次数加成。
-
-    超上限淘汰与合并择优都按它排序，面板同一列显示——低分不代表"该删"，只是"要先腾的就是它"。
-    """
-    fresh = 0.5 ** (quiet_days(row, now) / max(1.0, float(half_life)))
-    hits = min(1.0, math.log1p(int(row.get("hit_count") or 0)) / math.log1p(10))
-    return round(0.6 * fresh + 0.4 * hits, 4)
-
-
 class MemoryStore:
     def __init__(self, cfg, storage, llm=None, embedding=None):
         self.cfg = cfg
@@ -178,10 +167,12 @@ class MemoryStore:
         self.batch_size = self._embedding.batch_size
         self.enabled = self._embedding.enabled
         self.client = self._embedding.client
-        # 累计写入条数：够一次 sweep_every_writes 就跑一遍遗忘扫描（只删，不合并）
-        self._writes = 0
         # 取代判定累计触发次数：只作观测（日志里报频次），不参与任何门控
         self._reconcile_runs = 0
+        # 队列处理串行锁：web/CLI/后台线程同时调 run_due 也只处理一条
+        self._work_lock = threading.Lock()
+        self._worker_stop = threading.Event()
+        self._worker_thread: threading.Thread | None = None
         # 进程内向量矩阵缓存：storage 的 memory_revision 变了才重建（见 _memory_snapshot）
         self._vec_lock = threading.Lock()
         self._vec_rev = -1
@@ -194,7 +185,7 @@ class MemoryStore:
 
     @property
     def m(self) -> dict:
-        """遗忘与取代的参数，每次现读（面板改完不用重启）。"""
+        """取代判定的参数，每次现读（面板改完不用重启）。"""
         return self.cfg.memory
 
     # ---------- 嵌入 ----------
@@ -308,8 +299,6 @@ class MemoryStore:
             "session_id": m["session_id"],
             "source_session": m.get("source_session") or m.get("session_id"),
             "source_msg_id": m.get("source_msg_id") or "",
-            "hit_count": int(m.get("hit_count") or 0),
-            "last_hit_at": m.get("last_hit_at"),
             "expires_at": m.get("expires_at"),
             "score": round(score, 4),
             "ts": m["ts"],
@@ -337,12 +326,12 @@ class MemoryStore:
         return out
 
     def search(self, query: str, k: int = 5,
-               min_score: float | None = None, touch: bool = False) -> list[dict]:
+               min_score: float | None = None) -> list[dict]:
         """检索记忆：向量与关键词混合召回，profile 按 subject 收敛到最新一条。
 
         记忆只有一本台账：不再按会话/来源过滤，从哪个群学的、在哪个群问，查到的都是同一批。
         没配 embedding 或向量接口失败时退回关键词，不会因为一条向量都没有就返回空。
-        touch=True 时把命中的条目记一次命中（聊天侧的强化信号），面板检索不传。
+        检索只读，不改任何计数。
         """
         all_rows, mat, pos = self._memory_snapshot()
         rows = [r for r in all_rows if not is_expired(r)]
@@ -389,22 +378,8 @@ class MemoryStore:
         # 同分按更新时间新的在前：先按时间排一遍，再按分数稳定排序
         scored.sort(key=lambda x: x[1].get("ts") or "", reverse=True)
         scored.sort(key=lambda x: -x[0])
-        hits = self._collapse_profiles(
+        return self._collapse_profiles(
             [self._result(m, s) for s, m in scored])[:max(0, k)]
-        if touch:
-            ids = [h["id"] for h in hits]
-            self.storage.touch_memories(ids)
-            if ids:
-                # 命中计数直接补在缓存行上；缓存已被别的写操作换掉就跳过（新行已包含这次 touch）
-                stamp = datetime.now().strftime(TS_FMT)
-                hit = set(ids)
-                with self._vec_lock:
-                    if self._vec_rows is all_rows:
-                        for row in self._vec_rows:
-                            if row["id"] in hit:
-                                row["hit_count"] = int(row.get("hit_count") or 0) + 1
-                                row["last_hit_at"] = stamp
-        return hits
 
     def _nearest(self, vec: np.ndarray, kind: str, subject: str | None,
                  session_id: str | None, min_score: float,
@@ -482,9 +457,10 @@ class MemoryStore:
             session_id: str | None = None, subject: str | None = None,
             expires_at: str | None = None, source_msg_id: str | None = None,
             scope: str | None = None) -> str:
-        """直写一条记忆（不做取代判定）：同类同归属里余弦 ≥0.95 视为同一条，改写而不是新增。
+        """直写一条记忆（低层同步接口，不走队列与取代判定）：同类同归属里余弦 ≥0.95 视为同一条，改写而不是新增。
 
         subject 里有 `#id` 会解析成稳定 subject_id；同名不同 id 不会互相改写。
+        运行期写入统一走 `commit` 入队，本方法留给内部构造与测试。
         """
         kind = kind_of(kind)
         display, subject_id = self.storage.resolve_subject(subject, session_id)
@@ -553,7 +529,7 @@ class MemoryStore:
         return out
 
     def _reconcile(self, facts: list[dict], pools: list[list[dict]]) -> dict[int, dict] | None:
-        """整批一次判定：把新事实与各自看到的旧条目交给 LLM，回来一套处置。"""
+        """一批一次判定：把新事实与各自看到的旧条目交给 LLM，回来一套处置。"""
         if self.llm is None:
             return None
         olds: dict[int, dict] = {}
@@ -587,7 +563,7 @@ class MemoryStore:
             if not 0 <= i < len(facts):
                 continue
             # target 是模型给的旧条目编号：非数字（"abc"、true、"旧1"）一律当没给，
-            # 不能把 int() 的 ValueError 抛到 commit 外面——那会让整批记忆一条都写不进去。
+            # 不能把 int() 的 ValueError 抛到外面——那会让这条记忆彻底写不进去。
             try:
                 target = int(v.get("target")) if v.get("target") not in (None, "") else None
             except (TypeError, ValueError):
@@ -607,12 +583,7 @@ class MemoryStore:
             }
         return out
 
-    def commit(self, facts: list[dict], session_id: str | None = None) -> dict:
-        """写入一批新记忆，写之前先判取代。facts 每项 {content, kind, subject, expires_at}。
-
-        判定失败（没配 LLM、模型乱答、嵌入挂了）不影响写入：退回直写路径，最多多留一条近似记忆，
-        由 sweep 的合并那一步兜住。返回 written/updated/dropped/retired 四个计数。
-        """
+    def _prepare_facts(self, facts: list[dict], session_id: str | None = None) -> list[dict]:
         prepared: list[dict] = []
         for f in facts:
             content = str(f.get("content") or "").strip()
@@ -626,7 +597,12 @@ class MemoryStore:
                 logger.warning("记忆到期时间不合规，按不过期处理: %s", e)
                 expires = None
             if not expires and f.get("expires_in_days"):
-                expires = (datetime.now() + timedelta(days=int(f["expires_in_days"]))).strftime(TS_FMT)
+                try:
+                    days = int(f["expires_in_days"])
+                except (TypeError, ValueError):
+                    days = 0
+                if days > 0:
+                    expires = (datetime.now() + timedelta(days=days)).strftime(TS_FMT)
             raw_session = f.get("session_id") or session_id
             display, subject_id = self.storage.resolve_subject(f.get("subject"), raw_session)
             if f.get("subject_id"):
@@ -644,16 +620,36 @@ class MemoryStore:
                           (f.get("scope") or default_scope(kind, source_session))),
                 "expires_at": expires,
             })
-        if not prepared:
-            return {"written": 0, "updated": 0, "dropped": 0, "retired": 0}
+        return prepared
 
+    def commit(self, facts: list[dict], session_id: str | None = None) -> dict:
+        """把一批新记忆记进限速队列；真正的写入（取代判定 + 落库）由 worker 每分钟处理一条。
+
+        facts 每项 {content, kind, subject, expires_at}。返回 queued 为本次入队条数，
+        written/updated/dropped/retired 是同步执行口径的占位（入队时均为 0）。
+        """
+        prepared = self._prepare_facts(facts, session_id)
+        if not prepared:
+            return {"queued": 0, "written": 0, "updated": 0, "dropped": 0, "retired": 0}
+        queued = 0
+        for f in prepared:
+            if self.storage.enqueue_memory_job("write", f) is not None:
+                queued += 1
+        pending = self.storage.memory_job_pending_count()
+        if queued:
+            logger.info("记忆入队 %d 条（待处理 %d 条）", queued, pending)
+        return {"queued": queued, "written": 0, "updated": 0, "dropped": 0, "retired": 0}
+
+    def _commit_now(self, prepared: list[dict]) -> dict:
+        """同步执行一批已整理好的事实（只由 worker 的写入任务调用）。"""
         vecs = None
         if self.enabled:
             try:
                 vecs = self.embed_many([f["content"] for f in prepared])
             except Exception as e:  # noqa: BLE001
                 logger.warning("新记忆嵌入失败，退回关键词候选: %s", e)
-        rows = [r for r in self.storage.get_all_memories() if not is_expired(r)]
+        now = datetime.now()
+        rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
         pools = [self._candidates(f, vecs[i] if vecs else None, rows)
                  for i, f in enumerate(prepared)]
         verdicts = None
@@ -664,7 +660,7 @@ class MemoryStore:
                          self._reconcile_runs, len(prepared), sum(len(p) for p in pools))
             try:
                 verdicts = self._reconcile(prepared, pools)
-            except Exception as e:  # noqa: BLE001 - 判定坏了只退回直写，不能拖垮整批落库
+            except Exception as e:  # noqa: BLE001 - 判定坏了只退回直写，不能拖垮落库
                 logger.warning("记忆取代判定结果不可用，退回直写: %s", e)
                 verdicts = None
             if verdicts is not None:
@@ -773,10 +769,6 @@ class MemoryStore:
         if retire_ids:
             self.storage.delete_memories(sorted(set(retire_ids)))
             logger.info("记忆取代：作废被推翻的旧条目 %d 条", len(set(retire_ids)))
-        self._writes += written + updated
-        if self._writes >= self.m["sweep_every_writes"]:
-            self._writes = 0
-            self.sweep(auto=True)
         return {"written": written, "updated": updated, "dropped": dropped,
                 "retired": len(set(retire_ids))}
 
@@ -830,31 +822,7 @@ class MemoryStore:
         )
         return True
 
-    # ---------- 遗忘 ----------
-
-    def _to_delete(self, rows: list[dict], cfg: dict, now: datetime) -> tuple[list[str], list[str], list[str]]:
-        """该删的三批：到期、事件淡出、整库超上限。
-
-        容量只有一把尺子（整库上限）：原来还按「每份档案」再削一遍，两把尺子同时淘汰，
-        既说不清谁先被删，也会把某个人的档案整组削掉。谁留下只由保留分决定。
-        """
-        forget = cfg["forget_after_days"]
-        expired, faded = [], []
-        for r in rows:
-            if is_expired(r, now):
-                expired.append(r["id"])
-            elif (r.get("type") or "profile") == "event":
-                line = forget * (HIT_LONGEN if int(r.get("hit_count") or 0) > 0 else 1)
-                if quiet_days(r, now) > line:
-                    faded.append(r["id"])
-        gone = set(expired) | set(faded)
-        alive = [r for r in rows if r["id"] not in gone]
-
-        over: list[str] = []
-        if len(alive) > cfg["max_memories"]:
-            alive.sort(key=lambda r: (retention(r, forget, now), r.get("ts") or ""))
-            over.extend(r["id"] for r in alive[: len(alive) - cfg["max_memories"]])
-        return expired, faded, over
+    # ---------- 相似合并（扫描 / 预览 / LLM 合并任务） ----------
 
     @staticmethod
     def _merge_scope(row: dict) -> tuple:
@@ -882,66 +850,15 @@ class MemoryStore:
             return (kind, "session", sid)
         return (kind, "row", str(row.get("id") or id(row)))
 
-    def _merge(self, threshold: float | None, rows: list[dict], cfg: dict,
-               now: datetime) -> list[str]:
-        """近似重复合并：过阈值的算同一条，留保留分高的那条（同分留新的）。
-
-        有向量按余弦，没向量按 bigram 包含度——关键词模式原来直接跳过合并，
-        重复只增不减，是库变乱的主因之一。比较只在 `_merge_scope` 分出的组内进行：
-        跨人的相似句子不合并，避免把 "小明的猫" 和 "小红的猫" 抹成一条。
-        """
-        vec_rows = [r for r in rows if r.get("embedding")] if self.enabled else list(rows)
-        if len(vec_rows) < 2:
-            return []
-        thr = threshold if threshold is not None else _tidy_threshold(len(rows))
-        groups: dict[tuple, list[dict]] = {}
-        for r in vec_rows:
-            groups.setdefault(self._merge_scope(r), []).append(r)
-        dropped: set[str] = set()
-        for group in groups.values():
-            if len(group) < 2:
-                continue
-            if self.enabled:
-                mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in group])
-                norms = np.linalg.norm(mat, axis=1)
-                mat = mat / np.where(norms < 1e-9, 1.0, norms)[:, None]
-            else:
-                grams = [bigrams(r.get("content") or "") for r in group]
-            gone: set[int] = set()
-            cut = max(thr, DEDUP_SCORE) if (group[0].get("type") or "profile") == "profile" else thr
-            for i in range(len(group)):
-                if i in gone:
-                    continue
-                if self.enabled:
-                    sims = mat[i + 1 :] @ mat[i]
-                    offsets = np.flatnonzero(sims >= cut)
-                else:
-                    offsets = [j - i - 1 for j in range(i + 1, len(group))
-                               if grams[i] and grams[j]
-                               and len(grams[i] & grams[j]) / min(len(grams[i]), len(grams[j])) >= cut]
-                for offset in offsets:
-                    j = int(offset) + i + 1
-                    if j in gone:
-                        continue
-                    a, b = group[i], group[j]
-                    keep_a = (retention(a, cfg["forget_after_days"], now), a.get("ts") or "") >= \
-                        (retention(b, cfg["forget_after_days"], now), b.get("ts") or "")
-                    gone.add(j if keep_a else i)
-                    if not keep_a:
-                        break
-            for i in gone:
-                dropped.add(group[i]["id"])
-        return sorted(dropped)
-
     def _similar_clusters(self, rows: list[dict], threshold: float | None,
-                          now: datetime) -> tuple[float, list[list[dict]]]:
-        """找出「相似到可以合并」的条目簇（面板「合并相似」与遗忘扫描同一口径）。
+                          now: datetime | None = None) -> tuple[float, list[list[dict]]]:
+        """找出「相似到可以合并」的条目簇（面板预览与自动合并同一口径）。
 
         只在 `_merge_scope` 分出的组内比较：profile 必须有同一个稳定 id，
         session 事件必须在同一来源会话，避免把不同人的相似句子抹成一条。
-        返回（实际阈值, 簇列表）；簇内按保留分从高到低排。
+        阈值随总条数放宽，且对所有类别一视同仁（不再给 profile 夹 0.95 下限）。
+        返回（实际阈值, 簇列表）；簇内按写入时间从新到旧排。
         """
-        cfg = self.m
         vec_rows = [r for r in rows if r.get("embedding")] if self.enabled else list(rows)
         thr = threshold if threshold is not None else _tidy_threshold(len(rows))
         groups: dict[tuple, list[dict]] = {}
@@ -952,7 +869,7 @@ class MemoryStore:
             n = len(group)
             if n < 2:
                 continue
-            cut = max(thr, DEDUP_SCORE) if (group[0].get("type") or "profile") == "profile" else thr
+            cut = thr
             sims = [[0.0] * n for _ in range(n)]
             if self.enabled:
                 mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in group])
@@ -991,18 +908,17 @@ class MemoryStore:
                 if len(idxs) < 2:
                     continue
                 cluster = [group[i] for i in idxs]
-                cluster.sort(key=lambda r: (retention(r, cfg["forget_after_days"], now),
-                                            r.get("ts") or ""), reverse=True)
+                cluster.sort(key=lambda r: ((r.get("ts") or ""), str(r.get("id") or "")),
+                             reverse=True)
                 clusters.append(cluster)
-        clusters.sort(key=lambda c: (-retention(c[0], cfg["forget_after_days"], now),
-                                     c[0].get("ts") or ""))
+        clusters.sort(key=lambda c: ((c[0].get("ts") or ""), str(c[0].get("id") or "")),
+                      reverse=True)
         return thr, clusters
 
     def similar_groups(self, threshold: float | None = None) -> dict:
         """「合并相似」的预览：只识别，不改库。"""
-        cfg = self.m
         now = datetime.now()
-        rows = [r for r in self.storage.get_all_memories() if not is_expired(r)]
+        rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
         thr, clusters = self._similar_clusters(rows, threshold, now)
         out = []
         for cluster in clusters:
@@ -1011,9 +927,9 @@ class MemoryStore:
                 for j in range(i + 1, len(cluster)):
                     a, b = cluster[i], cluster[j]
                     if self.enabled and a.get("embedding") and b.get("embedding"):
-                        sim = self._score(np.frombuffer(a["embedding"], dtype=np.float32),
-                                          float(np.linalg.norm(np.frombuffer(a["embedding"], dtype=np.float32))),
-                                          np.frombuffer(b["embedding"], dtype=np.float32))
+                        va = np.frombuffer(a["embedding"], dtype=np.float32)
+                        vb = np.frombuffer(b["embedding"], dtype=np.float32)
+                        sim = self._score(va, float(np.linalg.norm(va)), vb)
                     else:
                         ga, gb = bigrams(a.get("content") or ""), bigrams(b.get("content") or "")
                         sim = len(ga & gb) / min(len(ga), len(gb)) if ga and gb else 0.0
@@ -1027,88 +943,206 @@ class MemoryStore:
             })
         return {"threshold": round(thr, 2), "scanned": len(rows), "groups": out}
 
-    def merge_similar(self, threshold: float | None = None) -> dict:
-        """把识别出的相似簇各合并成一条：保留保留分最高的一条，正文去重拼接。
+    @staticmethod
+    def _merge_key(cluster: list[dict]) -> str:
+        parts = sorted(
+            f"{r.get('id')}:{hashlib.sha1(str(r.get('content') or '').encode('utf-8')).hexdigest()[:8]}"
+            for r in cluster
+        )
+        return "merge:" + hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:20]
 
-        与手动合并不同，这里不需要先选条目——相似关系由后端按向量/关键词自动判定。
-        """
-        cfg = self.m
+    def enqueue_similar_merges(self, threshold: float | None = None) -> dict:
+        """扫描相似簇并写成合并任务；真正合并由 worker 每分钟调一次 LLM 完成一条。"""
         now = datetime.now()
-        rows = [r for r in self.storage.get_all_memories() if not is_expired(r)]
-        _, clusters = self._similar_clusters(rows, threshold, now)
-        # 先把每个簇要写的正文算出来，再一次性批量嵌入：逐簇调 embed 是串行网络往返，
-        # 几十个簇就是几十次 RTT，面板点一下要等十几秒
-        targets: list[tuple[dict, list[dict], str]] = []
+        rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
+        thr, clusters = self._similar_clusters(rows, threshold, now)
+        queued = 0
         for cluster in clusters:
-            if len(cluster) < 2:
-                continue
-            keep, rest = cluster[0], cluster[1:]
-            seen: list[str] = []
-            for r in cluster:
-                text = str(r.get("content") or "").strip()
-                if text and text not in seen:
-                    seen.append(text)
-            content = "；".join(seen)
-            if len(content) > 500:
-                content = content[:499] + "…"
-            targets.append((keep, rest, content))
-        vecs = self.embed_many([t[2] for t in targets]) if (self.enabled and targets) else []
-        kept = merged = 0
-        for i, (keep, rest, content) in enumerate(targets):
-            vec = vecs[i].astype(np.float32).tobytes() if vecs else b""
-            self.storage.update_memory(
-                keep["id"], content=content, embedding=vec)
-            self.storage.delete_memories([r["id"] for r in rest])
-            kept += 1
-            merged += len(rest)
-        return {"groups": kept, "merged": merged,
-                "total": len(self.storage.get_all_memories())}
-
-    def sweep(self, threshold: float | None = None, auto: bool = False) -> dict:
-        """遗忘扫描：到期 → 事件淡出 → 整库超上限 → 近似重复合并。
-
-        auto=True（写入攒够时顺手跑）只做前三步：那些都是纯本地筛选；合并要过一遍全库向量，
-        只在启动、面板「立即整理」和 CLI 这些后台场合做，免得拖慢对话回合。
-        """
-        cfg = self.m
-        now = datetime.now()
-        rows = self.storage.get_all_memories()
-        expired, faded, over = self._to_delete(rows, cfg, now)
-        doomed = set(expired) | set(faded) | set(over)
-        merged: list[str] = []
-        if not auto:
-            merged = [m for m in self._merge(threshold, [r for r in rows if r["id"] not in doomed],
-                                             cfg, now) if m not in doomed]
-        removed = list(doomed | set(merged))
-        if removed:
-            self.storage.delete_memories(removed)
-            logger.info("记忆遗忘 到期 %d · 淡出 %d · 超限 %d · 合并 %d（共 %d 条）",
-                        len(expired), len(faded), len(over), len(merged),
-                        len(self.storage.get_all_memories()))
-        return {"expired": len(expired), "faded": len(faded), "over_cap": len(over),
-                "merged": len(merged), "total": len(rows) - len(removed)}
-
-    def usage(self) -> dict:
-        """记忆页的容量读数：口径与 `_to_delete` 同一条，只是不动数据。
-
-        `countable` 才是真正占整库上限的条数——到期和淡出的条目已经注定要腾走，
-        把它们算进「离上限还有多远」会让提示在扫描前一秒变成假警报。"""
-        cfg = self.m
-        now = datetime.now()
-        rows = self.storage.capacity_rows()
-        expired, faded, over = self._to_delete(rows, cfg, now)
+            payload = {"ids": [r["id"] for r in cluster], "threshold": round(thr, 4)}
+            if self.storage.enqueue_memory_job(
+                "merge", payload, key=self._merge_key(cluster)
+            ) is not None:
+                queued += 1
         return {
-            "stored": len(rows),
-            "expired": len(expired),
-            "faded": len(faded),
-            "countable": len(rows) - len(expired) - len(faded),
-            "over_cap": len(over),
-            "max_memories": cfg["max_memories"],
+            "threshold": round(thr, 2),
+            "scanned": len(rows),
+            "groups": len(clusters),
+            "queued": queued,
+            "pending": self.storage.memory_job_pending_count(),
         }
 
+    def merge_similar(self, threshold: float | None = None) -> dict:
+        """把识别出的相似簇登记进合并队列（不在这里同步调模型）。"""
+        out = self.enqueue_similar_merges(threshold)
+        return {
+            "threshold": out["threshold"],
+            "groups": out["groups"],
+            "queued": out["queued"],
+            "merged": 0,
+            "pending": out["pending"],
+            "total": len(self.storage.get_all_memories()),
+        }
+
+    def _merge_cluster_job(self, payload: dict) -> dict:
+        """执行一条合并任务：请 LLM 把簇内条目综合成一条，写回并删掉其余条目。"""
+        ids = [str(i) for i in payload.get("ids") or []]
+        now = datetime.now()
+        rows = []
+        for mid in ids:
+            r = self.storage.get_memory(mid)
+            if r and not is_expired(r, now):
+                rows.append(r)
+        if len(rows) < 2:
+            return {"status": "skipped", "reason": "条目已不足两条", "merged": 0, "reduced": 0}
+        if self.llm is None:
+            return {"status": "skipped", "reason": "未配置模型", "merged": 0, "reduced": 0}
+        items = [{
+            "id": r["id"],
+            "content": str(r.get("content") or ""),
+            "kind": r.get("type") or "profile",
+            "subject": r.get("subject") or "",
+        } for r in rows]
+        merged = self.llm.merge_memories(items)
+        merged = str(merged or "").strip()
+        if not merged:
+            return {"status": "skipped", "reason": "模型判定不合并", "merged": 0, "reduced": 0}
+        keep = max(rows, key=lambda r: ((r.get("ts") or ""), str(r.get("id") or "")))
+        rest = [r["id"] for r in rows if r["id"] != keep["id"]]
+        if self.enabled:
+            vec = self.embed(merged).astype(np.float32).tobytes()
+        else:
+            vec = b""
+        self.storage.update_memory(keep["id"], content=merged, embedding=vec)
+        self.storage.delete_memories(rest)
+        logger.info("记忆合并（LLM）%d→1: %s => %s", len(rows),
+                    " / ".join(str(r.get("content") or "")[:40] for r in rows),
+                    merged[:100])
+        return {"status": "done", "merged": 1, "reduced": len(rest),
+                "keep": keep["id"], "content": merged}
+
+    # ---------- 限速队列 worker ----------
+
+    def queue_stats(self) -> dict:
+        stats = self.storage.memory_job_stats()
+        raw = self.storage.get_meta(META_LAST_WORK)
+        last_at = None
+        try:
+            last_at = int(float(raw)) if raw else None
+        except (TypeError, ValueError):
+            last_at = None
+        return {
+            "pending": int(stats.get("pending", 0)),
+            "failed": int(stats.get("failed", 0)),
+            "last_at": last_at,
+            "interval_sec": WORK_INTERVAL_SEC,
+        }
+
+    def _worker_lock(self) -> threading.Lock:
+        lock = getattr(self, "_work_lock", None)
+        if lock is None:
+            lock = self._work_lock = threading.Lock()
+        return lock
+
+    def run_due(self, now: float | None = None) -> dict | None:
+        """若距离上次处理已满 60 秒且队列有待办，处理队首一条；否则返回 None。"""
+        with self._worker_lock():
+            if self.storage.memory_job_pending_count() <= 0:
+                return None
+            ts = float(time.time() if now is None else now)
+            raw = self.storage.get_meta(META_LAST_WORK)
+            try:
+                last = float(raw) if raw else 0.0
+            except (TypeError, ValueError):
+                last = 0.0
+            if last and 0 <= ts - last < WORK_INTERVAL_SEC:
+                return None
+            job = self.storage.next_memory_job()
+            if not job:
+                return None
+            self.storage.set_meta(META_LAST_WORK, str(ts))
+            job_id = int(job["id"])
+            kind = str(job.get("kind") or "")
+            attempts = int(job.get("attempts") or 0)
+            try:
+                payload = json.loads(job.get("payload") or "{}")
+                if kind == "write":
+                    res = self._commit_now([payload])
+                    self.storage.update_memory_job(job_id, "done", attempts, None)
+                    pending = self.storage.memory_job_pending_count()
+                    logger.info(
+                        "记忆队列写入：新增 %d · 改写 %d · 不写 %d · 作废 %d（队列剩 %d）",
+                        res["written"], res["updated"], res["dropped"], res["retired"], pending)
+                    if res["written"] or res["updated"] or res["retired"]:
+                        try:
+                            self.enqueue_similar_merges()
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("记忆相似合并扫描失败: %s", e)
+                    res.update({"kind": "write", "job_id": job_id, "status": "done"})
+                    return res
+                if kind == "merge":
+                    res = self._merge_cluster_job(payload)
+                    status = str(res.pop("status", "done"))
+                    if status == "skipped":
+                        self.storage.update_memory_job(
+                            job_id, "skipped", attempts, str(res.get("reason") or ""))
+                        logger.info("记忆合并跳过: %s", res.get("reason") or "")
+                    else:
+                        self.storage.update_memory_job(job_id, "done", attempts, None)
+                    res.update({"kind": "merge", "job_id": job_id, "status": status})
+                    return res
+                raise RuntimeError(f"未知记忆任务类型: {kind}")
+            except Exception as e:  # noqa: BLE001
+                attempts += 1
+                status = "failed" if attempts >= WORK_MAX_ATTEMPTS else "pending"
+                self.storage.update_memory_job(job_id, status, attempts, str(e)[:300])
+                logger.warning("记忆任务执行失败（%s #%d 第 %d 次）: %s",
+                               kind or "?", job_id, attempts, e)
+                return {"kind": kind, "job_id": job_id, "status": status,
+                        "attempts": attempts, "error": str(e)}
+
+    def start_worker(self, scan_on_start: bool = True) -> None:
+        """启动后台线程：启动时扫描一次相似合并，之后每秒检查、每 60 秒最多处理一条。"""
+        thread = getattr(self, "_worker_thread", None)
+        if thread is not None and thread.is_alive():
+            return
+        stop = getattr(self, "_worker_stop", None)
+        if stop is None:
+            stop = self._worker_stop = threading.Event()
+        stop.clear()
+
+        def loop() -> None:
+            if scan_on_start:
+                try:
+                    out = self.enqueue_similar_merges()
+                    if out.get("queued"):
+                        logger.info("记忆相似合并扫描：发现 %d 组，新入队 %d 组",
+                                    out.get("groups", 0), out.get("queued", 0))
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("记忆相似合并扫描失败: %s", e)
+            while not stop.wait(1.0):
+                try:
+                    self.run_due()
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("记忆队列 worker 异常: %s", e)
+
+        self._worker_thread = threading.Thread(
+            target=loop, name="ggbot-memory-worker", daemon=True)
+        self._worker_thread.start()
+        logger.info("记忆队列 worker 已启动（每 %d 秒最多处理一条）", WORK_INTERVAL_SEC)
+
+    def stop_worker(self, timeout: float = 5.0) -> None:
+        stop = getattr(self, "_worker_stop", None)
+        thread = getattr(self, "_worker_thread", None)
+        if stop is not None:
+            stop.set()
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=timeout)
+        self._worker_thread = None
+
+    # ---------- 面板 ----------
+
     def panel_rows(self, rows: list[dict] | None = None) -> list[dict]:
-        """面板与 CLI 用的带分数版本：每条补保留分与剩余天数。"""
-        cfg = self.m
+        """面板与 CLI 用的版本：补 kind / expired 标记（不再有保留分与命中统计）。"""
         now = datetime.now()
         out = []
         for r in rows if rows is not None else self.storage.list_memories(None, 500):
@@ -1116,8 +1150,6 @@ class MemoryStore:
             # 旧库里废弃的 importance 列不再对外输出
             d.pop("importance", None)
             d["kind"] = d.get("kind") or d.get("type") or "profile"
-            d["retention"] = retention(d, cfg["forget_after_days"], now)
-            d["quiet_days"] = round(quiet_days(d, now), 1)
             exp = _as_ts(d.get("expires_at"))
             d["expired"] = exp is not None and exp < now
             out.append(d)

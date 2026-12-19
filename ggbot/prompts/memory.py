@@ -43,11 +43,33 @@ RECONCILE_SYSTEM = (
 )
 
 
+MERGE_SYSTEM = (
+    "你负责把长期记忆里几条相似的条目合写成一条，只输出合并后的正文或 NO_MERGE。\n"
+    "合并口径：\n"
+    "- 只保留这些条目共同指向的事实和彼此补充的细节；同一个人的当前状态取最新说法\n"
+    "- 不编造条目里没有的信息，不加解释、不加编号、不加引号\n"
+    "- 如果几条说的其实是不同的事、或互相矛盾到无法写成一句，输出 NO_MERGE\n"
+    "输出：一行完整的中文陈述（不超过 200 字）；不能合并时只输出 NO_MERGE。"
+)
+
+
 def extract_prompt(text: str, max_items: int) -> str:
     """本轮待提炼的聊天记录（变化内容放最后）。"""
     return (
         "【本轮聊天记录】\n" + text + "\n\n"
         f"【本轮输出】最多 {max_items} 条；没有值得记的就输出 []。"
+    )
+
+
+def merge_prompt(items: list[dict]) -> str:
+    """本轮待合并的相似记忆（变化内容放最后）。"""
+    lines = "\n".join(
+        f"{i}. [{it['kind']}{'/' + it['subject'] if it.get('subject') else ''}] {it['content']}"
+        for i, it in enumerate(items, 1)
+    )
+    return (
+        "【待合并条目】\n" + lines +
+        "\n\n按 system 口径输出合并后的一行正文；不能合并就只输出 NO_MERGE。"
     )
 
 

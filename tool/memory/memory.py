@@ -25,8 +25,8 @@ class MemorySearch(Tool):
     async def run(self, args: dict, ctx: dict) -> dict:
         query = str(args.get("query") or "").strip()
         k = int(args.get("k", 3) or 3)
-        # touch=True：查过一次算"想起来过"，这条记忆的淡出时钟从这里往后走
-        results = await asyncio.to_thread(self.rt.memory.search, query, k, 0.35, True)
+        # 检索只读，不改命中计数（记忆不再有命中强化/淡出）
+        results = await asyncio.to_thread(self.rt.memory.search, query, k, 0.35)
         if not results:
             return {"ok": True, "results": [], "note": "没有找到相关记忆"}
         for h in results:
@@ -70,12 +70,11 @@ class MemoryAdd(Tool):
             "session_id": ctx.get("session_id"),
             "source_msg_id": ctx.get("source_msg_id"),
         }
-        # 走 commit 而不是直写：先找库里相关旧条目，判该新增、改写还是把旧的作废
+        # 走 commit 入队：先记下，后台每分钟处理一条时再做取代判定与落库
         out = await asyncio.to_thread(self.rt.memory.commit, [fact])
-        if not out["written"] and not out["updated"]:
-            return {"ok": True, "note": "这条和库里已有的记忆重复，没有再写一条"}
-        return {"ok": True, "note": "已写入长期记忆" if out["written"] else "已更新已有的记忆",
-                "retired": out["retired"]}
+        if not out.get("queued"):
+            return {"ok": False, "error": "记忆入队失败"}
+        return {"ok": True, "note": "已记下，稍后写入长期记忆", "queued": out["queued"]}
 
 
 def get_tools(rt):

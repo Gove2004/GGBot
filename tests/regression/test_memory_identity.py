@@ -33,12 +33,10 @@ def fresh_db(name: str) -> Storage:
 
 def make_mem(storage: Storage, enabled: bool = False) -> MemoryStore:
     m = MemoryStore.__new__(MemoryStore)
-    m.cfg = SimpleNamespace(memory={"max_memories": 800, "forget_after_days": 90,
-                                    "sweep_every_writes": 50, "reconcile": False})
+    m.cfg = SimpleNamespace(memory={"reconcile": False})
     m.storage = storage
     m.llm = None
     m.enabled = enabled
-    m._writes = 0
     m._reconcile_runs = 0
     return m
 
@@ -148,6 +146,9 @@ st5.close()
 
 
 # ---------- 6) 两边都没有稳定 id：同名跨会话不自动改写、不作废 ----------
+_CLOCK = [1000000.0]
+
+
 def commit_with(mem, verdict, sid):
     class _LLM:
         @staticmethod
@@ -155,10 +156,11 @@ def commit_with(mem, verdict, sid):
             return [verdict]
 
     mem.llm = _LLM()
-    mem.cfg = SimpleNamespace(memory={"max_memories": 800, "forget_after_days": 90,
-                                      "sweep_every_writes": 50, "reconcile": True})
-    return mem.commit([{"content": "小明喜欢喝美式", "kind": "profile",
-                        "subject": "小明"}], sid)
+    mem.cfg = SimpleNamespace(memory={"reconcile": True})
+    mem.commit([{"content": "小明喜欢喝美式", "kind": "profile",
+                 "subject": "小明"}], sid)
+    _CLOCK[0] += 100
+    return mem.run_due(now=_CLOCK[0]) or {}
 
 
 st6 = fresh_db("noid.db")

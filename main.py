@@ -188,8 +188,8 @@ async def main(cfg: Config | None = None) -> None:
 
     await presence.start()
 
-    # 开机扫一次遗忘：到期、淡出、超上限、近似重复一次清掉。放后台线程，不挡启动也不拖首轮回复
-    forget_task = asyncio.create_task(asyncio.to_thread(memory.sweep))  # noqa: F841
+    # 开机启动记忆限速队列：先扫一遍相似合并入队，此后每 60 秒最多处理一条（写入或合并）
+    memory.start_worker()
 
     from tool.schedule.schedule import Schedules
 
@@ -224,6 +224,7 @@ async def main(cfg: Config | None = None) -> None:
         cleanup_task.cancel()
         if web_task:
             web_task.cancel()
+        memory.stop_worker()
         storage.close()
         try:
             lock_path.unlink()

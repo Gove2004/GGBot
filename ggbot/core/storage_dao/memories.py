@@ -1,7 +1,8 @@
-"""长期记忆：profile / event 两类条目的读写、命中强化与按作用域清理。"""
+"""长期记忆：profile / event 两类条目的读写、按作用域清理，以及记忆队列（写入/合并）。"""
 
 from __future__ import annotations
 
+import json
 import uuid
 
 from ggbot.core.storage_meta import (
@@ -10,7 +11,7 @@ from ggbot.core.storage_meta import (
 
 
 class MemoryDAO:
-    """memories 表：增删改查、容量轻量行、命中强化。"""
+    """memories 表：增删改查、批量清理；memory_jobs 表：持久化限速队列。"""
 
     def add_memory(
         self,
@@ -31,8 +32,8 @@ class MemoryDAO:
         with self._lock, self._conn() as c:
             c.execute(
                 "INSERT INTO memories(id, session_id, type, content, embedding, ts,"
-                " subject, subject_id, source_session, source_msg_id, scope, expires_at, hit_count)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                " subject, subject_id, source_session, source_msg_id, scope, expires_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (mid, session_id, type_, content, embedding, _now(),
                  subject_key(subject), subject_id, source_session, source_msg_id, scope,
                  expires_at),
@@ -65,19 +66,9 @@ class MemoryDAO:
             return c.execute(f"SELECT COUNT(*) FROM memories{where}", params).fetchone()[0]
 
     def get_all_memories(self) -> list[dict]:
-        """全部记忆（含 embedding 字节），供向量检索与遗忘扫描。"""
+        """全部记忆（含 embedding 字节），供向量检索与相似合并扫描。"""
         with self._lock, self._conn() as c:
             rows = c.execute("SELECT * FROM memories").fetchall()
-        return [dict(r) for r in rows]
-
-    def capacity_rows(self) -> list[dict]:
-        """算容量用的轻量行：只取「该删谁」需要的几列，不搬 embedding。
-
-        面板每次进记忆页都要读一次，全表带向量动辄几 MB，没必要。"""
-        with self._lock, self._conn() as c:
-            rows = c.execute(
-                "SELECT id, type, subject, ts, hit_count, last_hit_at, expires_at"
-                " FROM memories").fetchall()
         return [dict(r) for r in rows]
 
     def update_memory(
@@ -124,16 +115,6 @@ class MemoryDAO:
                           (expires_at or None, memory_id))
         self.bump_memory_revision()
 
-    def touch_memories(self, memory_ids: list[str]) -> None:
-        """命中强化：被检索并采用过的记忆刷新时间与次数（遗忘扫描按这个时间算冷却）。"""
-        if not memory_ids:
-            return
-        with self._lock, self._conn() as c:
-            c.executemany(
-                "UPDATE memories SET hit_count=hit_count+1, last_hit_at=? WHERE id=?",
-                [(_now(), m) for m in memory_ids],
-            )
-
     def delete_memory(self, memory_id: str) -> bool:
         """删一条；返回是否真的删到了（面板据此区分 404 与成功）。"""
         with self._lock, self._conn() as c:
@@ -164,3 +145,66 @@ class MemoryDAO:
         with self._lock, self._conn() as c:
             c.executemany("DELETE FROM memories WHERE id=?", [(m,) for m in memory_ids])
         self.bump_memory_revision()
+
+    # ---------- memory_jobs：写入/合并队列 ----------
+
+    def enqueue_memory_job(self, kind: str, payload: dict, key: str | None = None) -> int | None:
+        """入队一条任务；带 key 时按 key 去重（已存在则不插入，返回 None）。"""
+        now = _now()
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        with self._lock, self._conn() as c:
+            if key:
+                cur = c.execute(
+                    "INSERT OR IGNORE INTO memory_jobs(kind, key, payload, status, attempts,"
+                    " created_at, updated_at) VALUES(?,?,?,'pending',0,?,?)",
+                    (kind, key, body, now, now),
+                )
+                if cur.rowcount == 0:
+                    return None
+                return cur.lastrowid
+            cur = c.execute(
+                "INSERT INTO memory_jobs(kind, payload, status, attempts, created_at, updated_at)"
+                " VALUES(?,?,'pending',0,?,?)",
+                (kind, body, now, now),
+            )
+            return cur.lastrowid
+
+    def next_memory_job(self) -> dict | None:
+        """取最早的待处理任务；不在这里改状态，失败重试要排到队尾。"""
+        with self._lock, self._conn() as c:
+            row = c.execute(
+                "SELECT * FROM memory_jobs WHERE status='pending' ORDER BY id LIMIT 1"
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_memory_job(self, job_id: int, status: str, attempts: int | None = None,
+                          error: str | None = None) -> None:
+        with self._lock, self._conn() as c:
+            if attempts is None:
+                c.execute(
+                    "UPDATE memory_jobs SET status=?, error=?, updated_at=? WHERE id=?",
+                    (status, error, _now(), job_id),
+                )
+            else:
+                c.execute(
+                    "UPDATE memory_jobs SET status=?, attempts=?, error=?, updated_at=? WHERE id=?",
+                    (status, attempts, error, _now(), job_id),
+                )
+
+    def memory_job_stats(self) -> dict:
+        counts = {"pending": 0, "done": 0, "skipped": 0, "failed": 0}
+        with self._lock, self._conn() as c:
+            rows = c.execute("SELECT status, COUNT(*) FROM memory_jobs GROUP BY status").fetchall()
+        for status, n in rows:
+            counts[str(status)] = int(n)
+        return counts
+
+    def memory_job_pending_count(self) -> int:
+        with self._lock, self._conn() as c:
+            return c.execute(
+                "SELECT COUNT(*) FROM memory_jobs WHERE status='pending'"
+            ).fetchone()[0]
+
+    def clear_memory_jobs(self) -> None:
+        with self._lock, self._conn() as c:
+            c.execute("DELETE FROM memory_jobs")

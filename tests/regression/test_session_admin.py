@@ -60,8 +60,7 @@ cfg = Cfg(
     reply={}, model="stub", log_file=WORK / "ggbot.log",
     llm={"system_prompt": "", "base_url": "", "api_key": "", "model": "stub"},
     embedding={"enabled": False, "model": "", "base_url": "", "api_key": "", "batch_size": 8},
-    memory={"max_memories": 800, "forget_after_days": 30,
-            "sweep_every_writes": 50, "reconcile": False},
+    memory={"reconcile": False},
     # 自动归档故意关着：面板这一键是显式动作，不该被满窗那条开关挡住
     context={"archive_batch_messages": 16, "archive_overflow_messages": 32,
              "max_history_messages": 128, "archive_enabled": False},
@@ -88,7 +87,7 @@ class StubMemory:
         if self.fail:
             raise RuntimeError("embedding 服务不可用")
         self.batches.append((facts, session_id))
-        return {"written": len(facts), "updated": 0, "dropped": 0, "retired": 0}
+        return {"queued": len(facts)}
 
 
 class Presence:
@@ -146,7 +145,7 @@ assert storage.last_message_id_global() == ids[-1]
 r = archive()
 assert r.status_code == 200, r.text
 d = r.json()
-assert (d["batches"], d["messages"], d["written"]) == (3, 40, 3), d
+assert (d["batches"], d["messages"], d["queued"]) == (3, 40, 3), d
 assert d["ok"] is True and d["cursor"] == ids[-1], d
 assert len(llm.calls) == 3, "40 条 / 每批 16 = 3 次提炼（16+16+8）"
 assert len(archive_mem.batches) == 3 and archive_mem.batches[0][1] == G

@@ -52,8 +52,7 @@ class Cfg:
         self.web_cfg = {"token": "tok", "cookie_secure": False, "trust_proxy": False}
         self.embedding = {"enabled": False, "model": "", "base_url": "", "api_key": "",
                           "batch_size": 8}
-        self.memory = {"max_memories": 800, "forget_after_days": 90,
-                       "sweep_every_writes": 50, "reconcile": False}
+        self.memory = {"reconcile": False}
         self.vision = {"enabled": False, "model": "", "base_url": ""}
         self.llm = {"system_prompt": "", "model": "stub"}
         self.permissions = {"default_level": 1}
@@ -219,8 +218,9 @@ assert presence.calls - before == 1, "在线态又被算了两遍：合并 shell
 env = shell["stats"]["env"]
 assert {"app_version", "python_version", "os_name", "machine", "hostname", "pid",
         "cpu_count", "rss_bytes", "threads", "web_bind", "web_auth", "root",
-        "tools_total", "tools_enabled", "db_schema", "memory_limit",
+        "tools_total", "tools_enabled", "db_schema",
         "aux_mode", "log_file", "log_bytes"} <= set(env), sorted(env)
+assert "memory_limit" not in env, "记忆上限已移除，环境卡片不该再下发上限"
 assert env["web_bind"] == "127.0.0.1:11028" and env["web_auth"] is True, env
 rt = shell["stats"]["runtime"]
 assert {"started_at", "last_activity_ts", "llm_avg_ms", "llm_max_ms"} <= set(rt), sorted(rt)
@@ -249,9 +249,10 @@ assert gets == {"/", "/api/auth", "/api/shell", "/api/page/{name}",
                 "/api/sessions/{sid}/messages", "/media/{exp}/{sig}/{rel:path}",
                 "/emoji/{rel:path}"}, sorted(gets)
 for gone in ("/api/status", "/api/stats", "/api/messages", "/api/logs", "/api/memories",
-             "/api/memories/search", "/api/tasks", "/api/life", "/api/emojis", "/api/tools",
-             "/api/actors", "/api/config", "/api/system-prompt"):
+             "/api/memories/search", "/api/memories/sweep", "/api/tasks", "/api/life",
+             "/api/emojis", "/api/tools", "/api/actors", "/api/config", "/api/system-prompt"):
     assert gone not in gets, f"{gone} 还能读：页面会重新各拉各的"
+assert "/api/memories/sweep" not in writes, "遗忘扫描接口已移除"
 all_js = "".join(read_js(p) for p in (STATIC / "js").glob("*.js"))
 for stale in ('"/api/status"', '"/api/stats"', '"/api/messages"', '"/api/logs"',
               '"/api/memories/search"'):
@@ -274,43 +275,47 @@ assert 'qs("#log-level").value !== "DEBUG"' in poll, \
     "等级门槛也是筛选，没算进日志页降频条件"
 print(f"[PASS] 轮询：shell 1s + {live}")
 
-# ---- 8) memory.js：记忆平铺，不显示类别/归属；超限提示只看整库这一条上限 ----
+# ---- 8) memory.js：记忆平铺，不显示类别/归属/命中/保留分；只显示整理队列状态 ----
 node = shutil.which("node")
 assert node, "memory.js 行为断言需要 node"
+for js_name in ("memory.js", "events.js"):
+    assert "memory-sweep" not in read_js(js_name), f"{js_name} 还在引用已删除的遗忘扫描"
+assert "mem-cap" not in index_html, "遗忘上限提示元素还在页面里"
 script = f"""
 const fs = require("fs"), vm = require("vm");
-globalThis.state = {{memUsage: null, memItems: []}};
+globalThis.state = {{memQueue: null, memItems: [], memoryQuery: "", memSel: null}};
 globalThis.esc = (s) => String(s);
 const nodes = {{}};
 globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", className: "",
                                                       textContent: "", value: ""}});
 const src = fs.readFileSync({json.dumps(str(STATIC / "js" / "memory.js"))}, "utf8");
-vm.runInThisContext(src + "\\n;globalThis.__mem={{memRow,paintMemories,memCap}};");
+vm.runInThisContext(src + "\\n;globalThis.__mem={{memRow,paintMemories,memHead}};");
 const one = __mem.memRow({{content: "小明喜欢喝美式", subject: "阿泽", kind: "event",
-                           retention: 0.5, hit_count: 1, quiet_days: 0}});
+                           ts: "2026-12-19 10:00:00", expires_at: null, score: null}});
 if (one.includes("阿泽") || one.includes("事件流水") || one.includes("未归属")) {{
   throw new Error("记忆行还在展示类别/归属: " + one);
 }}
-if (one.includes("★")) {{
-  throw new Error("记忆行还在展示星级: " + one);
+if (one.includes("★") || one.includes("命中") || one.includes("安静") || one.includes("保留分")) {{
+  throw new Error("记忆行还在展示星/命中/保留分: " + one);
 }}
 __mem.paintMemories([
-  {{id: "a", content: "第一条", retention: 0.5, hit_count: 1, quiet_days: 0}},
-  {{id: "b", content: "第二条", retention: 0.4, hit_count: 0, quiet_days: 1}},
+  {{id: "a", content: "第一条", ts: "2026-12-19 10:00:00", expires_at: null}},
+  {{id: "b", content: "第二条", ts: "2026-12-19 09:00:00", expires_at: null}},
 ], 2, false);
 const html = nodes["#mem-body"].innerHTML;
 if (html.includes("关于") || html.includes("mem-group")) throw new Error("记忆列表还在分组: " + html);
 if ((html.match(/memory-view/g) || []).length !== 2) throw new Error("两条记忆没平铺出来");
-globalThis.state.memUsage = {{max_memories: 800, countable: 700,
-                              over_cap: 2, expired: 0, faded: 0}};
-__mem.memCap();
-const cap = nodes["#mem-cap"];
-if (!cap.innerHTML.includes("超限 2 条待清理")) throw new Error("超限提示没出: " + cap.innerHTML);
-if (!cap.className.includes("warn")) throw new Error("超限提示样式没出: " + cap.className);
+if (nodes["#mem-total"].textContent.includes("上限")) throw new Error("表头还在显示上限: " + nodes["#mem-total"].textContent);
+globalThis.state.memQueue = {{pending: 3, failed: 1, last_at: null, interval_sec: 60}};
+__mem.memHead(2, false);
+const head = nodes["#mem-total"].textContent;
+if (!head.includes("整理队列 3 条") || !head.includes("失败 1 条")) {{
+  throw new Error("队列状态没进表头: " + head);
+}}
 """
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)
 assert r.returncode == 0, (r.stdout + r.stderr)
-print("[PASS] memory.js 平铺无类别/归属 + 超限提示")
+print("[PASS] memory.js 平铺无类别/归属/命中 + 队列状态")
 
 print("\nweb_page: all checks passed")
 storage.close()

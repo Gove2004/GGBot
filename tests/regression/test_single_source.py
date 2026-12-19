@@ -66,8 +66,7 @@ cfg = Cfg(
     reply={}, model="stub", log_file=LOG,
     llm={"system_prompt": "", "base_url": "", "api_key": "", "model": "stub"},
     embedding={"enabled": False, "model": "", "base_url": "", "api_key": "", "batch_size": 8},
-    memory={"max_memories": 800, "forget_after_days": 90,
-            "sweep_every_writes": 50, "reconcile": False},
+    memory={"reconcile": False},
     data={"web": {"token": "tok", "log_level": "DEBUG"},
           "permissions": {"default_level": 2}},
 )
@@ -75,6 +74,13 @@ storage = Storage(cfg.db_path)
 storage.get_or_create_session(G, "group")
 memory = MemoryStore(cfg, storage, None)
 executor = ToolExecutor(cfg, storage, None, None)
+_CLOCK = [1_000_000_000.0]
+
+
+def drain_memory():
+    while memory.queue_stats()["pending"] > 0:
+        _CLOCK[0] += 60
+        memory.run_due(now=_CLOCK[0])
 
 
 class Presence:
@@ -101,13 +107,15 @@ r = client.post("/api/memories", json={
 assert r.status_code == 400 and r.json()["detail"] == want, r.text
 r = client.post("/api/memories", json={
     "content": "测试脏值归一", "kind": "event", "session_id": G})
-assert r.status_code == 200, r.text
+assert r.status_code == 200 and r.json()["queued"] == 1, r.text
+drain_memory()
 row = next(x for x in memory.panel_rows(storage.list_memories(session_id=G))
            if x["content"] == "测试脏值归一")
 assert row["kind"] == "event", row
 assert "importance" not in row, row
 # 模型给的非法类别仍在写入侧落到契约第一类，不让一条脏值卡住整批记忆
 memory.commit([{"content": "模型脏类别", "kind": "瞎写", "session_id": G}])
+drain_memory()
 model_row = next(x for x in memory.panel_rows(storage.list_memories(session_id=G))
                  if x["content"] == "模型脏类别")
 assert model_row["kind"] == FIRST_KIND, model_row
@@ -123,7 +131,7 @@ print("[PASS] kind_400")
 
 # ---- 4) 记忆页把契约带下来：类别选项都从这份生成，星级字段已移除 ----
 d = client.get("/api/page/memory").json()["memories"]
-assert d["kinds"] == KIND_LABELS, d
+assert d["kinds"] == KIND_LABELS and "queue" in d, d
 assert "importance_min" not in d and "importance_max" not in d, d
 print("[PASS] memory_page")
 

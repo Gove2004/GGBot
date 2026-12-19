@@ -55,9 +55,6 @@
     }
   },
   "memory": {
-    "max_memories": 1024,
-    "forget_after_days": 30,
-    "sweep_every_writes": 50,
     "reconcile": true
   },
   "life": {
