@@ -33,7 +33,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ggbot import __version__
-from ggbot.web import guards, readers, resources, settings
+from ggbot.web import guards, qq_onboard, readers, resources, settings
 from ggbot.web.guards import SECURITY_HEADERS, Panel
 
 logger = logging.getLogger("ggbot.web")
@@ -41,9 +41,9 @@ logger = logging.getLogger("ggbot.web")
 WEB_DIR = Path(__file__).resolve().parent / "static"
 
 
-def create_app(cfg, storage, memory, presence) -> FastAPI:
+def create_app(cfg, storage, memory, presence, onboard=None) -> FastAPI:
     app = FastAPI(title="GGBot Panel", docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.panel = Panel(cfg, storage, memory, presence)
+    app.state.panel = Panel(cfg, storage, memory, presence, onboard=onboard)
 
     # 安全响应头 + IP 限流 + 跨站写请求拦截
     @app.middleware("http")
@@ -98,7 +98,7 @@ def create_app(cfg, storage, memory, presence) -> FastAPI:
 
     # 公开面（登录那三条）在门禁之外，其余三张 router 自带鉴权依赖
     app.include_router(guards.open_router)
-    for module in (resources, settings, readers):
+    for module in (resources, settings, readers, qq_onboard):
         app.include_router(module.router)
     return app
 
@@ -122,7 +122,7 @@ def resolve_web_bind(cfg) -> tuple[str, int] | None:
     return host, port
 
 
-async def start_web(cfg, storage, memory, presence) -> None:
+async def start_web(cfg, storage, memory, presence, onboard=None) -> None:
     """以独立任务启动 uvicorn。"""
     import uvicorn
 
@@ -133,7 +133,7 @@ async def start_web(cfg, storage, memory, presence) -> None:
                      (cfg.web_cfg or {}).get("host"))
         return
     host, port = bind
-    app = create_app(cfg, storage, memory, presence)
+    app = create_app(cfg, storage, memory, presence, onboard=onboard)
     if not str((cfg.web_cfg or {}).get("token") or "").strip():
         logger.warning("web.token 为空：面板未启用鉴权，仅监听本机 %s", host)
     server = uvicorn.Server(

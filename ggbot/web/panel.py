@@ -30,11 +30,12 @@ logger = logging.getLogger("ggbot.web")
 class Panel:
     """一次 create_app 一份：配置里的 web 段、限流账本，以及通往运行中对象的把手。"""
 
-    def __init__(self, cfg, storage, memory, presence):
+    def __init__(self, cfg, storage, memory, presence, onboard=None):
         self.cfg = cfg
         self.storage = storage
         self.memory = memory
         self.presence = presence
+        self.onboard = onboard
         web = cfg.web_cfg or {}
         self.token = str(web.get("token") or "")
         self.cookie_secure = bool(web.get("cookie_secure", False))

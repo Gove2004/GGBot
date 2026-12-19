@@ -10,7 +10,7 @@
 ### 1. 准备
 
 - Python 3.12+（`numpy==2.5.4` 只从 3.12 起提供轮子；实测 3.13）
-- QQ 开放平台机器人：拿到 `AppID` / `AppSecret`，并订阅群@、单聊等事件（见「QQ 平台侧配置要求」）
+- QQ 开放平台机器人：可在首次启动后通过面板「设置 → QQ 绑定」用手机 QQ 扫码获取 `AppID` / `AppSecret`，也可以提前手动填写；平台侧需订阅群@、单聊等事件（见「QQ 平台侧配置要求」）
 
 ### 2. 安装依赖
 
@@ -25,15 +25,17 @@ Linux 用 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`�
 
 ### 3. 全局配置
 
-首次启动时若 `db/config.json` 不存在，会自动从 `db/config.example.json` 生成并提示填写；也可以手动复制：
+首次启动时若 `db/config.json` 不存在，会自动从 `db/config.example.json` 生成一份模板配置并继续启动，不会因为没有 QQ 凭据拦住面板；也可以手动复制：
 
 ```powershell
 Copy-Item db\config.example.json db\config.json
 ```
 
+启动后在面板「设置 → QQ 绑定」点「扫码绑定」，用手机 QQ 扫码并确认机器人（推荐选「创建新机器人」，选已有机器人会重新下发 AppSecret，旧部署可能失效）；绑定成功后凭据自动写入 `appid` / `appsecret` 并清空旧 `bot_openid`，进程内热重连 QQ 网关，无需重启。也可以继续手动编辑 `db/config.json`。
+
 | 配置 | 必填 | 说明 |
 | --- | --- | --- |
-| `appid` / `appsecret` | 是 | QQ 机器人凭据 |
+| `appid` / `appsecret` | 可扫码 | QQ 机器人凭据；面板「设置 → QQ 绑定」扫码写入后可自动连接，也支持手填 |
 | `models.chat.base_url` / `.api_key` / `.model` | 是 | 主聊天模型：任意 OpenAI 兼容服务；模型需支持 function calling |
 | `models.chat.system_prompt` | 否 | 人设整段（系统提示词）；留空 = 用 `ggbot/prompts/identity.py` 里的内置默认。日常改它不用碰配置文件：面板「人设」页读写就是这个键 |
 | `models.aux.*` | 否 | 辅助模型，只承担记忆提炼与记忆合并；`enabled=false` 或字段全空时跟随 `models.chat`（空字段各自继承），配置不完整按未启用处理 |
@@ -74,7 +76,7 @@ start_windows.bat              # Windows 前台（Ctrl+C 停止）
 bash start_mac.command
 ```
 
-三个脚本行为一致：缺 `.venv` 就建（macOS/Linux 还在基础解释器被升级掉、venv 软链接失效时重建），都用 `import botpy, aiohttp, openai, fastapi, uvicorn, numpy, pysilk` 探测依赖，缺了才 `pip install -r requirements.txt`，都带 `--log-level DEBUG`。加依赖时这行探测要同步补模块名，否则环境缺包也会被判定"依赖齐全"，直到跑到对应工具才报错（`requirements.txt` 顶部有同样的提醒；探测模块名与 `requirements.txt` 一一对应，由 `tests/regression/test_deploy_scripts.py` 盯着）。只有 `start_linux.sh` 是后台：`nohup` 起进程、PID 打屏、`kill <PID>` 停止，控制台输出**每次启动覆盖**写入 `temp/logs/stdout.log`（只当启动失败的兜底，留档的一直是 `ggbot.log`）。`start_linux.sh` / `start_mac.command` 在版本库里带可执行位（Linux 上直接 `./start_linux.sh` 就能起），`deploy/` 下的脚本按 `bash deploy/xxx.sh` 调用、不需要可执行位；shell 脚本与 rsync 排除清单都钉成 LF 检出（`core.autocrlf=true` 的机器上也不会变成 CRLF——这两份文件都是给服务器上的 bash / rsync 读的）。
+三个脚本行为一致：缺 `.venv` 就建（macOS/Linux 还在基础解释器被升级掉、venv 软链接失效时重建），都用 `import botpy, aiohttp, openai, httpx, fastapi, uvicorn, numpy, pysilk` 探测依赖，缺了才 `pip install -r requirements.txt`，都带 `--log-level DEBUG`。加依赖时这行探测要同步补模块名，否则环境缺包也会被判定"依赖齐全"，直到跑到对应工具才报错（`requirements.txt` 顶部有同样的提醒；探测模块名与 `requirements.txt` 一一对应，由 `tests/regression/test_deploy_scripts.py` 盯着）。只有 `start_linux.sh` 是后台：`nohup` 起进程、PID 打屏、`kill <PID>` 停止，控制台输出**每次启动覆盖**写入 `temp/logs/stdout.log`（只当启动失败的兜底，留档的一直是 `ggbot.log`）。`start_linux.sh` / `start_mac.command` 在版本库里带可执行位（Linux 上直接 `./start_linux.sh` 就能起），`deploy/` 下的脚本按 `bash deploy/xxx.sh` 调用、不需要可执行位；shell 脚本与 rsync 排除清单都钉成 LF 检出（`core.autocrlf=true` 的机器上也不会变成 CRLF——这两份文件都是给服务器上的 bash / rsync 读的）。
 
 启动后：QQ gateway 连接成功 → 消息只入库 → @ / 私聊 / 任务到点 / 唤醒间隔到了才开在线窗口（默认初始 1 分钟，每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5–10 秒挑一个会话处理，每轮最多读 8 条）→ 模型决定接不接话。
 

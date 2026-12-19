@@ -77,6 +77,7 @@ function closeModal(resolveValue = false) {
   const r = state.confirmResolve;
   state.confirmResolve = null;
   if (r) r(resolveValue);
+  if (typeof onModalClosed === "function") onModalClosed();
 }
 
 function confirmAction(title, text, okLabel) {

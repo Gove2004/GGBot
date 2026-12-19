@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 import botpy
@@ -26,9 +28,25 @@ from tool import ToolExecutor
 from ggbot.llm.llm import LLMClient
 from ggbot.llm.memory import MemoryStore
 from ggbot.qq.bot import QQBot
+from ggbot.qq.onboard import QrOnboardService
 from ggbot.util.logging_setup import setup_logging
 
 ROOT_DIR = Path(__file__).resolve().parent
+BOT_RETRY_SEC = 15.0
+
+
+def _qq_credentials(cfg: Config) -> tuple[str, str] | None:
+    """从配置取可用凭据；模板占位符 / 空值视为未绑定，不拿它去连网关。"""
+    q = cfg.qq
+    appid = str(q.get("appid") or "").strip()
+    secret = str(q.get("secret") or "").strip()
+    if not appid or not secret or appid == "0":
+        return None
+    if not (appid.isascii() and appid.isalnum()):
+        return None
+    if any(c.isspace() or ord(c) < 32 for c in secret):
+        return None
+    return appid, secret
 
 
 def _rel(p: Path | str) -> str:
@@ -131,10 +149,65 @@ def _wipe_db(db_path: Path) -> None:
             pass
 
 
+async def _run_bot(state: dict, creds: tuple[str, str], instance: QQBot, log) -> None:
+    """跑一个 QQBot 网关连接；正常/异常结束时放开 supervisor 的延迟重试。"""
+    try:
+        await instance.start(*creds)
+        log.warning("QQ 网关连接已结束 AppID=%s…", creds[0][:4])
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        log.exception("QQ 网关连接失败 AppID=%s…: %s", creds[0][:4], e)
+    if state["applied"] == creds:
+        state["applied"] = None
+        state["failed"] = creds
+        state["retry_at"] = time.monotonic() + BOT_RETRY_SEC
+
+
+async def _bot_supervisor(cfg: Config, intents, executor, presence, storage, log) -> None:
+    """监听配置里的 QQ 凭据：首启可无凭据先挂面板，扫码写配置后进程内热启动/换绑。"""
+    initial = QQBot(cfg, presence=presence, intents=intents, storage=storage)
+    state: dict = {"bot": initial, "task": None, "applied": None,
+                   "failed": None, "retry_at": 0.0}
+    try:
+        while True:
+            creds = _qq_credentials(cfg)
+            ready_to_try = not (state["failed"] == creds and time.monotonic() < state["retry_at"])
+            if creds and creds != state["applied"] and ready_to_try:
+                old_task, state["task"] = state["task"], None
+                if old_task is not None and not old_task.done():
+                    old_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await old_task
+                old_bot, state["bot"] = state["bot"], None
+                if old_bot is not None:
+                    with contextlib.suppress(Exception):
+                        await old_bot.close()
+                new_bot = QQBot(cfg, presence=presence, intents=intents, storage=storage)
+                new_bot.presence = presence
+                state["bot"] = new_bot
+                executor.rt.bot = new_bot
+                executor.outbound.bot = new_bot
+                presence.bot = new_bot
+                state["applied"] = creds
+                state["failed"] = None
+                state["task"] = asyncio.create_task(_run_bot(state, creds, new_bot, log))
+                log.info("QQ 网关连接中 AppID=%s…", creds[0][:4])
+            await asyncio.sleep(1.0)
+    finally:
+        task = state["task"]
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        current = state["bot"]
+        if current is not None:
+            with contextlib.suppress(Exception):
+                await current.close()
+
+
 async def main(cfg: Config | None = None) -> None:
     cfg = cfg or Config()
-    if not (cfg.qq["appid"] and cfg.qq["secret"]):
-        raise RuntimeError("缺少 QQ 凭据：请在 db/config.json 填写 appid / appsecret")
     lock_path = Path(cfg.db_path).parent / ".bot.lock"
     _acquire_singleton(lock_path)
     log_level = getattr(cfg, "_log_level", None) or (cfg.web_cfg or {}).get("log_level", "DEBUG")
@@ -181,10 +254,12 @@ async def main(cfg: Config | None = None) -> None:
         log.info("识图未启用: 图片只保留 [图片] 占位（检查 models.vision 配置）")
 
     intents = botpy.Intents(public_messages=True, public_guild_messages=True, message_audit=True)
-    bot = QQBot(cfg, presence=None, intents=intents, storage=storage)
-    executor = ToolExecutor(cfg, storage, memory, bot)
-    presence = PresenceManager(cfg, storage, llm, executor, bot, memory)
-    bot.presence = presence
+    boot_bot = QQBot(cfg, presence=None, intents=intents, storage=storage)
+    executor = ToolExecutor(cfg, storage, memory, boot_bot)
+    presence = PresenceManager(cfg, storage, llm, executor, boot_bot, memory)
+    boot_bot.presence = presence
+    if not _qq_credentials(cfg):
+        log.warning("QQ 凭据未配置：先启动 Web 面板，在「设置 → QQ 绑定」扫码绑定后自动连接网关")
 
     await presence.start()
 
@@ -203,21 +278,24 @@ async def main(cfg: Config | None = None) -> None:
         """temp 目录过期文件清理（storage.temp_ttl_hours，默认 24h），每小时巡检一次。"""
         while True:
             try:
-                bot.cleanup_temp()
+                current = presence.bot
+                if current is not None:
+                    current.cleanup_temp()
             except Exception as e:  # noqa: BLE001
                 log.warning("Temp 清理失败: %s", e)
             await asyncio.sleep(3600)
 
     cleanup_task = asyncio.create_task(_temp_cleanup_loop())
 
+    onboard = QrOnboardService(cfg)
     web_task = None
     if (cfg.web_cfg or {}).get("enable", True):
         from ggbot.web import start_web
 
-        web_task = asyncio.create_task(start_web(cfg, storage, memory, presence))
+        web_task = asyncio.create_task(start_web(cfg, storage, memory, presence, onboard=onboard))
 
     try:
-        await bot.start(cfg.qq["appid"], cfg.qq["secret"])
+        await _bot_supervisor(cfg, intents, executor, presence, storage, log)
     finally:
         await presence.stop()
         schedule_scan.cancel()

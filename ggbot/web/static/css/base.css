@@ -44,6 +44,7 @@
   --recess-deep: rgba(0, 0, 0, .26);    /* 槽：值班带轨道 */
   --console-bg: rgba(0, 0, 0, .2);      /* 日志控制台 */
   --scrim: rgba(8, 10, 12, .66);        /* 弹窗遮罩 / 抽屉遮罩 */
+  --qr-bg: #ffffff;                     /* 二维码底板固定白，换主题也不反转 */
 
   /* 描边与淡线：平面风格的层次几乎全靠这两档 */
   --border: #333a41;
@@ -143,6 +144,7 @@
   --recess-deep: rgba(20, 24, 28, .07);
   --console-bg: rgba(20, 24, 28, .045);
   --scrim: rgba(20, 24, 28, .34);
+  --qr-bg: #ffffff;
 
   --border: #ccd1d7;
   --border-soft: #e1e4e8;

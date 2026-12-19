@@ -827,6 +827,31 @@ tr:hover .row-actions { opacity: 1; }
 #page-tools .tool-cat-select { flex: 0 0 auto; margin: var(--s-3) var(--s-2) 0; width: 240px; max-width: calc(100% - var(--s-4)); }
 #page-tools .tool-grid { column-count: auto; display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) 0 0; flex: 1; min-height: 0; overflow: auto; }
 
+/* ================= QQ 扫码绑定 ================= */
+.qq-bind { display: flex; flex-direction: column; gap: var(--s-3); }
+.qq-kv { display: flex; align-items: baseline; gap: var(--s-4); padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
+.qq-kv span { width: 96px; color: var(--muted); font-size: var(--fs-2); flex: 0 0 auto; }
+.qq-kv strong { font-family: var(--mono); font-size: var(--fs-3); font-weight: 600; word-break: break-all; }
+.qq-onboard { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: var(--s-5); align-items: start; }
+.qq-qr-wrap { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); }
+.qq-qr {
+  width: 208px; height: 208px; padding: 8px; box-sizing: border-box;
+  background: var(--qr-bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  image-rendering: pixelated;
+}
+.qq-onboard-side { min-width: 0; }
+.qq-status { margin: 0 0 var(--s-3); font-size: var(--fs-4); font-weight: 600; color: var(--ink-strong); }
+.qq-status.error { color: var(--ink-rose); }
+.qq-tips { margin: 0 0 var(--s-3); padding-left: 18px; color: var(--muted); font-size: var(--fs-2); line-height: 1.75; }
+.qq-link { font-size: var(--fs-2); color: var(--live); word-break: break-all; }
+.qq-success { display: flex; flex-direction: column; gap: var(--s-2); }
+.qq-success strong { font-size: var(--fs-4); color: var(--ink-strong); }
+.qq-success p { margin: 0; color: var(--muted); font-size: var(--fs-2); line-height: 1.7; }
+@media (max-width: 640px) {
+  .qq-onboard { grid-template-columns: 1fr; }
+  .qq-qr-wrap { align-items: flex-start; }
+}
+
 /* 动画 */
 /* 只留「东西出现/消失」这几条：呼吸灯与脉冲那类持续动画在平面版里全删 */
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

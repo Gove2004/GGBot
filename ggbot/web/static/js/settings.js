@@ -125,6 +125,7 @@ function renderSettings(d) {
   fillConfigFields(d.config);
   fillModelFields(d.config);
   markRestartFields(d.restart);
+  if (typeof renderQqBinding === "function") renderQqBinding(d.config);
   setConfigDirty(false);
   qs("#cfg-msg").textContent = "修改后点击保存，写回 config.json 并热生效（标了「需重启」的除外）";
 }

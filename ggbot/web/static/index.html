@@ -378,6 +378,10 @@
                 <span class="ws-item-title">LLM 请求</span>
                 <span class="ws-item-sub">temperature · top_p · thinking</span>
               </button>
+              <button class="ws-item" data-action="ws-select" data-id="qq">
+                <span class="ws-item-title">QQ 绑定</span>
+                <span class="ws-item-sub">扫码绑定机器人凭据</span>
+              </button>
               <button class="ws-item" data-action="ws-select" data-id="models">
                 <span class="ws-item-title">模型接入</span>
                 <span class="ws-item-sub">四个角色的服务商与 key</span>
@@ -418,6 +422,18 @@
                   <option value="">不发送</option><option value="disabled">disabled</option><option value="enabled">enabled</option>
                 </select>
               </label>
+            </div>
+          </div>
+
+          <div class="card hidden" data-panel="qq">
+            <div class="card-head"><div><h2>QQ 机器人凭据</h2><p class="card-sub">手机 QQ 扫码获取 AppID / AppSecret，写入后自动重连网关</p></div></div>
+            <div class="qq-bind">
+              <div class="qq-kv"><span>当前 AppID</span><strong id="qq-appid">未绑定</strong></div>
+              <div class="qq-kv"><span>AppSecret</span><strong id="qq-secret-state">未配置</strong></div>
+              <p class="card-sub">推荐在扫码页选择「创建新机器人」。选择已有机器人会重新下发 AppSecret，原有部署可能失效；换绑后旧机器人的 bot_openid 会被清空。</p>
+              <div class="row-actions">
+                <button class="btn primary" id="qq-bind-btn" data-action="qq-onboard-start">扫码绑定</button>
+              </div>
             </div>
           </div>
 
@@ -760,6 +776,7 @@
 <script src="/static/js/memory.js"></script>
 <script src="/static/js/emojis.js"></script>
 <script src="/static/js/settings.js"></script>
+<script src="/static/js/qq_onboard.js"></script>
 <script src="/static/js/persona.js"></script>
 <script src="/static/js/tools.js"></script>
 <script src="/static/js/permissions.js"></script>

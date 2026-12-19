@@ -174,6 +174,9 @@ document.addEventListener("click", async (event) => {
     case "save-models":
       saveModels();
       break;
+    case "qq-onboard-start":
+      startQqOnboard();
+      break;
     case "refresh-persona":
       // 带参数就是「明确要拉」：正在编辑时靠这个绕过 PAGE_HOLD（见 refresh.js）
       reloadPage("persona", { force: "1" });

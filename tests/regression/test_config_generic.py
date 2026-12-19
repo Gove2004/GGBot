@@ -47,13 +47,10 @@ def test_bootstrap(tmp: Path):
     example = json.loads((ROOT / "db" / "config.example.json").read_text(encoding="utf-8"))
     assert example["permissions"]["default_level"] == 1, "示例配置不能漏回 2"
     (d / "config.example.json").write_text(json.dumps(example), encoding="utf-8")
-    try:
-        Config(d / "config.json")
-    except RuntimeError as e:
-        assert "已根据模板生成" in str(e)
-    else:
-        raise AssertionError("缺少配置时应提示")
+    # 首次安装不再拦启动：先落一份模板配置，由面板扫码绑定 QQ、补模型接入
+    cfg = Config(d / "config.json")
     assert (d / "config.json").exists()
+    assert cfg.qq["appid"] == example["appid"]
     print("[PASS] bootstrap from config.example.json")
 
 

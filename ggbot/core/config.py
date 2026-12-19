@@ -47,14 +47,12 @@ class Config:
         self._save_lock = threading.Lock()
         if not self.path.exists():
             example = self.path.with_name(EXAMPLE_NAME)
-            if example.exists():
-                shutil.copyfile(example, self.path)
-                raise RuntimeError(
-                    f"已根据模板生成 {self.path}，请填写 appid / appsecret、"
-                    "models.chat.api_key / models.chat.base_url / models.chat.model"
-                    "（models.embedding 可留空）后重新启动"
-                )
-            raise RuntimeError(f"缺少配置文件 {self.path}，请从 {EXAMPLE_NAME} 复制后填写")
+            if not example.exists():
+                raise RuntimeError(f"缺少配置文件 {self.path}，请从 {EXAMPLE_NAME} 复制后填写")
+            # 首次安装不拦启动：先按模板落一份配置，面板起来后可在设置页扫码绑定 QQ、
+            # 填模型接入；main 发现凭据仍是占位符时只等 Web 面板，不会去连网关
+            shutil.copyfile(example, self.path)
+            logger.warning("已根据模板生成 %s，请启动后在面板完成 QQ 扫码绑定与模型配置", self.path)
         with open(self.path, encoding="utf-8") as f:
             self.data = json.load(f)
         if self._ensure_defaults():
@@ -272,6 +270,26 @@ class Config:
                 section[key] = text
             updated.append(key)
         return updated
+
+    def apply_qq_credentials(self, appid: str, secret: str) -> bool:
+        """扫码绑定的专用写入入口：只写 appid / appsecret 并清空 bot_openid。
+
+        凭据不走 ALLOWED_SETTINGS 批量保存；返回是否切换到了另一个机器人
+        （旧 bot_openid 已失效，调用方据此记日志/提示）。
+        """
+        appid = str(appid or "").strip()
+        secret = str(secret or "").strip()
+        if not appid or len(appid) > 64 or not (appid.isascii() and appid.isalnum()):
+            raise ValueError("AppID 格式不合法")
+        if (not secret or len(secret) > 512 or any(c.isspace() or ord(c) < 32 for c in secret)):
+            raise ValueError("AppSecret 格式不合法")
+        old = str(self.data.get("appid") or "").strip()
+        switched = bool(old and old != appid)
+        self.data["appid"] = appid
+        self.data["appsecret"] = secret
+        self.data["bot_openid"] = ""
+        self.save()
+        return switched
 
     def save(self) -> None:
         """写回 config.json（保留缩进与中文）。
