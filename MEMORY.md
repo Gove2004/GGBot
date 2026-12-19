@@ -721,11 +721,11 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   但不动 `meta.global_cursor`（全局时间线里别的会话还在，游标不属于单个会话）。
 - **面板定位是浏览监控与配置运维，不是上传添加（2026-12-19）**：用户明确「Web 界面更多是浏览监控而不是上传添加」。已移除表情包「上传图」、用户页「添加成员」、记忆页「新增」；保留配置保存、已有条目编辑/删除、清理、合并相似、等级与工具门槛、QQ 扫码绑定等运维操作。后端导入/新增接口保留给模型、归档与 CLI/API，但面板界面不再提供对应录入入口。
 - **实时上下文读数（2026-12-19，独立侧栏页）**：侧栏「对话」组含 会话 / 日程 / 上下文；记忆页只保留长期记忆台账，不再有上下文子视图或 `memoryTab` 状态。「会话」页只列真实会话，系统会话与全局聚合视图不再出现也不能通过会话接口读取；`sessions` 页只返回 `sessions`。拆分时 `renderSessionsPage()` 漏调 `renderSessions()` 导致会话列表停在「加载中…」，已补上并用 `test_web_page.py` 的 node 行为断言钉住。
-  → 用户明确「不是每次请求的上下文，就是实时的上下文情况」：`ContextBuilder.live_snapshot(tools)` 只读、不写系统会话、不发请求，按此刻的全局历史窗口（与正式 `assemble` 同口径）与队首待处理会话（没有积压时取时间线最近一条非系统消息的会话）现算系统提示词、工具 schema（loader 传 `executor.schemas()`）、当前状态块 `life_snapshot()`、完整 messages 与估算 tokens；`/api/page/context` 返回这份单例结构。`record_request` / `requests_snapshot` 内存环已删除，`TurnDecider._agent_loop` 不再记请求快照。旧的全局时间线筛选、载入更早、「整理进记忆」按钮从界面移除；后端 `POST /api/context/archive`（`HistoryArchiver.archive_all_global`）只保留给接口/CLI。
+  → 用户明确「不是每次请求的上下文，就是实时的上下文情况」：`ContextBuilder.live_snapshot(tools)` 只读、不写系统会话、不发请求，按此刻的全局历史窗口（与正式 `assemble` 同口径）与队首待处理会话（没有积压时取时间线最近一条非系统消息的会话）现算系统提示词、工具 schema（loader 传 `executor.schemas()`）、当前状态块 `life_snapshot()`、完整 messages 与估算 tokens；`/api/page/context` 返回这份单例结构。`record_request` / `requests_snapshot` 内存环已删除，`TurnDecider._agent_loop` 不再记请求快照。旧的全局时间线筛选、载入更早从界面移除，上下文页页头保留「并入记忆」按钮调用 `POST /api/context/archive` 把全局游标之后的聊天记录提炼进长期记忆（消息保留、只推游标）。
   → 全局归档与满窗归档**同一条**提炼/写入路径，只是不受 `archive_overflow_messages` 限制，一直分批消化到
   `last_message_id_global` 为止；**消息保留、只推进 `meta.global_cursor`**（历史仍留在库里，会话页可以翻看）。
   失败必须停在原地并回 409、游标不动：游标飞了等于「记忆没写成、历史却不再进上下文」，比留下重复更糟。
-  全局归档接口 `POST /api/context/archive` 不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[GLOBAL_KEY]`，免得满窗那条后台路径同时推游标；面板不提供按钮，只保留给接口/CLI。
+  全局归档接口 `POST /api/context/archive` 不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[GLOBAL_KEY]`，免得满窗那条后台路径同时推游标；入口在侧栏「上下文」页页头「并入记忆」按钮（先确认，长任务超时 5 分钟，完成后刷新上下文与外壳），接口/CLI 同样可调用。
   会话详情只剩「清空消息」`DELETE /api/sessions/{sid}/context`（只删该会话，全局游标与其它会话不动）与
   「删除会话」`DELETE /api/sessions/{sid}` → `storage.delete_session`：会话行 + 消息 + 锚点 + 出站 + **该会话的 tasks**，
   **长期记忆保留**（记忆是跨会话资产，要清走记忆页）。任务必须一起删——它到点照着 session_id 找目标，
