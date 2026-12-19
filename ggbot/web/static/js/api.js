@@ -8,7 +8,7 @@ async function api(path, options) {
   const timeout = opts.timeout === undefined ? API_TIMEOUT_MS : Number(opts.timeout);
   delete opts.timeout;
   const headers = Object.assign({}, opts.headers || {});
-  // FormData / Blob 是原样送出去的（表情图上传走的就是 Blob），不能套 JSON 外壳
+  // FormData / Blob 是原样送出去的，不能套 JSON 外壳
   if (opts.body && !(opts.body instanceof FormData) && !(opts.body instanceof Blob)) {
     headers["Content-Type"] = "application/json";
     if (typeof opts.body !== "string") opts.body = JSON.stringify(opts.body);
