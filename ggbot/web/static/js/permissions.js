@@ -90,37 +90,7 @@ if (typeof WS_BACK === "object") {
     renderActorDetail();
   };
 }
-/* 添加收进弹窗：中栏只留成员列表，不再把四个控件竖着摞在列表上方 */
-function openActorNew() {
-  // 等级下拉的 0..max 来自后端契约；数据还没回来时打开会得到空选项
-  if (state.maxLevel == null) { toast("成员数据还在加载", "error"); return; }
-  openModal(
-    "添加成员",
-    `<label class="field"><span>openid</span><input id="actor-openid" class="input" placeholder="对方的 openid" autocomplete="off"></label>
-     <label class="field"><span>备注名</span><input id="actor-name" class="input" placeholder="可选，方便自己在面板里认人" autocomplete="off"></label>
-     <label class="field"><span>等级</span><select id="actor-level" class="sel">${levelOptions(state.defaultLevel, 0, state.maxLevel)}</select>
-       <span class="muted small">决定对方能触发哪些工具；未登记成员默认 ${esc(levelLabel(state.defaultLevel))}。</span></label>`,
-    `<button class="btn ghost" data-action="modal-close">取消</button>
-     <button class="btn primary" data-action="actor-add">保存</button>`
-  );
-  qs("#actor-openid")?.focus();
-}
-
-async function addActor() {
-  const openid = (qs("#actor-openid")?.value || "").trim();
-  const name = (qs("#actor-name")?.value || "").trim();
-  const level = Number(qs("#actor-level")?.value || state.defaultLevel || 0);
-  if (!openid) {
-    toast("先填 openid", "error");
-    return;
-  }
-  try {
-    await api("/api/actors", { method: "POST", body: { openid, name, level } });
-    closeModal();
-    toast(`已保存 ${name || openid.slice(0, 4)}：${levelLabel(level)}`, "success");
-  } catch (err) { toast(err.message, "error"); }
-  reloadPage("permissions");
-}
+/* 成员由会话发言自动汇总，面板只改已有成员的等级，不提供手动添加 */
 async function saveActorLevel(openid, level) {
   try {
     await api("/api/actors", { method: "POST", body: { openid, level: Number(level) } });

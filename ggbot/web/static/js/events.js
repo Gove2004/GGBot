@@ -60,12 +60,6 @@ document.addEventListener("click", async (event) => {
     case "refresh-permissions":
       reloadPage("permissions");
       break;
-    case "actor-add":
-      addActor();
-      break;
-    case "actor-new":
-      openActorNew();
-      break;
     case "refresh-tools":
       reloadPage("tools");
       break;

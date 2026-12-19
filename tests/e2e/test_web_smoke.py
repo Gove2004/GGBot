@@ -274,21 +274,11 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                 lambda: page.locator("#log-count").inner_text().startswith("命中 0"), 6))
             page.select_option("#log-level", "DEBUG")
 
-            # 成员添加同样在弹窗里：openid + 备注名 + 等级 → 列表出现
+            # 成员页只展示与调整已有成员，不再提供手动添加入口
             page.click('.nav-item[data-page="permissions"]')
             wait_for(lambda: "未登记成员默认" in page.locator("#perm-sub").inner_text(), 10)
-            page.click('[data-action="actor-new"]')
-            page.wait_for_selector("#actor-openid", timeout=5000)
-            actor_openid = "E2E_ACTOR_0001"
-            actor_name = "E2E成员"
-            page.fill("#actor-openid", actor_openid)
-            page.fill("#actor-name", actor_name)
-            page.select_option("#actor-level", "2")
-            page.click('#modal-foot [data-action="actor-add"]')
-            page.wait_for_selector("#modal-root", state="hidden", timeout=10000)
-            actor_added = wait_for(
-                lambda: actor_name in page.locator("#actor-body").inner_text(), 10)
-            check("actor modal add", actor_added)
+            check("actor add entry removed",
+                  page.locator('[data-action="actor-new"]').count() == 0)
 
             page.click('.nav-item[data-page="tools"]')
             page.wait_for_selector("#tool-cats", timeout=10000)

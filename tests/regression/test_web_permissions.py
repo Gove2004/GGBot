@@ -130,5 +130,14 @@ row = next(t for t in r.json()["tools"] if t["name"] == "admin_manage")
 assert row["min_level"] == 5 and row["level_default"] == 5
 assert all(t["name"] not in ("generate_image", "bash") for t in r.json()["tools"])
 
+# 面板成员页不再提供手动添加入口，POST /api/actors 仅保留给已有成员改等级（及接口写入）
+static = Path(__file__).resolve().parents[2] / "ggbot" / "web" / "static"
+html = (static / "index.html").read_text(encoding="utf-8")
+perms_js = (static / "js" / "permissions.js").read_text(encoding="utf-8")
+events_js = (static / "js" / "events.js").read_text(encoding="utf-8")
+assert 'data-action="actor-new"' not in html and "添加成员" not in html, "成员页添加成员按钮还在"
+assert "openActorNew" not in perms_js and "addActor" not in perms_js, "permissions.js 还留着添加成员逻辑"
+assert "actor-new" not in events_js and "actor-add" not in events_js, "events.js 还留着添加成员事件"
+
 print("OK: web actors/tool level API, auth gate, validation, lock")
 storage.close()
