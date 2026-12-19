@@ -1,7 +1,7 @@
 "use strict";
 
 /* 上下文页：按此刻的库与配置现算的一份实时上下文（系统提示词 + 工具 + 当前状态 +
-   messages），不是历史请求列表。侧栏与记忆页共用同一份数据与渲染。 */
+   messages），不是历史请求列表。只挂在侧栏「上下文」页。 */
 
 function contextMessageHtml(m, idx, total, d) {
   const role = String(m.role || "");

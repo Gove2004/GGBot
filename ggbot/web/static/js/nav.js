@@ -3,14 +3,12 @@
 /* ================= 页面切换 ================= */
 function switchPage(name) {
   if (!PAGE_META[name]) name = "dash";
-  if (name === "memory") state.memoryTab = "memory";
   state.page = name;
   state.wsPage = name;
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
   qsa(".page").forEach((p) => p.classList.add("hidden"));
   const page = qs(`#page-${name}`);
   if (page) page.classList.remove("hidden");
-  if (name === "memory" && typeof applyMemoryTab === "function") applyMemoryTab(state.memoryTab);
   // 切页回到「列表」层：详情只在选中某一条之后才展开
   const ws = page && qs(".master-detail", page);
   if (ws) ws.classList.remove("show-detail");
@@ -30,7 +28,6 @@ function switchPage(name) {
   // 进页面只发一次请求：这一页要画的数据后端一次给齐（见 refresh.js）
   armPageTimer();
   reloadPage(name);
-  if (name === "memory" && state.memoryTab === "context") reloadPage("context");
 }
 
 function closeSidebar() {

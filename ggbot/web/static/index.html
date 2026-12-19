@@ -296,14 +296,9 @@
         </div>
       </section>
 
-      <!-- 记忆：长期记忆台账 + 实时上下文；上下文走单页，不再分栏 -->
+      <!-- 记忆：长期记忆台账；实时上下文只放侧栏「上下文」页 -->
       <section id="page-memory" class="page hidden">
-        <div class="subview-tabs" role="tablist" aria-label="记忆视图">
-          <button class="subview-tab active" role="tab" aria-selected="true" data-action="memory-tab" data-tab="memory">长期记忆</button>
-          <button class="subview-tab" role="tab" aria-selected="false" data-action="memory-tab" data-tab="context">上下文</button>
-        </div>
-
-        <div id="memory-pane" class="card mem-ledger">
+        <div class="card mem-ledger">
           <div class="pane-head">
             <div><h2>长期记忆</h2><p class="card-sub" id="mem-total">加载中…</p></div>
             <div class="head-ops">
@@ -317,12 +312,6 @@
           <ul id="mem-body" class="mem-list" aria-label="长期记忆">
             <li class="empty">加载中…</li>
           </ul>
-        </div>
-
-        <div id="context-pane" class="hidden">
-          <div class="ctx-live" data-context-live>
-            <div class="card ctx-page"><div class="empty">加载中…</div></div>
-          </div>
         </div>
       </section>
 

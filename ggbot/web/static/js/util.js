@@ -37,7 +37,6 @@ const REASON = {
 const state = {
   page: "dash",
   wsPage: "dash",
-  memoryTab: "memory",
   status: null,
   stats: null,
   sessions: [],

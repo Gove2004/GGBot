@@ -196,8 +196,6 @@
   .logs-page > .pane-head, .mem-ledger .pane-head, .ctx-page .pane-head, .page-card > .pane-head, .tools-page > .card-head, .list-page > .card-head { padding: var(--s-3) var(--s-3) 0; }
   .logs-page > .list-filter, .mem-ledger .list-filter { padding: 0 var(--s-3); }
   .ctx-live-body { padding: var(--s-3); }
-  .subview-tabs { display: flex; width: 100%; }
-  .subview-tab { flex: 1; padding: 0 var(--s-3); }
   .logs-page .log-wrap { margin: 0 var(--s-3) var(--s-3); }
   .emoji-wrap { padding: var(--s-2) var(--s-3) var(--s-3); }
 
