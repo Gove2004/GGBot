@@ -175,6 +175,7 @@ ids_g2 = seed(G, 20)
 archive_mem.fail = True
 r = archive()
 assert r.status_code == 409, r.text
+assert "写入记忆失败" in r.json()["detail"], r.text
 assert storage.get_global_cursor() == ids_h[-1], "首批就失败：游标不动"
 assert storage.get_session(G)["message_count"] == 60, "消息不能因为失败被删"
 assert not archiver._tasks
@@ -193,6 +194,28 @@ r = archive()
 assert r.status_code == 200 and r.json()["messages"] == 5, r.text
 assert len(llm.calls) == before + 1, "游标之后的 5 条一批就够"
 print("[PASS] archive_respects_cursor")
+
+# ---- 5b) 面板异步入口：start 立即返回，status 轮询到完成；再点一次不会重复开任务 ----
+J = storage.get_or_create_session("group:ASYNCTEST", "group")
+seed(J, 5)
+r = client.post("/api/context/archive/start")
+assert r.status_code == 200 and r.json()["running"] is True, r.text
+for _ in range(200):
+    st = client.get("/api/context/archive/status").json()
+    if not st["running"]:
+        break
+    time.sleep(0.01)
+assert st["ok"] is True and st["messages"] == 5 and st["batches"] == 1, st
+assert not archiver._tasks, "后台归档结束后不留占位"
+r = client.post("/api/context/archive/start")
+assert r.status_code == 200, r.text
+for _ in range(200):
+    st = client.get("/api/context/archive/status").json()
+    if not st["running"]:
+        break
+    time.sleep(0.01)
+assert st["messages"] == 0 and st["ok"] is True, st
+print("[PASS] archive_async", "start/status 后台跑完，完成后空任务成功返回")
 
 # ---- 6) 上下文页按当前库现算实时读数；会话页只列真实会话 ----
 page = client.get("/api/page/sessions").json()

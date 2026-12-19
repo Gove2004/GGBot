@@ -263,6 +263,7 @@ def route_list(app):
 gets = {rt.path for rt in route_list(app) if "GET" in rt.methods}
 writes = {rt.path for rt in route_list(app) if rt.methods & {"POST", "PUT", "DELETE"}}
 assert gets == {"/", "/api/auth", "/api/shell", "/api/page/{name}",
+                "/api/context/archive/status",
                 "/api/sessions/{sid}/messages", "/api/qq/onboard/status",
                 "/media/{exp}/{sig}/{rel:path}",
                 "/emoji/{rel:path}"}, sorted(gets)
@@ -294,7 +295,13 @@ context_js = read_js("context.js")
 events_js = read_js("events.js")
 assert 'data-action="context-archive"' in context_js and 'case "context-archive"' in events_js, \
     "上下文页缺少并入记忆按钮或事件接线"
-assert "/api/context/archive" in context_js, "并入记忆按钮没有调用全局归档接口"
+assert "/api/context/archive/start" in context_js and "/api/context/archive/status" in context_js, \
+    "并入记忆按钮应走后台任务与轮询接口，避免长请求超时"
+assert 'data-fold-key="prompt"' in context_js and 'data-fold-key="tools"' in context_js \
+    and "contextSnapshotKey" in context_js, "系统提示词与工具应可折叠，且轮询不重置折叠/滚动状态"
+css_pages = (ROOT / "ggbot/web/static/css/pages.css").read_text(encoding="utf-8")
+assert ".log-wrap" in css_pages and "overflow-y: auto" in css_pages[css_pages.index(".log-wrap"): css_pages.index(".log-wrap") + 240], \
+    "日志控制台容器应自己纵向滚动"
 assert "tick % 5 !== 0" in poll, "日志页带筛选时没有降频，仍在每秒回溯 2MB"
 assert 'qs("#log-level").value !== "DEBUG"' in poll, \
     "等级门槛也是筛选，没算进日志页降频条件"

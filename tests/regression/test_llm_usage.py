@@ -120,6 +120,41 @@ def main():
     assert "命中 -" in res3 and "费用" not in res3, res3
     print("[PASS] missing_fields", est, "|", res3)
 
+    # 429 限流：辅助模型按 Retry-After 等；没有头就按分钟级长退避，避免短重试烧光
+    import ggbot.llm.llm as llm_mod
+
+    class RateErr(Exception):
+        status_code = 429
+
+        def __init__(self, retry_after=None):
+            super().__init__("rate limited")
+            headers = {"retry-after": retry_after} if retry_after is not None else {}
+            self.response = SimpleNamespace(status_code=429, headers=headers)
+
+    class FlakyProvider(FakeProvider):
+        def __init__(self, errors):
+            super().__init__(SimpleNamespace(prompt_tokens=10, completion_tokens=2))
+            self.errors = list(errors)
+            self.calls = 0
+
+        def complete(self, messages, **kwargs):
+            self.calls += 1
+            if self.errors:
+                raise self.errors.pop(0)
+            return super().complete(messages, **kwargs)
+
+    waits = []
+    orig_sleep = llm_mod.time.sleep
+    llm_mod.time.sleep = waits.append
+    try:
+        c3 = make_client(SimpleNamespace(prompt_tokens=10, completion_tokens=2))
+        c3.aux_provider = FlakyProvider([RateErr("7"), RateErr()])
+        c3._aux_chat([{"role": "user", "content": "hi"}], retries=3)
+        assert waits == [7.0, 30.0], waits  # 第二次无 Retry-After：patient 模式 attempt=1 → 15*(1+1)
+        print("[PASS] rate_limit_backoff", waits)
+    finally:
+        llm_mod.time.sleep = orig_sleep
+
     logger.removeHandler(h)
 
 
