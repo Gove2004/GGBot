@@ -194,12 +194,6 @@ def entry_text(block: dict) -> str:
     return f"{start}|系统#0000|日程状态|{span}, {event}"
 
 
-def current_entry(storage, now: datetime | None = None) -> str:
-    """start 注入用的四段式消息：`8:00|系统#0000|日程状态|8点-10点, 晨起跑步`。"""
-    b = current(storage, now)
-    return entry_text(b) if b else ""
-
-
 def at(storage, day: str, time_text: str) -> dict:
     blocks = _read_day_blocks(storage, day) or []
     minute = _minutes(time_text)

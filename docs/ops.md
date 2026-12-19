@@ -15,7 +15,7 @@
 sudo bash deploy/install_service.sh
 ```
 
-**服务器上单独设权限**：成员等级只存在服务器的 SQLite `actors` 表里，没有配置侧引导。首次部署后要在面板「权限」页把自己置成 L5（归属），否则 `admin_manage` 这种高门槛工具谁都不可达；不要从本机拷 `db/`——openid 是平台侧身份，拷过去可能对不上。`default_level` 默认 1，陌生人在未提级前拿不到 search / fetch / emoji / memory 这些 L2 工具。
+**服务器上单独设权限**：成员等级只存在服务器的 SQLite `actors` 表里，没有配置侧引导。首次部署后要在面板「用户」页把自己置成 L5（归属），否则 `admin_manage` 这种高门槛工具谁都不可达；不要从本机拷 `db/`——openid 是平台侧身份，拷过去可能对不上。`default_level` 默认 1，陌生人在未提级前拿不到 search / fetch / emoji / memory 这些 L2 工具。
 
 这一步按本机项目目录渲染 `deploy/ggbot.service` 后写进 systemd（`Restart=on-failure`，掉线自动拉起）、enable（开机自启）、停掉仍在跑的 `main.py`（只停工作目录在本项目下的那些，同机别的同名进程不碰），并**删除 crontab 里的 `@reboot ... start.sh`**——两条启动路径并存时会抢 `db/.bot.lock` 单实例锁，谁后起谁进不去。此后日常只管 `systemctl status|restart ggbot`。项目不在 `/root/GGBot` 也不用手改 unit：两个部署脚本都先把模板里写死的 `/root/GGBot` 换成脚本自己 `cd` 出来的项目根，因此 `/etc` 里那份是**模板渲染后的结果**，`DEPLOY_SSH_PATH` 指的目录和 unit 里的目录天然一致。
 
