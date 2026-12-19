@@ -197,11 +197,14 @@ for hidden_sid in ("global:timeline", "system:0000"):
     assert client.get(f"/api/sessions/{hidden_sid}/messages").status_code == 404, hidden_sid
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404, hidden_sid
 context_js = read_js("context.js")
-assert "timeline" not in context_js and "context-archive" not in context_js, "上下文页还残留时间线/归档界面"
+assert "timeline" not in context_js, "上下文页不再是全局时间线列表"
+assert 'data-action="context-archive"' in context_js and "/api/context/archive" in context_js, \
+    "上下文页应提供「并入记忆」按钮并调用全局归档接口"
 assert "context-list" not in context_js and "ctx-picker" not in context_js and "requests" not in context_js, \
     "上下文页不该再是请求快照列表"
 events_js = read_js("events.js")
-assert "context-archive" not in events_js and "context-more" not in events_js, "事件表还残留旧上下文动作"
+assert 'case "context-archive"' in events_js and "context-more" not in events_js, \
+    "事件表应接上「并入记忆」且不残留旧上下文动作"
 assert "context-view" not in events_js, "上下文页不再有请求选择动作"
 print("[PASS] context live snapshot (system/tools/life/messages) + hidden sessions")
 
@@ -287,6 +290,11 @@ poll = read_js("poll.js")
 assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一次"
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
 assert "memoryTab" not in poll and "memory-tab" not in poll, "记忆页不再有上下文子视图轮询"
+context_js = read_js("context.js")
+events_js = read_js("events.js")
+assert 'data-action="context-archive"' in context_js and 'case "context-archive"' in events_js, \
+    "上下文页缺少并入记忆按钮或事件接线"
+assert "/api/context/archive" in context_js, "并入记忆按钮没有调用全局归档接口"
 assert "tick % 5 !== 0" in poll, "日志页带筛选时没有降频，仍在每秒回溯 2MB"
 assert 'qs("#log-level").value !== "DEBUG"' in poll, \
     "等级门槛也是筛选，没算进日志页降频条件"

@@ -218,6 +218,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.locator("#page-context .master-detail").count() == 0
                   and page.locator(".ctx-pick, .ctx-picker").count() == 0)
             detail_text = page.locator("#page-context [data-context-live]").inner_text()
+            check("context archive button", page.is_visible('[data-action="context-archive"]'))
             check("context live tag", "实时" in detail_text and "上下文" in detail_text)
             check("context pending input", "你收到了一条新消息" in detail_text
                   and "e2e message 229" in detail_text)
