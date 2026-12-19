@@ -28,7 +28,7 @@ GGBot 按「组合根 → 入口适配 → 领域核心 → 基础工具」单�
 - 保留旧导入面用门面文件再导出（如 `web/guards.py`、`tool/schedule/schedule.py`、`ggbot/llm/memory/__init__.py`），实现放子模块。
 - 配置契约、校验与派生（`config_schema.py` / `config_resolve.py`）和读写（`config.py`）分离；面板与测试共用同一份契约。
 - 存储访问按表域放 `core/storage_dao/`，`core/storage.py` 只负责连接、meta、事务与装配。
-- Web 读数按 `readers/` 子包（`query` / `sessions` / `context` / `logs` / `datasets`），写接口按 `resources/` 子包（`shell` / `emojis` / `schedules` / `memories`）；「会话」页只给真实会话；记忆页的「请求上下文」子视图（页面键 `context`，不在侧栏）只读 `ContextBuilder` 内存中的最近 20 次真实请求快照（`context: [_ds_context]`，含系统提示词/工具/日程与状态/messages），不是跨会话历史时间线；系统会话与全局聚合不作为会话详情暴露；安全原语在 `security.py`，`guards.py` 只做再导出；`panel.py` 是路由接触运行对象的唯一入口；QQ 扫码接口独立在 `web/qq_onboard.py`，通过 `Panel.onboard` 调 `ggbot/qq/onboard.py`，web 不直接导入 qq。新页面在 `readers/__init__.py` 的 `PAGES` 与 `readers/` 下对应子模块增加 loader。
+- Web 读数按 `readers/` 子包（`query` / `sessions` / `context` / `logs` / `datasets`），写接口按 `resources/` 子包（`shell` / `emojis` / `schedules` / `memories`）；「会话」页只给真实会话，「上下文」页只读 `ContextBuilder` 内存中的最近 20 次真实请求快照（`context: [_ds_context]`，含系统提示词/工具/日程与状态/messages），不是跨会话历史时间线；系统会话与全局聚合不作为会话详情暴露；安全原语在 `security.py`，`guards.py` 只做再导出；`panel.py` 是路由接触运行对象的唯一入口；QQ 扫码接口独立在 `web/qq_onboard.py`，通过 `Panel.onboard` 调 `ggbot/qq/onboard.py`，web 不直接导入 qq。新页面在 `readers/__init__.py` 的 `PAGES` 与 `readers/` 下对应子模块增加 loader。
 - 记忆子系统 `ggbot/llm/memory/`：`rules.py` 纯规则、`retrieval.py` 嵌入与检索、`write.py` 写入与取代判定、`merge.py` 相似簇与 LLM 合并、`queue.py` 限速 worker、`panel.py` 展示读数、`store.py` 组合门面。
 - QQ 网关 `ggbot/qq/`：`bot.py` 只留生命周期与事件入口；`message.py` 纯解析、`inbound.py` 入站、`media.py` 附件、`send.py` 出站、`onboard.py` 官方扫码绑定协议与轮询、`aesgcm.py` 纯 Python AES-256-GCM 解密、`qrcode.py` 二维码 SVG 生成。
 - 工具引擎 `tool/_engine/` 以 `_` 开头，插件自动发现会跳过它；新增工具域只建 `tool/<category>/<module>.py` 导出 `get_tools(rt)`。

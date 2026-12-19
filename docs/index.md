@@ -33,7 +33,7 @@
 | [quickstart](quickstart.md) | 第一次安装、配置文件怎么填、启动、QQ 平台侧要求 | 完整字段表（指向 reference） |
 | [reference](reference.md) | 配置全字段、行为参数、消息形态、工具清单、权限、记忆、架构、目录 | 操作步骤与排障流程 |
 | [ops](ops.md) | 云服务器部署、systemd、日志、CLI、发布后验证 | 本机开发环境搭建 |
-| [web-panel](web-panel.md) | 按页视图模式、十个侧栏页面（记忆含两个子视图）、登录与安全、HTTP API、前端文件结构与加页约定 | 后端业务逻辑 |
+| [web-panel](web-panel.md) | 按页视图模式、十一个侧栏页面、登录与安全、HTTP API、前端文件结构与加页约定 | 后端业务逻辑 |
 | [development](development.md) | 本地环境、启动、测试契约、代码分层、常见改动路径、提交规范 | 部署细节（指向 ops） |
 | [architecture](architecture.md) | 分层依赖、关键边界、模块拆分约定与架构守卫 | 字段细节与部署步骤 |
 | [tool-development](tool-development.md) | Tool 基座、字段、发现机制、配置、权限、`ctx`、发送、示例与检查清单 | 工具的业务背景（指向 reference） |
