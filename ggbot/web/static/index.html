@@ -47,6 +47,9 @@
         <div class="side-title">GGBot</div>
       </div>
       <span id="conn-pill" class="pill off" title="离线"><i></i><span class="pill-label">离线</span></span>
+      <button class="icon-btn side-close mobile-only" data-action="close-mobile-nav" aria-label="关闭导航" title="关闭导航">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
     </div>
 
     <nav class="side-nav" aria-label="主导航">
@@ -114,8 +117,9 @@
 
   <div class="main">
     <header class="topbar">
-      <button class="icon-btn m-back hidden" id="m-back" data-action="mobile-back" aria-label="返回">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      <button class="icon-btn m-back hidden" id="m-back" data-action="mobile-back" aria-label="打开导航" title="打开导航">
+        <svg class="ico-back" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        <svg class="ico-menu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <button class="icon-btn menu-btn" data-action="toggle-sidebar" aria-label="打开导航">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>

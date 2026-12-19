@@ -70,6 +70,6 @@ function renderTools() {
   const tools = (state.tools || []).filter((t) => !state.toolCat || t.category === state.toolCat);
   qs("#tool-list").innerHTML = tools.length
     ? tools.map(toolCard).join("")
-    : `<p class="empty">${state.toolCat ? "该分类下暂无工具" : "（无工具）"}</p>`;
+    : `<p class="empty">${state.toolCat ? "该分类下暂无工具" : "暂无工具"}</p>`;
 }
 

@@ -121,6 +121,9 @@ assert brand_html.count('id="conn-pill"') == 1, "全局在线状态应放在侧�
 assert html.count('id="conn-pill"') == 1, "#conn-pill 全页只能有一个"
 assert 'id="conn-pill"' not in topbar_html, "顶栏不该再挂全局在线状态"
 assert 'id="pending-pill"' in topbar_html, "顶栏仍应保留待处理数"
+assert 'id="m-back"' in topbar_html and "ico-menu" in topbar_html and "ico-back" in topbar_html, \
+    "手机顶栏左侧应同时具备导航菜单与返回两个图标，由 setMobileLevel 切换"
+assert 'data-action="close-mobile-nav"' in brand_html, "手机整屏导航应提供关闭入口"
 sess_js = read(JS_DIR / "sessions.js")
 assert "stateBadge" not in sess_js and "作息" not in sess_js, \
     "会话列表/详情不再挂逐会话在线标签，全局在线状态只有一份"

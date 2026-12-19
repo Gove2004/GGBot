@@ -36,9 +36,11 @@ function renderActors() {
   if (!body) return;
   const rows = (state.actors || []).map((a) => `<div class="actor-row">
     <div class="actor-main">
-      <div class="actor-name">${esc(a.name || "—")}${a.explicit ? ' <span class="badge gray">已设置</span>' : ""}</div>
+      <div class="actor-name">${esc(a.name || "—")}</div>
       <div class="actor-id">${esc(a.openid)}</div>
-      <div class="actor-meta">${a.messages || 0} 条消息 · 最近 ${esc(a.last_ts || "—")}</div>
+      <div class="actor-meta">${Number(a.messages) > 0
+        ? `${Number(a.messages)} 条消息 · 最近 ${esc(a.last_ts || "—")}`
+        : "还没有发言"}</div>
     </div>
     <select class="sel" data-actor-level data-openid="${esc(a.openid)}" title="低于门槛的工具调用会直接失败">${levelOptions(a.level, 0, state.maxLevel)}</select>
   </div>`);

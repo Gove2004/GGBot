@@ -100,13 +100,15 @@
   .mem-list { max-height: calc(100dvh - 310px); }
   .list-page { max-height: none; min-height: 0; }
   .list-page .actor-list { max-height: calc(100dvh - 260px); }
-  .tools-page .tool-cat-select { width: 100%; }
+  .tools-page > .card-head .head-ops { flex-wrap: nowrap; width: 100%; }
+  .tools-page .tool-cat-select { flex: 1 1 auto; width: auto; min-width: 0; }
 }
 
 @media (max-width: 620px) {
   .topbar { padding: 0 var(--s-3); gap: var(--s-2); }
   .topbar-actions { gap: 2px; }
   .topbar-actions .pill { display: none; }
+  .topbar-actions .pill.warn { display: inline-flex; }
   .icon-btn { width: 40px; height: 40px; }
   .page-heading h1 { font-size: var(--fs-5); }
 
@@ -124,6 +126,9 @@
   .list-filter { flex-wrap: wrap; }
   .list-filter .input { flex: 1 1 100%; }
   .list-filter .sel { flex: 1 1 118px; max-width: none; }
+  .mem-ledger .list-filter { flex-wrap: nowrap; }
+  .mem-ledger .list-filter .input { flex: 1 1 auto; min-width: 0; }
+  .mem-ledger .list-filter .btn { height: 42px; }
 
   /* 16px 是给 iOS 的特例，不上阶梯：低于它的输入框一聚焦页面就放大 */
   .input, .sel, textarea, .small-input, .login-card .field > .input { font-size: 16px; }
@@ -240,6 +245,10 @@
  * m-detail：只显示右栏详情（第三级）
  * 桌面端这两个类不参与布局。 */
 .m-back { display: none; }
+.m-back .ico-back { display: none; }
+.m-back .ico-menu { display: block; }
+.m-back.is-back .ico-back { display: block; }
+.m-back.is-back .ico-menu { display: none; }
 
 @media (max-width: 900px) {
   .app.m-nav .main { display: none; }

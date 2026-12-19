@@ -5,7 +5,7 @@ const SESSION_MSG_PAGE = 100;
 
 const SESSION_EMPTY = `<div class="detail-empty">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
-  <p>选择左侧会话查看消息</p>
+  <p>选择会话查看消息</p>
 </div>`;
 
 /* 附件视图：后端只给 kind/url/filename/size/asr_text，local_path 不出服务端。
@@ -109,12 +109,12 @@ function renderSessions() {
       <span class="session-preview">${esc(preview)}</span>
       <span class="session-meta">
         <span>${s.message_count || 0} 条</span>
-        <span class="${s.waiting_count ? "warn" : ""}">${s.waiting_count || 0} 待处理</span>
+        ${s.waiting_count ? `<span class="warn">${s.waiting_count} 待处理</span>` : ""}
         <span>${esc(fmtTs(s.last_ts || s.updated_at))}</span>
       </span>
     </button>`;
   }).join("");
-  if (!rows.length) list.innerHTML = '<div class="empty">暂无会话</div>';
+  if (!rows.length) list.innerHTML = `<div class="empty">${q ? "没有匹配的会话" : "暂无会话"}</div>`;
   list.scrollTop = top;
 }
 
@@ -159,7 +159,6 @@ function paintSessionDetail(keep) {
         <div class="sid-line">${esc(s.id || sid)}</div>
       </div>
       <div class="row-actions">
-        <button class="btn ghost small mobile-only" data-action="session-back">返回列表</button>
         <button class="btn danger small" data-action="session-clear" data-sid="${esc(s.id || sid)}">清空消息</button>
         <button class="btn danger small" data-action="session-delete" data-sid="${esc(s.id || sid)}">删除会话</button>
       </div>

@@ -19,12 +19,12 @@ document.addEventListener("click", async (event) => {
     case "close-sidebar":
       closeSidebar();
       break;
+    case "close-mobile-nav":
+      setMobileLevel("list");
+      break;
     case "mobile-back":
       if (qs("#app").classList.contains("m-detail")) wsBack();
       else setMobileLevel("nav");
-      break;
-    case "ws-back":
-      wsBack();
       break;
     case "toggle-rail":
       setRail(!qs("#app").classList.contains("rail"));
@@ -90,9 +90,6 @@ document.addEventListener("click", async (event) => {
       break;
     case "session-more":
       loadOlderSessionMessages();
-      break;
-    case "session-back":
-      backToSessions();
       break;
     case "context-view":
       contextView(id);

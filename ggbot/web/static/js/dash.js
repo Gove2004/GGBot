@@ -57,7 +57,7 @@ function renderStatus(s) {
   conn.innerHTML = `<i></i><span class="pill-label">${online ? "在线" : "离线"}</span>`;
   const waiting = s.waiting_count || 0;
   const pend = qs("#pending-pill");
-  pend.className = `pill ${waiting > 0 ? "warn" : "ghost"}`;
+  pend.className = `pill ${waiting > 0 ? "warn" : "ghost"}${waiting > 0 ? "" : " hidden"}`;
   pend.textContent = `${waiting} 待处理`;
 
   // 离线态：发光边褪成中性（hero 那一侧靠下面摘掉 online 类转成结构蓝），一眼看着不在岗

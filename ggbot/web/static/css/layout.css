@@ -15,6 +15,7 @@
   padding: var(--s-4); border-bottom: 1px solid var(--border-soft);
 }
 .side-brand > .pill { flex: 0 0 auto; }
+.side-close { margin-left: auto; flex: 0 0 auto; }
 .side-title { font-size: var(--fs-5); font-weight: 700; letter-spacing: .2px; line-height: 1.2; }
 
 .side-nav { flex: 1; overflow-y: auto; padding: var(--s-3) var(--s-2); }

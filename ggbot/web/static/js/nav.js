@@ -65,7 +65,14 @@ function setMobileLevel(level) {
   app.classList.toggle("m-list", level === "list");
   app.classList.toggle("m-detail", level === "detail");
   const back = qs("#m-back");
-  if (back) back.classList.toggle("hidden", level === "nav");
+  if (back) {
+    const isBack = level === "detail";
+    back.classList.toggle("hidden", level === "nav");
+    back.classList.toggle("is-back", isBack);
+    const label = isBack ? "返回列表" : "打开导航";
+    back.setAttribute("aria-label", label);
+    back.title = label;
+  }
 }
 
 /* 页面自己的「返回列表」钩子，由各页脚本在加载时挂上 */

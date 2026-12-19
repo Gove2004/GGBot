@@ -28,7 +28,8 @@ function fillConfigFields(config) {
   qsa("[data-path]").forEach((el) => {
     const v = getPath(config, el.dataset.path);
     if (el.type === "checkbox") el.checked = !!v;
-    else if (v !== undefined && v !== null) el.value = v;
+    else if (el.tagName === "SELECT") { if (v !== undefined && v !== null) el.value = v; }
+    else el.value = v === undefined || v === null ? "" : v;
   });
 }
 

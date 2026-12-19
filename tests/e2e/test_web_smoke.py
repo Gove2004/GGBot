@@ -337,10 +337,22 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   page.locator('.session-item[data-sid="global:timeline"]').count() == 0
                   and page.locator('.session-item[data-sid="system:0000"]').count() == 0)
             page.set_viewport_size({"width": 390, "height": 844})
+            check("mobile topbar menu mode",
+                  page.locator("#m-back:not(.is-back)").count() == 1
+                  and page.locator("#m-back").get_attribute("aria-label") == "打开导航")
+            page.click("#m-back")
+            wait_for(lambda: page.is_visible("#sidebar"), 5)
+            check("mobile nav opens", page.locator("#app.m-nav").count() == 1)
+            page.click('[data-action="close-mobile-nav"]')
+            wait_for(lambda: page.is_visible("#page-sessions"), 5)
+            check("mobile nav closes back", page.locator("#app.m-list").count() == 1)
             page.click(f'.session-item[data-sid="{SID}"]')
             page.wait_for_selector("#page-sessions .master-detail.show-detail", timeout=10000)
             page.wait_for_selector("#session-detail .chat", timeout=10000)
             check("mobile detail visible", page.is_visible("#session-detail .chat"))
+            check("mobile topbar back mode",
+                  page.locator("#m-back.is-back").count() == 1
+                  and page.locator("#m-back").get_attribute("aria-label") == "返回列表")
             check("mobile list hidden", not page.is_visible("#page-sessions .list-pane"))
             cols = page.evaluate(
                 "getComputedStyle(document.querySelector('#page-sessions .master-detail')).display")

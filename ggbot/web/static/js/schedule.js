@@ -206,10 +206,10 @@ function paintSchedules() {
     patchScheduleRows(groups, now);
   } else {
     const html = groups.map((g) => scheduleGroupHtml(g, now)).join("");
+    const filtered = qs("#schedule-status").value !== "all"
+      || qs("#schedule-session").value || qs("#schedule-q").value.trim();
     const bodyHtml = timeline + (html || (timeline ? "" : `<div class="empty">${
-      qs("#schedule-session").value || qs("#schedule-q").value.trim()
-        ? "这个筛选下没有日程"
-        : "还没有日程（在对话里说「五分钟后提醒我…」即可创建）"
+      filtered ? "这个筛选下没有日程" : "还没有日程（在对话里说「五分钟后提醒我…」即可创建）"
     }</div>`));
     const top = body.scrollTop;
     body.innerHTML = bodyHtml;
@@ -267,7 +267,6 @@ function renderScheduleDetail() {
         <div class="sid-line">${esc(scheduleDue(r.due_ts))} · ${esc(left)}</div>
       </div>
       <div class="row-actions">
-        <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
         <button class="btn danger small" data-action="schedule-delete" data-id="${esc(r.id)}">删除</button>
       </div>
     </div>

@@ -642,7 +642,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：① `<img>` 是替换元素，`::before/::after` 在它身上不生成——呼吸圈那层 `::after` 必须挂在外层 `.brand-mark`，别把 span 直接换成 img；
   ② `tests/regression/test_web_schedule.py` 的 asset_refs 会验 index.html 里每个 `/static/` 引用都真实存在，加素材得连引用一起加，反过来引用留着、文件删了会红；
   ③ CSP 是 `img-src 'self' data:`，同域图片不用改头，换成外链图床会被挡。
-- **侧栏的四组是按「我此刻来面板干什么」划分，不是后端的模块边界**：现场（仪表盘 / 日志）、对话（会话 / 日程）、知识（记忆 / 表情 / 人设）、配置（设置 / 用户 / 工具）。侧栏底部只显示版本号；全局在线状态放在左上角 GGBot 右侧（收起态压成信号点），顶栏右侧只留待处理数，当前模型只在仪表盘出现；会话列表与会话详情不再挂逐会话在线标签。
+- **侧栏的四组是按「我此刻来面板干什么」划分，不是后端的模块边界**：现场（仪表盘 / 日志）、对话（会话 / 日程）、知识（记忆 / 表情 / 人设）、配置（设置 / 用户 / 工具）。侧栏底部只显示版本号；全局在线状态放在左上角 GGBot 右侧（收起态压成信号点），顶栏右侧仅在待处理 > 0 时显示计数，当前模型只在仪表盘出现；会话列表与会话详情不再挂逐会话在线标签。
   → 以前十项平铺，「日程」和「提醒」的词在面板里指同一件事，工具页和权限页隔着一屏却改的是同一批 Tool；重排只动分组与命名，页面和接口没动。v3.4 那一页跟着任务口径改叫「任务」（页键 `task`）；后来工具与权限合成一页（页键 `tools`），侧栏收敛到九项；2026-12-19 几经往返后把请求上下文收进记忆页子视图，侧栏定为十项：对话组是 会话 / 日程，记忆页内含「长期记忆 / 请求上下文」两个子视图。
   改动时注意：组名同时是 `.nav-label` 的可见文字和 `nav-group` 的 `aria-label`，两处必须一致（`tests/regression/test_web_nav.py` 钉着）；
   收起态（`.rail`）藏的是文字的**形状**（`visibility: hidden` + 宽度收 0），不是文字本身——`display:none` 会把按钮的可访问名一起删掉，读屏就只剩一串没有名字的按钮。
@@ -650,6 +650,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 请求上下文是单页检查器而非 `.master-detail`：`.ctx-page` 顶部横排最近 20 次请求卡片（`.ctx-pick`，标消息驱动 / 日程驱动、会话、时间、消息数、工具数与预览），下方 `.ctx-detail` 直接按「系统提示词 → 工具 → 日程与状态 → Messages」展示完整快照；手机端自然纵向滚动。深链 `#context` 由 `switchPage()` 别名映射到记忆页并选中「请求上下文」，接口仍走 `/api/page/context`。
   → 视图按页分工：仪表盘 `.dash-overview` 单页总览；记忆单页台账（行内编辑 / 删除，去详情栏）；表情包整页素材墙 + 弹窗；人设整页编辑器 + 「查看默认」弹窗；设置八组卡片单页铺开（普通卡两列、大卡跨行）；用户单页成员清单（行内等级下拉）；工具多列卡片流（启停 / 门槛都在卡上）；日志全宽控制台 + 弹窗看全文。只有**会话、日程**保留 `.master-detail[data-ws=...]` 列表 + 详情分栏（手机端继续三级钻取；单页页面自然滚动）。
   → 旧的 `dash-index/detail`、`memory-detail`、`emoji-detail`、`persona-index/detail`、`settings-index/detail`、`actor-detail`、`tool-detail`、`log-detail` 与 `WS_SELECT`/`wsSelect` 全部删除；不再用的前端状态字段（`memSel/emojiSel/toolSel/actorSel/logSelKey` 等）一并清掉。`test_web_dom_contract` 固化每页视图模式契约：单页页面（含记忆页内的请求上下文）不得出现 `.master-detail`，分栏页必须带 `data-ws`。
+  → 2026-12-19 细节巡检：手机顶栏 `#m-back` 在列表/单页层是三横线（打开整屏导航，侧栏品牌旁 `×` 关闭回到原页），详情层切 `‹` 返回；详情头不再重复放「返回列表」。顶栏待处理胶囊只在 >0 时出现（手机端 >0 也显示）；手机记忆筛选框与按钮、工具分类下拉与刷新同排；会话列表 0 待处理不再印出来，筛选无结果显示「没有匹配的会话」；用户页去掉「已设置」徽标，未发言写「还没有发言」；日志/工具空态统一为「暂无日志 / 暂无工具」；日程空态判断带上状态筛选；设置表单回填 undefined 时清空旧值。
 - **面板的读只剩两条路：`GET /api/shell` 每秒一次，`GET /api/page/<name>` 按页拉。** 后端 `PAGES` 表决定这一页要读哪几份数据，
   一页一次往返画完整页；`/api/status|stats|sessions|messages|logs|memories|memories/search|reminders|tools|config|emojis|actors|system-prompt`
   这十三条按资源开的 GET 全删了（`reminders` 那条 v3.4 变成任务后同样没有 GET，这一页的数据跟着 `/api/page/task` 回来），只剩 `/api/shell`、`/api/page/<name>`、`/api/auth` 和会话详情那一条 `GET /api/sessions/{sid}/messages`。

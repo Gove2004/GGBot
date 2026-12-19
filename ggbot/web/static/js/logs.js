@@ -22,7 +22,7 @@ function logRowHtml(l) {
 
 function logEmptyHtml(sess, q) {
   return `<div class="empty">${
-    sess || q ? "筛选后没有匹配（换个关键词，或清掉筛选条件）" : "（无日志）"
+    sess || q ? "筛选后没有匹配（换个关键词，或清掉筛选条件）" : "暂无日志"
   }</div>`;
 }
 
