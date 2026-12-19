@@ -1,12 +1,14 @@
 """Web 控制面板：FastAPI + 静态前端（ggbot/web/static）。
 
-后端按「谁负责哪一面」分成五块，create_app 只做装配：
-- server.py    装配：安全中间件、静态托管、首页与签名媒体，再把下面四张 router 挂上去
-- guards.py    安全层：令牌/Cookie 鉴权、按 IP 限流、跨站拦截、密钥脱敏、登录三条路由；
-               Panel 还是面板伸进运行中对象的唯一一只把手（工具注册表/表情库/任务/权限）
-- readers/   读数：GET /api/page/<name>，一进页面一次拿齐的快照（query/sessions/logs/datasets）
-- resources/ 资源：会话、表情素材、日程、记忆——动的是对话产生的内容（shell/emojis/schedules/memories）
+后端按「谁负责哪一面」分成六块，create_app 只做装配：
+- server.py    装配：安全中间件、静态托管、首页与签名媒体，再把公开与受保护路由挂上去
+- guards.py    安全层门面（再导出 security / panel 与 protected_router），保持旧导入面
+- security.py  安全原语：令牌/Cookie 鉴权、按 IP 限流、跨站拦截、密钥脱敏、登录三条路由
+- panel.py     面板把手 Panel：伸进运行中对象的唯一入口（工具/表情/任务/权限/扫码服务）
+- readers/     读数：GET /api/page/<name>，一进页面一次拿齐的快照（query/sessions/logs/datasets）
+- resources/   资源：会话、表情素材、日程、记忆——动的是对话产生的内容（shell/emojis/schedules/memories）
 - settings.py  控制：工具启停与门槛、成员等级、配置热更新、人设——动的是行为
+- qq_onboard.py QQ 扫码绑定：创建任务、轮询状态、取消（协议实现在 ggbot/qq/onboard.py）
 
 鉴权不写在处理函数里：受保护的 router 统一挂依赖，新增一条路由自动带上门禁，
 不存在「忘了调鉴权」这种漏法；登录、首页、签名媒体这些公开面留在门禁之外。
