@@ -1,4 +1,4 @@
-"""浏览器冒烟（Playwright）：登录 → 全局时间线翻页 → 会话详情 → 手机断点。
+"""浏览器冒烟（Playwright）：登录 → 请求上下文 → 会话详情 → 手机断点。
 
 不在 run_regression 的自动发现范围（tests/regression/test_*.py），需要先装好
 playwright 与 chromium：
@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from ggbot.core.auth import Permissions  # noqa: E402
+from ggbot.core.presence.context import ContextBuilder  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.llm.memory import MemoryStore  # noqa: E402
 from ggbot.web import server  # noqa: E402
@@ -148,6 +149,23 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
     memory = MemoryStore(cfg, storage, None)
     presence = Presence()
     presence.perms = Permissions(cfg, storage)
+    presence.context = ContextBuilder(cfg, storage, None)
+    tool_schema = [{"type": "function", "function": {
+        "name": "send_text", "description": "发送群聊正文",
+        "parameters": {"type": "object", "properties": {"content": {"type": "string"}}}}}]
+    presence.context.record_request(
+        SID,
+        [{"role": "system", "content": "你是测试人设"},
+         {"role": "assistant", "content": "e2e reply"},
+         {"role": "user", "content": "你收到了一条新消息\ne2e message 229"}],
+        tools=tool_schema, base_len=2, tokens=321, life="【当前状态】测试日程块")
+    presence.context.record_request(
+        SID,
+        [{"role": "system", "content": "你是测试人设"},
+         {"role": "user", "content": "【日程到点】e2e 日程驱动"}],
+        tools=tool_schema, schedule={"id": 7, "due_ts": due,
+                                     "content": "e2e 日程驱动", "action": "提醒喝水"},
+        base_len=1, tokens=88)
     app = server.create_app(cfg, storage, memory, presence)
 
     port = free_port()
@@ -260,25 +278,17 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   wait_for(lambda: page.locator("#tool-cats option").count() >= 1, 10))
 
             page.click('.nav-item[data-page="context"]')
-            page.wait_for_selector("#context-detail .timeline-filter", timeout=10000)
-            check("context filter visible", True)
-
-            first = page.locator("#context-detail .timeline-item").count()
-            check("context first page", first == 200, first)
-            check("context has_more", page.locator('[data-action="context-more"]').count() == 1)
-
-            page.fill("#context-q", "message 229")
-            filtered = wait_count(page, "#context-detail .timeline-item", lambda n: n == 1)
-            check("context keyword filter", filtered == 1, filtered)
-            page.fill("#context-q", "")
-            restored = wait_count(page, "#context-detail .timeline-item", lambda n: n == 200)
-            check("context filter cleared", restored == 200, restored)
-            check("context image attachment",
-                  wait_for(lambda: images_loaded(page, "#context-detail .attach-image img"), 10))
-
-            page.click('[data-action="context-more"]')
-            loaded = wait_count(page, "#context-detail .timeline-item", lambda n: n > 200)
-            check("context load older", loaded == TOTAL, loaded)
+            page.wait_for_selector("#context-list .ws-item", timeout=10000)
+            check("context request list", page.locator("#context-list .ws-item").count() == 2)
+            detail_text = page.locator("#context-detail").inner_text()
+            check("context schedule driven",
+                  "日程驱动" in detail_text and "e2e 日程驱动" in detail_text
+                  and "提醒喝水" in detail_text)
+            check("context system prompt", "你是测试人设" in detail_text and "系统提示词" in detail_text)
+            check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
+            page.locator("#context-list .ws-item").nth(1).click()
+            switched = wait_for(lambda: "测试日程块" in page.locator("#context-detail").inner_text(), 10)
+            check("context message request", switched and "消息驱动" in page.locator("#context-detail").inner_text())
 
             page.click('.nav-item[data-page="sessions"]')
             page.wait_for_selector(f'.session-item[data-sid="{SID}"]', timeout=10000)

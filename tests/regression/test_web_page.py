@@ -339,5 +339,32 @@ r = subprocess.run([node, "-e", script], capture_output=True, text=True)
 assert r.returncode == 0, (r.stdout + r.stderr)
 print("[PASS] memory.js 平铺无类别/归属/命中 + 队列状态")
 
+# ---- 9) sessions.js：取到会话数据后必须真的把左侧列表画出来（曾经只刷新详情、列表停在「加载中」） ----
+script = f"""
+const fs = require("fs"), vm = require("vm");
+globalThis.state = {{sessions: [], selectedSession: null, sessionMeta: null, sessionMsgs: [],
+  sessionTotal: 0, sessionHasMore: false, sessionSeq: 0, status: null}};
+globalThis.esc = (s) => String(s ?? "");
+globalThis.sessChip = (id) => String(id || "");
+globalThis.stateBadge = () => "";
+globalThis.fmtTs = () => "2026-12-19 10:00";
+globalThis.labelFromKey = (k) => String(k || "");
+globalThis.setMobileLevel = () => {{}};
+const nodes = {{}};
+globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", value: "", scrollTop: 0,
+  scrollHeight: 0, classList: {{toggle() {{}}}}}});
+const src = fs.readFileSync({json.dumps(str(STATIC / "js" / "sessions.js"))}, "utf8");
+vm.runInThisContext(src + "\\n;globalThis.__sessions={{setSessions,renderSessions}};");
+__sessions.setSessions([{{id: "group:ABC12345", label: "群聊#ABC1", last_message: "hello world",
+  message_count: 3, waiting_count: 1, last_ts: 1700000000, live: {{state: "offline"}}}}]);
+const html = nodes["#sessions-list"].innerHTML;
+if (!html.includes("hello world") || !html.includes("group:ABC12345") || !html.includes("1 待处理")) {{
+  throw new Error("会话列表没有渲染: " + html);
+}}
+"""
+r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+assert r.returncode == 0, (r.stdout + r.stderr)
+print("[PASS] sessions.js 列表渲染")
+
 print("\nweb_page: all checks passed")
 storage.close()

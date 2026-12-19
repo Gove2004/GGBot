@@ -77,6 +77,7 @@ function resetSessionDetail() {
 
 /* 「会话」页只列真实会话：选中的会话还在就保持不动，被删了则回到空详情。 */
 function renderSessionsPage() {
+  renderSessions();
   if (state.selectedSession && state.sessions.some((s) => s.id === state.selectedSession)) {
     showSessionDetail(true);
     openSessionDetail(state.selectedSession);
