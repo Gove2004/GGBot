@@ -67,10 +67,6 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>
           <span>会话</span>
         </button>
-        <button class="nav-item" data-page="context">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.2"/></svg>
-          <span>上下文</span>
-        </button>
         <button class="nav-item" data-page="schedule">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><path d="M12 12.5V15l1.8 1.2"/></svg>
           <span>日程</span>
@@ -285,25 +281,14 @@
         </div>
       </section>
 
-      <!-- 上下文：每次真实发给模型的请求快照 -->
-      <section id="page-context" class="page hidden">
-        <div class="master-detail" data-ws="context">
-          <aside class="card list-pane">
-            <div class="pane-head">
-              <div><h2>请求上下文</h2></div>
-              <div class="head-ops"><button class="btn ghost small" data-action="refresh-context">刷新</button></div>
-            </div>
-            <div id="context-list" class="ws-list"><div class="empty">加载中…</div></div>
-          </aside>
-          <div class="card detail-pane" id="context-detail">
-            <div class="detail-empty"><p>选择一次请求查看发给模型的上下文</p></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 记忆：单页平铺台账 -->
+      <!-- 记忆：长期记忆台账 + 请求上下文；上下文走单页（顶部选请求、下方看完整快照），不再分栏 -->
       <section id="page-memory" class="page hidden">
-        <div class="card mem-ledger">
+        <div class="subview-tabs" role="tablist" aria-label="记忆视图">
+          <button class="subview-tab active" role="tab" aria-selected="true" data-action="memory-tab" data-tab="memory">长期记忆</button>
+          <button class="subview-tab" role="tab" aria-selected="false" data-action="memory-tab" data-tab="context">请求上下文</button>
+        </div>
+
+        <div id="memory-pane" class="card mem-ledger">
           <div class="pane-head">
             <div><h2>长期记忆</h2><p class="card-sub" id="mem-total">加载中…</p></div>
             <div class="head-ops">
@@ -317,6 +302,19 @@
           <ul id="mem-body" class="mem-list" aria-label="长期记忆">
             <li class="empty">加载中…</li>
           </ul>
+        </div>
+
+        <div id="context-pane" class="hidden">
+          <div class="card ctx-page">
+            <div class="pane-head">
+              <div><h2>请求上下文</h2><p class="card-sub" id="ctx-total">加载中…</p></div>
+              <div class="head-ops"><button class="btn ghost small" data-action="refresh-context">刷新</button></div>
+            </div>
+            <div id="context-list" class="ctx-picker" aria-label="最近请求"><div class="empty">加载中…</div></div>
+            <div id="context-detail" class="ctx-detail">
+              <div class="detail-empty"><p>选择一次请求查看发给模型的上下文</p></div>
+            </div>
+          </div>
         </div>
       </section>
 

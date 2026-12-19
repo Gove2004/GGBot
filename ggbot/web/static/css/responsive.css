@@ -86,7 +86,10 @@
   .persona-card { min-height: 0; }
   .persona-card .persona-text { min-height: calc(100dvh - 270px); margin: var(--s-3) var(--s-4) 0; }
   .persona-card .persona-foot { padding: var(--s-2) var(--s-4) var(--s-3); }
-  .mem-ledger { max-height: none; min-height: 0; }
+  .mem-ledger, .ctx-page { max-height: none; min-height: 0; }
+  .ctx-page { overflow: visible; }
+  .ctx-picker { padding: var(--s-3) var(--s-4); }
+  .ctx-detail, .ctx-detail .detail-scroll { overflow: visible; }
   .mem-list { max-height: calc(100dvh - 310px); }
   .list-page { max-height: none; min-height: 0; }
   .list-page .actor-list { max-height: calc(100dvh - 260px); }
@@ -179,8 +182,11 @@
   #page-schedule .plan-row { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
 
   /* 单页卡片的页头/筛选行收窄到手机内边距 */
-  .logs-page > .pane-head, .mem-ledger .pane-head, .page-card > .pane-head, .tools-page > .card-head, .list-page > .card-head { padding: var(--s-3) var(--s-3) 0; }
+  .logs-page > .pane-head, .mem-ledger .pane-head, .ctx-page .pane-head, .page-card > .pane-head, .tools-page > .card-head, .list-page > .card-head { padding: var(--s-3) var(--s-3) 0; }
   .logs-page > .list-filter, .mem-ledger .list-filter { padding: 0 var(--s-3); }
+  .ctx-picker { padding: var(--s-3); }
+  .subview-tabs { display: flex; width: 100%; }
+  .subview-tab { flex: 1; padding: 0 var(--s-3); }
   .logs-page .log-wrap { margin: 0 var(--s-3) var(--s-3); }
   .emoji-wrap { padding: var(--s-2) var(--s-3) var(--s-3); }
 

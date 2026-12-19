@@ -734,7 +734,8 @@ tr:hover .row-actions { opacity: 1; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
 /* ================= 分栏工作区 =================
- * 只有会话、上下文、日程需要「列表 + 详情」并排；其余页面各自选更合适的单页模式。 */
+ * 只有会话、日程需要「列表 + 详情」并排；其余页面各自选更合适的单页模式。
+ * 请求上下文挂在记忆页里，走顶部选请求 + 下方看详情的单页布局，不分栏。 */
 .master-detail {
   display: grid;
   grid-template-columns: var(--list-w, clamp(300px, 26vw, 360px)) minmax(0, 1fr);
@@ -747,8 +748,6 @@ tr:hover .row-actions { opacity: 1; }
   --detail-w: clamp(300px, 30vw, 460px);
   grid-template-columns: minmax(0, 1fr) var(--detail-w);
 }
-/* 请求上下文是独立页面：列表窄一点，给右侧请求正文腾出宽度 */
-.master-detail[data-ws="context"] { --list-w: clamp(280px, 24vw, 340px); }
 
 /* 中栏的筛选行：一行放完，输入框吃剩余宽度，下拉不撑满。
    之前的写法让每个 small-input 都 flex:1 1 100%，于是 400px 宽的中栏里
@@ -761,29 +760,29 @@ tr:hover .row-actions { opacity: 1; }
 .list-filter .sel { flex: 0 0 auto; width: auto; max-width: 118px; }
 .list-filter .btn { flex: 0 0 auto; }
 
-.ws-list {
-  flex: 1; min-height: 0; overflow-y: auto;
-  padding: var(--s-3) var(--s-2) var(--s-4);
-  display: flex; flex-direction: column; gap: 2px;
+/* 请求上下文：单页，顶部横排请求卡片，下方完整快照（不是三栏） */
+.ctx-page { padding: 0; display: flex; flex-direction: column; max-height: calc(100vh - 184px); min-height: 420px; overflow: hidden; }
+.ctx-page .pane-head { padding: var(--s-4) var(--s-5) 0; }
+.ctx-picker {
+  flex: 0 0 auto; display: flex; align-items: stretch; gap: var(--s-2);
+  overflow-x: auto; padding: var(--s-3) var(--s-5);
+  border-bottom: 1px solid var(--border-soft);
 }
-.ws-item {
-  position: relative; width: 100%;
+.ctx-pick {
+  flex: 0 0 auto; width: clamp(300px, 26vw, 320px);
   display: flex; flex-direction: column; gap: 3px;
   padding: 9px var(--s-3);
-  border: 1px solid transparent; border-radius: var(--radius-sm);
-  background: transparent; color: var(--text); text-align: left;
-  transition: background .12s;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  background: var(--panel-solid); color: var(--text); text-align: left;
+  transition: border-color .12s, background .12s;
 }
-.ws-item:hover { background: var(--wash-hover); }
-.ws-item.active { background: var(--panel-2); }
-.ws-item.active::before {
-  content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px;
-  width: 2px; border-radius: 2px; background: var(--live);
-}
-.ws-item-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-3); font-weight: 600; min-width: 0; }
-.ws-item-title .muted { margin-left: auto; font-family: var(--mono); font-weight: 500; }
-.ws-item-sub { color: var(--muted); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-item-sub.mono { font-family: var(--mono); }
+.ctx-pick:hover { border-color: var(--border-hover); background: var(--wash-hover); }
+.ctx-pick.active { border-color: var(--live); background: var(--panel-2); }
+.ctx-pick-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-3); font-weight: 600; min-width: 0; }
+.ctx-pick-title .muted { margin-left: auto; font-family: var(--mono); font-weight: 500; white-space: nowrap; }
+.ctx-pick-sub { color: var(--muted); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-detail { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ctx-detail .detail-empty { flex: 1; }
 
 .detail-pane > [data-panel] { flex: 1; min-height: 0; }
 .detail-pane > .detail-inner { overflow: hidden; }
@@ -797,6 +796,19 @@ tr:hover .row-actions { opacity: 1; }
 .log-meta #log-count { flex: 0 0 auto; white-space: nowrap; }
 #page-logs .pane-head .head-ops { flex-wrap: nowrap; }
 .persona-default { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+/* 记忆页：顶部两个子视图（长期记忆 / 请求上下文） */
+.subview-tabs {
+  display: inline-flex; gap: 2px; padding: 3px; margin-bottom: var(--s-3);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-solid);
+}
+.subview-tab {
+  height: 34px; padding: 0 var(--s-4); border: 0; border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent; color: var(--muted);
+  font-size: var(--fs-3); font-weight: 600; cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.subview-tab:hover { color: var(--ink-strong); background: var(--wash-hover); }
+.subview-tab.active { color: var(--ink-strong); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
 .mem-ledger { padding: 0; display: flex; flex-direction: column; max-height: calc(100vh - 184px); min-height: 420px; overflow: hidden; }
 .mem-ledger .pane-head { padding: var(--s-4) var(--s-5) 0; }
 .mem-ledger .list-filter { padding: 0 var(--s-5); margin: var(--s-3) 0; }

@@ -193,7 +193,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.locator("#page-dash .dash-overview").count() == 1
                   and page.is_visible("#dash-hero") and page.is_visible("#env-db"))
 
-            # 记忆页只展示、检索、编辑和删除已有条目，不再提供新增入口；请求上下文是独立侧栏页
+            # 记忆页只展示、检索、编辑和删除已有条目；请求上下文是记忆页内的单页子视图
             page.click('.nav-item[data-page="memory"]')
             wait_for(lambda: "加载中" not in page.locator("#mem-total").inner_text(), 10)
             check("memory add entry removed",
@@ -201,17 +201,23 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   and page.locator("#mem-add").count() == 0)
             check("memory flat ledger", page.locator("#page-memory .master-detail").count() == 0
                   and page.locator("#memory-detail").count() == 0)
+            check("memory subview tabs",
+                  page.locator('[data-action="memory-tab"]').count() == 2
+                  and page.is_visible("#memory-pane"))
 
-            page.click('.nav-item[data-page="context"]')
-            page.wait_for_selector("#context-list .ws-item", timeout=10000)
-            check("context request list", page.locator("#context-list .ws-item").count() == 2)
+            page.click('[data-action="memory-tab"][data-tab="context"]')
+            page.wait_for_selector("#context-list .ctx-pick", timeout=10000)
+            check("context single page", page.is_visible("#context-pane")
+                  and not page.is_visible("#memory-pane")
+                  and page.locator("#page-memory .master-detail").count() == 0)
+            check("context request list", page.locator("#context-list .ctx-pick").count() == 2)
             detail_text = page.locator("#context-detail").inner_text()
             check("context schedule driven",
                   "日程驱动" in detail_text and "e2e 日程驱动" in detail_text
                   and "提醒喝水" in detail_text)
             check("context system prompt", "你是测试人设" in detail_text and "系统提示词" in detail_text)
             check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
-            page.locator("#context-list .ws-item").nth(1).click()
+            page.locator("#context-list .ctx-pick").nth(1).click()
             switched = wait_for(lambda: "测试日程块" in page.locator("#context-detail").inner_text(), 10)
             check("context message request", switched and "消息驱动" in page.locator("#context-detail").inner_text())
 

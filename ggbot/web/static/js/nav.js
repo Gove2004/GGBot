@@ -2,6 +2,8 @@
 
 /* ================= 页面切换 ================= */
 function switchPage(name) {
+  if (name === "context") { name = "memory"; state.memoryTab = "context"; }
+  else if (name === "memory") state.memoryTab = "memory";
   if (!PAGE_META[name]) name = "dash";
   state.page = name;
   state.wsPage = name;
@@ -9,6 +11,7 @@ function switchPage(name) {
   qsa(".page").forEach((p) => p.classList.add("hidden"));
   const page = qs(`#page-${name}`);
   if (page) page.classList.remove("hidden");
+  if (name === "memory" && typeof applyMemoryTab === "function") applyMemoryTab(state.memoryTab);
   // 切页回到「列表」层：详情只在选中某一条之后才展开
   const ws = page && qs(".master-detail", page);
   if (ws) ws.classList.remove("show-detail");
@@ -28,6 +31,7 @@ function switchPage(name) {
   // 进页面只发一次请求：这一页要画的数据后端一次给齐（见 refresh.js）
   armPageTimer();
   reloadPage(name);
+  if (name === "memory" && state.memoryTab === "context") reloadPage("context");
 }
 
 function closeSidebar() {
@@ -45,8 +49,8 @@ function setRail(on) {
 }
 
 /* ================= 分栏工作区 =================
- * 只有真正需要「列表 + 详情」同时看的页（会话 / 上下文 / 日程）才用 .master-detail；
- * 仪表盘、设置、人设、用户、工具、表情、日志直接单页铺开。
+ * 只有真正需要「列表 + 详情」同时看的页（会话 / 日程）才用 .master-detail；
+ * 仪表盘、设置、人设、用户、工具、表情、日志、记忆（含请求上下文）直接单页铺开。
  * 手机：侧栏独立成一屏（m-nav）→ 列表（m-list）→ 详情（m-detail），逐级返回。 */
 const MOBILE_QUERY = "(max-width: 900px)";
 

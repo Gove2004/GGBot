@@ -1,7 +1,8 @@
 "use strict";
 
-/* 上下文页画的是「发给模型的这次请求」：系统提示词 + 工具 + 日程/状态注入 + messages，
-   不是所有历史消息（消息记录在会话页，跨会话归档走 CLI / 接口）。 */
+/* 记忆页的「请求上下文」子视图：画的是发给模型的这一次请求（系统提示词 + 工具 +
+   日程/状态注入 + messages），不是所有历史消息。顶部横排选请求，下方直接看完整快照，
+   不再用左列表 + 右详情的三栏钻取。 */
 
 function contextKindBadge(kind) {
   return kind === "schedule"
@@ -13,14 +14,21 @@ function contextListPreview(text) {
   return String(text || "").replace(/\s+/g, " ").trim() || "（空白）";
 }
 
+function contextShortTs(ts) {
+  const m = String(ts || "").match(/^\d{4}-(\d{2}-\d{2} \d{2}:\d{2})/);
+  return m ? m[1] : String(ts || "");
+}
+
 function renderContextList() {
   const body = qs("#context-list");
   if (!body) return;
   const d = state.context || {};
   const rows = d.requests || [];
-  body.innerHTML = rows.length ? rows.map((r) => `<button class="ws-item${r.id === state.contextSel ? " active" : ""}" data-action="context-view" data-id="${esc(r.id)}">
-    <span class="ws-item-title">${sessChip(r.session_id, "tiny")}${contextKindBadge(r.kind)}<span class="muted">${esc(r.ts)}</span></span>
-    <span class="ws-item-sub">${Number(r.message_count) || 0} 条 · ${Number(r.tool_count) || 0} 工具 · ${esc(contextListPreview(r.preview))}</span>
+  const total = qs("#ctx-total");
+  if (total) total.textContent = rows.length ? `最近 ${rows.length} 次请求` : "暂无请求";
+  body.innerHTML = rows.length ? rows.map((r) => `<button class="ctx-pick${r.id === state.contextSel ? " active" : ""}" data-action="context-view" data-id="${esc(r.id)}">
+    <span class="ctx-pick-title">${sessChip(r.session_id, "tiny")}${contextKindBadge(r.kind)}<span class="muted" title="${esc(r.ts)}">${esc(contextShortTs(r.ts))}</span></span>
+    <span class="ctx-pick-sub">${Number(r.message_count) || 0} 条 · ${Number(r.tool_count) || 0} 工具 · ${esc(contextListPreview(r.preview))}</span>
   </button>`).join("") : '<div class="empty">还没有发过模型请求，下一次对话或日程触发后会出现在这里</div>';
 }
 
@@ -44,7 +52,7 @@ function renderContextDetail() {
   const d = state.context || {};
   const req = d.selected;
   if (!req) {
-    const empty = (d.requests || []).length ? "选择一次请求查看发给模型的上下文"
+    const empty = (d.requests || []).length ? "选择上方一次请求查看发给模型的上下文"
       : "还没有发过模型请求，等待下一次对话或日程触发";
     pane.innerHTML = `<div class="detail-empty"><p>${esc(empty)}</p></div>`;
     return;
@@ -74,10 +82,7 @@ function renderContextDetail() {
     <div class="detail-head">
       <div>
         <div class="detail-title">请求上下文 ${contextKindBadge(req.kind)}</div>
-        <div class="sid-line">${esc(req.ts)} · ${sessChip(req.session_id, "tiny")} ${esc(req.session || "")}</div>
-      </div>
-      <div class="row-actions">
-        <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
+        <div class="sid-line">${esc(req.ts)} · ${sessChip(req.session_id, "tiny")}</div>
       </div>
     </div>
     <div class="detail-stats">
@@ -106,6 +111,7 @@ function renderContextDetail() {
       </div>
     </div>
   </div>`;
+  pane.scrollTop = 0;
   const scroll = qs(".detail-scroll", pane);
   if (scroll) scroll.scrollTop = 0;
 }
@@ -115,17 +121,11 @@ function renderContextPage(data) {
   state.contextSel = data && data.selected ? data.selected.id : null;
   renderContextList();
   renderContextDetail();
+  const active = qs("#context-list .ctx-pick.active");
+  if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 async function contextView(id) {
   state.contextSel = Number(id) || id;
   await reloadPage("context", { rid: id });
-  wsShow("context");
-}
-
-if (typeof WS_BACK === "object") {
-  WS_BACK.context = () => {
-    state.contextSel = null;
-    renderContextList();
-  };
 }
