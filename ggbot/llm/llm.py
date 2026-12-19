@@ -48,6 +48,39 @@ class LLMClient:
         """兼容旧调用方：主聊天模型的底层 OpenAI client。"""
         return self.chat_provider.client
 
+    @staticmethod
+    def _http_status(err) -> int:
+        for obj in (err, getattr(err, "response", None)):
+            code = getattr(obj, "status_code", None)
+            if code:
+                try:
+                    return int(code)
+                except (TypeError, ValueError):
+                    pass
+        return 0
+
+    @classmethod
+    def _rate_limit_wait(cls, err, attempt: int, *, patient: bool) -> float | None:
+        """429 时优先按服务端 Retry-After 等，没有就按次数退避。
+        免费档的限流窗口通常是分钟级：1.5s 的短重试只会把三次机会一次烧光。"""
+        if cls._http_status(err) != 429:
+            return None
+        header = None
+        headers = getattr(getattr(err, "response", None), "headers", None)
+        if headers is not None:
+            try:
+                header = headers.get("retry-after") or headers.get("Retry-After")
+            except Exception:  # noqa: BLE001
+                header = None
+        if header is not None:
+            try:
+                return max(0.2, min(300.0, float(str(header).strip())))
+            except (TypeError, ValueError):
+                pass
+        if patient:
+            return min(120.0, 15.0 * (attempt + 1))
+        return min(10.0, 2.0 * (attempt + 1))
+
     def chat(self, messages: list, tools=None, tool_choice=None, retries: int = 3,
              base_len: int | None = None, session: str | None = None):
         """单次补全调用。返回 openai response 对象。
@@ -73,11 +106,15 @@ class LLMClient:
                 logger.warning("LLM 调用失败（第 %d 次）: %s", attempt + 1, e,
                                extra=session_extra(session))
                 if attempt < retries - 1:
-                    time.sleep(1.5 * (attempt + 1))
+                    wait = self._rate_limit_wait(e, attempt, patient=False)
+                    time.sleep(wait if wait is not None else 1.5 * (attempt + 1))
         raise LLMError(f"LLM 调用重试耗尽: {last_err}")
 
-    def _aux_chat(self, messages: list, session: str | None = None, retries: int = 3):
-        """后台记忆任务走辅助模型；未配置 aux 时 aux_provider 就是主模型。"""
+    def _aux_chat(self, messages: list, session: str | None = None, retries: int = 6):
+        """后台记忆任务走辅助模型；未配置 aux 时 aux_provider 就是主模型。
+
+        后台任务可以等：遇到 429 限流时按 Retry-After / 长退避重试，不和主聊天抢那三次短重试。
+        """
         parts = self._request_parts(messages, None, 0)
         last_err: Exception | None = None
         for attempt in range(retries):
@@ -90,10 +127,12 @@ class LLMClient:
                 return resp
             except Exception as e:  # noqa: BLE001
                 last_err = e
-                logger.warning("辅助模型调用失败（第 %d 次）: %s", attempt + 1, e,
+                wait = self._rate_limit_wait(e, attempt, patient=True)
+                logger.warning("辅助模型调用失败（第 %d 次）: %s%s", attempt + 1, e,
+                               f" · {wait:.0f}s 后重试" if wait is not None else "",
                                extra=session_extra(session))
                 if attempt < retries - 1:
-                    time.sleep(1.5 * (attempt + 1))
+                    time.sleep(wait if wait is not None else 1.5 * (attempt + 1))
         raise LLMError(f"辅助模型调用重试耗尽: {last_err}")
 
     def _request_parts(self, messages: list, tools, base_len: int | None) -> tuple[int, int, int]:
