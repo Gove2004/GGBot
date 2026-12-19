@@ -77,5 +77,7 @@ const state = {
   scheduleStats: {},
   scheduleLimits: {},
   scheduleLimit: 0,
+  contextArchiving: false,
+  contextArchiveDone: 0,
 };
 

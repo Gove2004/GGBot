@@ -145,6 +145,23 @@
   line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .ctx-prompt { max-height: 38vh; overflow: auto; }
+.ctx-fold { border-top: 1px solid var(--border-soft); padding-top: var(--s-3); }
+.ctx-fold > summary {
+  display: flex; align-items: center; gap: var(--s-2);
+  cursor: pointer; list-style: none; user-select: none;
+}
+.ctx-fold > summary::-webkit-details-marker { display: none; }
+.ctx-fold > summary h3 { margin: 0; }
+.ctx-fold > summary::before,
+.ctx-tool > summary::before {
+  content: ""; width: 5px; height: 5px; flex: 0 0 auto;
+  border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .15s ease;
+}
+.ctx-fold[open] > summary::before,
+.ctx-tool[open] > summary::before { transform: rotate(45deg); }
+.ctx-fold > .ctx-pre, .ctx-fold > .ctx-tools, .ctx-fold > .ctx-empty-inline { margin-top: var(--s-3); }
+.ctx-fold > .ctx-tools { margin-top: var(--s-2); }
 .ctx-kv {
   display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--s-3);
   padding: var(--s-2) 0; border-bottom: 1px solid var(--border-soft);
@@ -158,7 +175,7 @@
 .ctx-tools { display: flex; flex-direction: column; gap: var(--s-2); }
 .ctx-tool { border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--panel-solid); }
 .ctx-tool summary {
-  display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-2) var(--s-3);
+  display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3);
   cursor: pointer; list-style: none;
 }
 .ctx-tool summary::-webkit-details-marker { display: none; }
@@ -478,6 +495,12 @@ tr:hover .row-actions { opacity: 1; }
 .logs-page { padding: 0; display: flex; flex-direction: column; height: calc(100vh - 132px); min-height: 440px; overflow: hidden; }
 .logs-page > .pane-head { padding: var(--s-4) var(--s-5) 0; }
 .logs-page > .list-filter { padding: 0 var(--s-5); margin: var(--s-3) 0; }
+/* 控制台本体自己滚动；之前从旧布局重构时把基础 overflow 丢了，日志页就只能被页面裁掉 */
+.log-wrap {
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  min-height: 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--panel-solid);
+}
 .logs-page .log-wrap { flex: 1; min-height: 0; max-height: none; margin: 0 var(--s-4) var(--s-4); }
 .log-console { display: flex; flex-direction: column; }
 .log-console .empty { padding: 34px 0; text-align: center; color: var(--faint); font-size: var(--fs-2); }
