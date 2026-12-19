@@ -42,7 +42,10 @@ function contextHtml(d) {
         <h2>上下文 <span class="badge on">实时</span></h2>
         <div class="sid-line">${esc(d.ts || "—")} · ${session}</div>
       </div>
-      <div class="head-ops"><button class="btn ghost small" data-action="refresh-context">刷新</button></div>
+      <div class="head-ops">
+        <button class="btn ghost small" data-action="context-archive">并入记忆</button>
+        <button class="btn ghost small" data-action="refresh-context">刷新</button>
+      </div>
     </div>
     <div class="ctx-live-body">
       <div class="detail-stats">
@@ -70,6 +73,27 @@ function contextHtml(d) {
       </div>
     </div>
   </div>`;
+}
+
+/* 并入记忆：把全局游标之后的聊天记录分批提炼进长期记忆。
+   消息本身保留，推进的只有全局游标；条数多时要跑一会儿，中途失败会停在失败处。 */
+async function archiveContextHistory() {
+  const ok = await confirmAction("并入记忆",
+    "把全局游标之后的聊天记录提炼进长期记忆，消息本身保留。条数多时要等一会儿，中途失败会停在失败处。",
+    "开始并入");
+  if (!ok) return;
+  const btn = qs('[data-action="context-archive"]');
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "并入中…"; }
+  try {
+    const r = await api("/api/context/archive", { method: "POST", timeout: 5 * 60 * 1000 });
+    toast(`已并入 ${r.messages || 0} 条消息 → 入队 ${r.queued || 0} 条记忆，游标 #${r.cursor || 0}`, "success");
+    await reloadPage("context");
+    refreshShell();
+  } catch (err) {
+    toast(err.message, "error");
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
 }
 
 function renderContextPage(data) {

@@ -90,6 +90,9 @@ document.addEventListener("click", async (event) => {
     case "refresh-context":
       reloadPage("context");
       break;
+    case "context-archive":
+      archiveContextHistory();
+      break;
     case "session-delete":
       deleteSession(sid);
       break;
