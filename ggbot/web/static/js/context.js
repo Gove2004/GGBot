@@ -97,12 +97,12 @@ function renderContextDetail() {
         <pre class="ctx-pre ctx-prompt">${esc(req.system_prompt || "（无系统提示词）")}</pre>
       </div>
       <div class="modal-section">
-        <h3>日程与状态</h3>
-        ${scheduleHtml}
-      </div>
-      <div class="modal-section">
         <h3>工具 · ${tools.length} 个</h3>
         <div class="ctx-tools">${toolHtml}</div>
+      </div>
+      <div class="modal-section">
+        <h3>日程与状态</h3>
+        ${scheduleHtml}
       </div>
       <div class="modal-section">
         <h3>Messages · ${messages.length} 条（发给模型的原样顺序）</h3>
