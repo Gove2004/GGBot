@@ -201,13 +201,15 @@ assert "#emoji-source" not in js and 'id="emoji-source"' not in html
 emoji_page = html.split('id="page-emojis"', 1)[1].split("</section>", 1)[0]
 assert "内置" not in emoji_page and "收藏" not in emoji_page, "表情页里不能再挂来源分类"
 for needle, why in (("paintEmojiGrid", "浏览"), ("renderEmojis", "页面读数"),
-                    ("method: \"PUT\"", "改描述"),
-                    ("method: \"DELETE\"", "删素材"), ("/api/emojis/import", "上传")):
+                    ("method: \"PUT\"", "改描述"), ("method: \"DELETE\"", "删素材")):
     assert needle in js, f"emojis.js 里少了{why}的接线"
+assert "/api/emojis/import" not in js and "uploadEmoji" not in js, "表情页上传逻辑没删干净"
+assert 'id="emoji-pick"' not in emoji_page and 'id="emoji-file"' not in emoji_page, \
+    "表情页的上传图按钮 / 文件框还在"
 refresh_js = (WEB_DIR / "js" / "refresh.js").read_text(encoding="utf-8")
 assert "renderEmojis(d.emojis)" in refresh_js, "表情页的读没接进页面快照"
 events = (WEB_DIR / "js" / "events.js").read_text(encoding="utf-8")
-assert 'emoji-file' in events and "uploadEmoji" in events, "上传入口没接线"
+assert "emoji-file" not in events and "uploadEmoji" not in events, "上传入口事件没删干净"
 assert "emojis" not in re.search(r"const PAGE_LIVE = \{[^}]*\}", refresh_js).group(0), \
     "表情页吃轮询会把用户正在编辑的描述冲掉"
 # 浏览页不该自己算向量：读走 rows()，只有工具动作与写入才用 items()

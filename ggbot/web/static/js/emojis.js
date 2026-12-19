@@ -7,7 +7,6 @@ function renderEmojis(d) {
   state.emojiItems = d.items || [];
   state.emojiMode = d.mode || "none";
   state.emojiMax = Number(d.max_stickers) || 0;
-  state.emojiMaxBytes = Number(d.max_image_bytes) || 0;
   paintEmojiGrid();
 }
 
@@ -35,7 +34,7 @@ function paintEmojiGrid() {
       <span class="emoji-thumb"><img loading="lazy" src="${esc(it.url)}" alt="${esc(it.desc || it.file)}"></span>
       <span class="emoji-desc">${esc(it.desc || "（无描述）")}</span>
       <span class="emoji-usage">${it.use_count ? `发过 ${it.use_count} 次` : "还没发过"}</span>
-    </button>`).join("") || '<div class="empty">' + (total ? "没有匹配的素材" : "把图片放进 tool/emoji 目录，或点上面的「上传图」") + "</div>";
+    </button>`).join("") || '<div class="empty">' + (total ? "没有匹配的素材" : "把图片放进 tool/emoji 目录") + "</div>";
   renderEmojiDetail();
 }
 
@@ -117,20 +116,6 @@ async function deleteEmoji(file) {
     await api(`/emoji/${emojiUrl(file)}`, { method: "DELETE" });
     state.emojiSel = null;
     toast("已删除", "success");
-    reloadPage("emojis", { force: "1" });
-  } catch (err) { toast(err.message, "error"); }
-}
-
-async function uploadEmoji(file) {
-  if (state.emojiMaxBytes && file.size > state.emojiMaxBytes) {
-    toast(`单张图片不超过 ${Math.round(state.emojiMaxBytes / 1024 / 1024)}MB`, "error");
-    return;
-  }
-  try {
-    // 原始字节直接进 body（没有 multipart 依赖），文件名与描述走查询参数
-    const params = new URLSearchParams({ name: file.name });
-    const out = await api(`/api/emojis/import?${params}`, { method: "POST", body: file });
-    toast(out.note ? `${out.name} ${out.note}` : `已导入 ${out.name}`, "success");
     reloadPage("emojis", { force: "1" });
   } catch (err) { toast(err.message, "error"); }
 }

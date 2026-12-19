@@ -58,7 +58,6 @@ const state = {
   emojiSel: null,
   emojiMode: "",
   emojiMax: 0,
-  emojiMaxBytes: 0,
   loading: {},
   pending: {},
   timers: [],

@@ -159,9 +159,6 @@ document.addEventListener("click", async (event) => {
     case "emoji-view":
       openEmoji(el.dataset.file);
       break;
-    case "emoji-pick":
-      qs("#emoji-file").click();
-      break;
     case "emoji-save-desc":
       saveEmojiDesc(el.dataset.file);
       break;
@@ -284,12 +281,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   qs("#sess-q").addEventListener("input", renderSessions);
   qs("#emoji-q").addEventListener("input", paintEmojiGrid);
-  // 选完就上传，不排队：传完清空，同一张图可以连着试两次
-  qs("#emoji-file").addEventListener("change", (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (file) uploadEmoji(file);
-  });
   qs("#persona-text").addEventListener("input", renderPersonaMeta);
   // 换筛选条件时把载入窗口收回默认，否则会带着上一次「载入更多」的偏移量
   ["#schedule-session", "#schedule-status"].forEach((sel) =>
