@@ -5,7 +5,7 @@
   限制、archive_enabled=false 也照做），消息保留、只推进全局游标
 - 跨会话：G 与 H 的消息在同一条时间线上按批消化，写入记忆时 session_id=None
 - 中途写失败：409，已落地的批次算数，游标停在失败处
-- GET /api/page/context 带 timeline：游标 / 游标之后条数 / 总量 / 窗口；会话页不含系统/全局
+- GET /api/page/context 只返回真实请求上下文快照（无快照时为空）；会话页不含系统/全局
 - DELETE /api/sessions/{sid}/context：只清该会话消息与出站记录，全局游标不动
 - DELETE /api/sessions/{sid}：会话行 + 消息 + 锚点 + 出站 + 该会话任务一起删，长期记忆保留
 - 未知会话 404、未登录 401
@@ -194,7 +194,7 @@ assert r.status_code == 200 and r.json()["messages"] == 5, r.text
 assert len(llm.calls) == before + 1, "游标之后的 5 条一批就够"
 print("[PASS] archive_respects_cursor")
 
-# ---- 6) 上下文页读数：会话页只列真实会话，时间线单独走上下文页 ----
+# ---- 6) 上下文页只读真实请求快照；会话页只列真实会话 ----
 page = client.get("/api/page/sessions").json()
 assert set(page) == {"sessions"}, page
 assert all(s["id"] not in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID) for s in page["sessions"]), page["sessions"][:2]
@@ -205,16 +205,11 @@ for hidden_sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
     assert client.delete(f"/api/sessions/{hidden_sid}").status_code == 404
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404
 ctx = client.get("/api/page/context").json()
-assert set(ctx) == {"sessions", "timeline"}, ctx.keys()
-tl = ctx["timeline"]
-assert tl["cursor"] == storage.get_global_cursor(), tl
-assert tl["total"] == storage.stats()["messages"], tl
-assert tl["unarchived"] == 0, "刚归档完，游标之后应为 0"
-assert tl["window"] == 128 and len(tl["items"]) <= 200, tl
-assert all(m.get("session_id") for m in tl["items"]), tl["items"][:1]
-print("[PASS] timeline_page", "上下文页给齐游标 / 游标之后 / 总量 / 窗口，会话页不含系统/全局")
+assert set(ctx) == {"context"}, ctx.keys()
+assert ctx["context"] == {"requests": [], "selected": None, "total": 0}, ctx
+print("[PASS] context_page", "无请求快照时上下文页为空，会话页不含系统/全局")
 
-# ---- 6b) 往更早翻：会话详情与全局时间线都按 before_id 分段，顺序不乱 ----
+# ---- 6b) 往更早翻：会话详情按 before_id 分段，顺序不乱 ----
 d1 = client.get(f"/api/sessions/{G}/messages", params={"limit": 15}).json()
 assert len(d1["messages"]) == 15 and d1["total"] == 70, d1["total"]
 d2 = client.get(f"/api/sessions/{G}/messages",
@@ -222,13 +217,7 @@ d2 = client.get(f"/api/sessions/{G}/messages",
 ids = [m["id"] for m in d2["messages"] + d1["messages"]]
 assert len(d2["messages"]) == 15 and ids == sorted(ids) and len(set(ids)) == 30, ids
 assert d2["messages"][-1]["id"] < d1["messages"][0]["id"], "before_id 取的是更早的一段"
-p1 = client.get("/api/page/context", params={"limit": 20}).json()["timeline"]
-assert len(p1["items"]) == 20 and p1["has_more"] is True, p1
-p2 = client.get("/api/page/context",
-                params={"limit": 20, "before_id": p1["items"][0]["id"]}).json()["timeline"]
-assert len(p2["items"]) == 20 and p2["oldest"] < p1["oldest"], (p1["oldest"], p2["oldest"])
-assert p2["items"][-1]["id"] < p1["items"][0]["id"], "全局时间线没有真的往更早翻"
-print("[PASS] message_paging", "会话详情与全局时间线都能按 before_id 载入更早")
+print("[PASS] message_paging", "会话详情能按 before_id 载入更早")
 
 # ---- 7) 清空单个会话：只删该会话消息与出站，全局游标不动 ----
 cursor_before = storage.get_global_cursor()

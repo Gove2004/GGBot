@@ -102,11 +102,11 @@ document.addEventListener("click", async (event) => {
     case "session-back":
       backToSessions();
       break;
-    case "context-more":
-      loadOlderContext();
+    case "context-view":
+      contextView(id);
       break;
-    case "context-archive":
-      archiveContext();
+    case "refresh-context":
+      reloadPage("context");
       break;
     case "session-delete":
       deleteSession(sid);
@@ -199,30 +199,12 @@ document.addEventListener("error", (event) => {
   if (box) box.classList.add("broken");
 }, true);
 
-/* 上下文的筛选控件由 JS 动态画出来，用委托挂在 document 上 */
-let contextQTimer = null;
-document.addEventListener("input", (event) => {
-  if (event.target.id !== "context-q") return;
-  state.contextFilter.q = event.target.value.trim();
-  clearTimeout(contextQTimer);
-  contextQTimer = setTimeout(() => {
-    state.contextSeq += 1;  // 输入变了：在飞的「载入更早」按旧口径返回也不认
-    reloadPage("context");
-  }, 350);
-});
+/* 上下文页的筛选控件已移除，列表点击走 data-action="context-view" */
 
 document.addEventListener("change", (event) => {
   if (event.target.id === "tool-cats") {
     state.toolCat = event.target.value;
     renderTools();
-    return;
-  }
-  if (event.target.id === "context-session") {
-    setContextFilter({ session_id: event.target.value });
-    return;
-  }
-  if (event.target.id === "context-role") {
-    setContextFilter({ role: event.target.value });
     return;
   }
   const actorSel = event.target.closest("select[data-actor-level]");

@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,6 +31,7 @@ sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from ggbot.core.auth import Permissions  # noqa: E402
+from ggbot.core.presence.context import ContextBuilder  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.llm.memory import MemoryStore  # noqa: E402
 from ggbot.web import server  # noqa: E402
@@ -145,7 +147,7 @@ print("[PASS] empty_token_bind_guard")
 
 assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 
-# ---- 2c) 时间线筛选 + 附件视图：口径一致、翻页不串、local_path 不出服务端 ----
+# ---- 2c) 上下文页读的是真实请求快照（系统提示词/工具/日程/消息），不是所有历史消息 ----
 SID_A = "group:AAAABBBB11112222"
 SID_B = "c2c:CCCC22222222"
 storage.get_or_create_session(SID_B, "c2c")
@@ -159,32 +161,35 @@ storage.add_message(SID_A, "user", "u1", "apple 你好", sender_name="小明",
 storage.add_message(SID_A, "assistant", "bot", "banana reply")
 storage.add_message(SID_B, "user", "u2", "cherry private", sender_name="小红")
 
-tl = client.get("/api/page/context", params={"q": "apple"}).json()["timeline"]
-assert tl["total"] == 1 and len(tl["items"]) == 1, tl
-att = tl["items"][0]["attachments"][0]
-assert att["kind"] == "图片" and att["url"].startswith("/media/"), att
-assert "local_path" not in att, "附件把服务端路径带出去了"
+presence.context = ContextBuilder(cfg, storage, SimpleNamespace(estimate_messages_tokens=lambda ms: 0))
+rid_msg = presence.context.record_request(
+    SID_A,
+    [{"role": "system", "content": "人设"},
+     {"role": "assistant", "content": "banana reply"},
+     {"role": "user", "content": "你收到了一条新消息\napple 你好"}],
+    tools=[{"type": "function", "function": {
+        "name": "send_text", "description": "发送正文", "parameters": {"type": "object"}}}],
+    base_len=2, tokens=123, life="【当前状态】今天下午写代码")
+rid_sched = presence.context.record_request(
+    SID_B,
+    [{"role": "system", "content": "人设"},
+     {"role": "user", "content": "【日程到点】提醒喝水"}],
+    tools=[], schedule={"id": 9, "due_ts": int(time.time()),
+                        "content": "提醒喝水", "action": "叫小红喝水"},
+    base_len=1, tokens=45)
 
-tl = client.get("/api/page/context", params={"role": "assistant"}).json()["timeline"]
-assert tl["total"] == 1 and tl["items"][0]["content"] == "banana reply", tl
-tl = client.get("/api/page/context", params={"session_id": SID_B}).json()["timeline"]
-assert tl["total"] == 1 and tl["items"][0]["content"] == "cherry private", tl
+ctx = client.get("/api/page/context").json()["context"]
+assert set(ctx) == {"requests", "selected", "total"}, ctx.keys()
+assert ctx["total"] == 2 and [r["id"] for r in ctx["requests"]] == [rid_sched, rid_msg], ctx
+assert ctx["selected"]["id"] == rid_sched and ctx["selected"]["kind"] == "schedule", ctx["selected"]
+assert ctx["selected"]["schedule"]["content"] == "提醒喝水", ctx["selected"]["schedule"]
 
-page1 = client.get("/api/page/context", params={"limit": 2}).json()["timeline"]
-assert page1["total"] == 3 and page1["has_more"] is True, page1
-page2 = client.get("/api/page/context", params={
-    "limit": 2, "before_id": page1["items"][0]["id"]}).json()["timeline"]
-assert page2["total"] == 3 and len(page2["items"]) == 1 and page2["has_more"] is False, page2
-assert {m["id"] for m in page1["items"] + page2["items"]} == {m["id"] for m in
-       storage.get_recent_messages(SID_A, 10) + storage.get_recent_messages(SID_B, 10)}
-
-# 带筛选翻页：total / has_more 与首屏同一口径，第二页不串进机器人消息
-f1 = client.get("/api/page/context", params={"role": "user", "limit": 1}).json()["timeline"]
-assert f1["total"] == 2 and len(f1["items"]) == 1 and f1["has_more"] is True, f1
-f2 = client.get("/api/page/context", params={
-    "role": "user", "limit": 1, "before_id": f1["items"][0]["id"]}).json()["timeline"]
-assert f2["total"] == 2 and len(f2["items"]) == 1 and f2["has_more"] is False, f2
-assert f1["items"][0]["role"] == f2["items"][0]["role"] == "user"
+sel = client.get("/api/page/context", params={"rid": rid_msg}).json()["context"]["selected"]
+assert sel["id"] == rid_msg and sel["kind"] == "message", sel
+assert sel["system_prompt"] == "人设" and sel["messages"][0]["content"] == "人设", sel
+assert sel["life"].startswith("【当前状态】") and sel["tokens"] == 123, sel
+assert sel["tools"][0]["name"] == "send_text" and sel["tools"][0]["description"] == "发送正文", sel
+assert client.get("/api/page/context", params={"rid": 99999}).json()["context"]["selected"] is None
 
 # 会话页只列真实会话：系统与全局都不出现在列表里
 sessions = client.get("/api/page/sessions").json()["sessions"]
@@ -192,11 +197,15 @@ assert all(s["id"] not in ("global:timeline", "system:0000") for s in sessions),
 assert {SID_A, SID_B} <= {s["id"] for s in sessions}, sessions
 detail = client.get(f"/api/sessions/{SID_A}/messages").json()["messages"]
 assert any(m["attachments"] and m["attachments"][0]["url"].startswith("/media/")
-           for m in detail), detail
+           and "local_path" not in m["attachments"][0] for m in detail), detail
 for hidden_sid in ("global:timeline", "system:0000"):
     assert client.get(f"/api/sessions/{hidden_sid}/messages").status_code == 404, hidden_sid
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404, hidden_sid
-print("[PASS] context timeline filter + attachment view + paging + hidden sessions")
+context_js = read_js("context.js")
+assert "timeline" not in context_js and "context-archive" not in context_js, "上下文页还残留时间线/归档界面"
+events_js = read_js("events.js")
+assert "context-archive" not in events_js and "context-more" not in events_js, "事件表还残留旧上下文动作"
+print("[PASS] context request snapshot (system/tools/schedule/life/messages) + hidden sessions")
 
 # ---- 3) 未知页 404：拼错的页名要响，不能静默给一张空页 ----
 r = client.get("/api/page/nope")

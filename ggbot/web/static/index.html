@@ -315,10 +315,19 @@
         </div>
       </section>
 
-      <!-- 上下文：跨会话合并的全局历史 -->
+      <!-- 上下文：发给模型的完整请求（系统提示词 / 工具 / 日程与状态 / messages） -->
       <section id="page-context" class="page hidden">
-        <div id="context-detail" class="card context-card">
-          <div class="detail-empty">加载中…</div>
+        <div class="master-detail" data-ws="context">
+          <aside class="card list-pane">
+            <div class="pane-head">
+              <div><h2>请求上下文</h2><p class="card-sub" id="context-sub">每次发给模型的完整请求</p></div>
+              <div class="head-ops"><button class="btn ghost small" data-action="refresh-context">刷新</button></div>
+            </div>
+            <div id="context-list" class="ws-list"><div class="empty">加载中…</div></div>
+          </aside>
+          <div class="card detail-pane" id="context-detail">
+            <div class="detail-empty"><p>选择一次请求查看发给模型的上下文</p></div>
+          </div>
         </div>
       </section>
 

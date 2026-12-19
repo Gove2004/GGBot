@@ -120,10 +120,44 @@
 .mini-meta { display: flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-1); }
 .mini-text { margin-top: var(--s-1); color: var(--ink-body); font-size: var(--fs-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 全局时间线：一条跨会话合并的历史，正文允许换行，别像仪表盘那 8 条只给一行预览 */
-.timeline-list { display: flex; flex-direction: column; }
-.timeline-item { align-items: flex-start; }
-.timeline-text { white-space: pre-wrap; word-break: break-word; overflow: visible; }
+/* 请求上下文详情：系统提示词 / 日程与状态 / 工具 / messages */
+.ctx-list-preview { white-space: nowrap; }
+.ctx-pre {
+  margin: 0; padding: var(--s-3); border-radius: var(--radius-sm);
+  background: var(--recess); border: 1px solid var(--border-soft);
+  color: var(--ink-body); font-family: var(--mono); font-size: var(--fs-2);
+  line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ctx-prompt { max-height: 38vh; overflow: auto; }
+.ctx-kv {
+  display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--s-3);
+  padding: var(--s-2) 0; border-bottom: 1px solid var(--border-soft);
+  font-size: var(--fs-3);
+}
+.ctx-kv:last-of-type { border-bottom: 0; }
+.ctx-kv span { color: var(--muted); font-size: var(--fs-2); }
+.ctx-kv b { font-weight: 500; color: var(--ink-strong); overflow-wrap: anywhere; }
+.ctx-subhead { margin: var(--s-3) 0 var(--s-2); color: var(--muted); font-size: var(--fs-2); }
+.ctx-empty-inline { margin: 0; color: var(--faint); font-size: var(--fs-2); }
+.ctx-tools { display: flex; flex-direction: column; gap: var(--s-2); }
+.ctx-tool { border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--panel-solid); }
+.ctx-tool summary {
+  display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-2) var(--s-3);
+  cursor: pointer; list-style: none;
+}
+.ctx-tool summary::-webkit-details-marker { display: none; }
+.ctx-tool summary code { color: var(--ink-live); font-family: var(--mono); font-size: var(--fs-2); font-weight: 600; }
+.ctx-tool summary span { color: var(--muted); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-tool .ctx-pre { margin: 0 var(--s-3) var(--s-3); max-height: 260px; overflow: auto; }
+.ctx-messages { display: flex; flex-direction: column; gap: var(--s-2); }
+.ctx-msg { border: 1px solid var(--border-soft); border-left: 2px solid var(--idle); border-radius: var(--radius-sm); background: var(--panel-solid); }
+.ctx-msg.ctx-role-system { border-left-color: var(--info); }
+.ctx-msg.ctx-role-assistant { border-left-color: var(--live); }
+.ctx-msg.ctx-role-user { border-left-color: var(--amber); }
+.ctx-msg-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3) 0; }
+.ctx-role { color: var(--muted); font-family: var(--mono); font-size: var(--fs-1); }
+.ctx-tool-id { color: var(--faint); font-family: var(--mono); font-size: var(--fs-1); }
+.ctx-msg .ctx-pre { margin: var(--s-2); background: transparent; border: 0; padding: 0; }
 
 /* ================= 会话主从布局 ================= */
 .master-detail .card { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -198,13 +232,6 @@
 .detail-scroll .chat-list .empty { padding: 18px 0; text-align: center; color: var(--faint); font-size: var(--fs-2); }
 /* 「载入更早」固定在列表顶部，和已载入条数同排 */
 .msg-more { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
-/* 时间线筛选栏：关键词吃剩余宽度，两个下拉固定宽 */
-.timeline-filter {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2);
-  padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--border-soft);
-}
-.timeline-filter .search-input { flex: 1 1 220px; min-width: 0; }
-.timeline-filter .sel { flex: 0 0 150px; }
 
 /* ================= 表情包 ================= */
 .emoji-wrap { max-height: calc(100vh - 270px); overflow-y: auto; padding: 2px 4px 4px 2px; }
@@ -706,13 +733,8 @@ tr:hover .row-actions { opacity: 1; }
 }
 /* 会话是唯一内容比列表重要的数据页：会话列表只做导航，时间线/原始消息吃剩余宽度。 */
 #page-sessions .master-detail { --list-w: clamp(300px, 26vw, 360px); }
-/* 上下文是整页时间线，直接占满一张卡；不给列表让位 */
-#page-context .context-card {
-  display: flex; flex-direction: column;
-  height: calc(100vh - 132px); min-height: 440px;
-  padding: 0; overflow: hidden;
-}
-#page-context .context-card > .detail-empty { flex: 1; }
+/* 上下文页：左边是最近请求列表，右边是完整请求上下文 */
+#page-context .master-detail { --list-w: clamp(280px, 24vw, 340px); }
 #page-memory .master-detail,
 #page-schedule .master-detail { --detail-w: clamp(300px, 30vw, 460px); }
 #page-logs .master-detail { --detail-w: clamp(300px, 28vw, 440px); }

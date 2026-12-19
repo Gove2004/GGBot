@@ -705,11 +705,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   （`DELETE /api/sessions/{sid}/context`）与 CLI `clear` 都走 `storage.clear_session_context`，连该会话的锚点与出站记录一起删，
   但不动 `meta.global_cursor`（全局时间线里别的会话还在，游标不属于单个会话）。
 - **面板定位是浏览监控与配置运维，不是上传添加（2026-12-19）**：用户明确「Web 界面更多是浏览监控而不是上传添加」。已移除表情包「上传图」、用户页「添加成员」、记忆页「新增」；保留配置保存、已有条目编辑/删除、清理、合并相似、等级与工具门槛、QQ 扫码绑定等运维操作。后端导入/新增接口保留给模型、归档与 CLI/API，但面板界面不再提供对应录入入口。
-- **面板拆出独立的「上下文」页（2026-12-19）**：侧栏「对话」下为 会话 / 上下文 / 日程；「会话」页只列真实会话，系统会话与全局聚合视图不再出现也不能通过会话接口读取；跨会话时间线、筛选、翻页与「整理进记忆」搬到整页 `context`（`/api/page/context`，前端 `context.js`），`sessions` 页只返回 `sessions`。
-  → 以前会话页右侧默认画 `timeline`（items / cursor / unarchived / total / window），点某个会话才切到原始消息与最近出站；现在上下文是独立内容页，会话页只负责具体会话。
-  面板把「转为记忆」换成全局的「整理进记忆」`POST /api/context/archive` → `HistoryArchiver.archive_all_global`。
+- **面板拆出独立的「上下文」页（2026-12-19，当天二次修正为请求上下文）**：侧栏「对话」下为 会话 / 上下文 / 日程；「会话」页只列真实会话，系统会话与全局聚合视图不再出现也不能通过会话接口读取；`sessions` 页只返回 `sessions`。
+  → 用户纠正「上下文就是上下文，不是所有历史消息，还包括日程驱动和系统提示词 + 工具，就是请求里面那个上下文」：上下文页不再是跨会话历史时间线，改为展示**每次真实发给模型的请求快照**——`TurnDecider._agent_loop` 在 `context.assemble()` 后调用 `ContextBuilder.record_request(...)`，把系统提示词、工具 schema（来自 `executor.schemas()`）、日程/当前状态注入（`schedule` / `life`）、完整 messages 与估算 tokens 记进内存环（`REQUEST_HISTORY = 20`，不落库、重启清空）；`/api/page/context` 返回 `{requests, selected, total}`，前端 `context.js` 左栏列最近请求并标「消息驱动 / 日程驱动」，右栏按「系统提示词 → 日程与状态 → 工具 → Messages」展示，可点选切换（`rid` 参数）。旧的全局时间线筛选、载入更早、「整理进记忆」按钮从界面移除；后端 `POST /api/context/archive`（`HistoryArchiver.archive_all_global`）只保留给接口/CLI。
   → 全局归档与满窗归档**同一条**提炼/写入路径，只是不受 `archive_overflow_messages` 限制，一直分批消化到
-  `last_message_id_global` 为止；**消息保留、只推进 `meta.global_cursor`**（面板还要展示时间线，清消息是另一个动作）。
+  `last_message_id_global` 为止；**消息保留、只推进 `meta.global_cursor`**（历史仍留在库里，会话页可以翻看）。
   失败必须停在原地并回 409、游标不动：游标飞了等于「记忆没写成、历史却不再进上下文」，比留下重复更糟。
   手动这一键不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[GLOBAL_KEY]`，免得满窗那条后台路径同时推游标。
   会话详情只剩「清空消息」`DELETE /api/sessions/{sid}/context`（只删该会话，全局游标与其它会话不动）与
@@ -717,7 +716,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   **长期记忆保留**（记忆是跨会话资产，要清走记忆页）。任务必须一起删——它到点照着 session_id 找目标，
   会话没了还留着就是往刚删掉的会话里发话，而下一条消息又会把会话建回来。
 - **「消息流」页换成「表情包」浏览页，`/api/messages` 也一起删了。** 消息流和会话详情读的是同一张 `messages` 表，
-  跨会话那份没人翻（要看历史就进「上下文」看全局时间线或进「会话」点具体会话看原始记录）；仪表盘曾短暂用过 `PAGES["dash"]` 的 `recent`，
+  跨会话那份没人翻（要看发了什么请求去「上下文」看请求上下文，要看聊天历史进「会话」点具体会话看原始记录）；仪表盘曾短暂用过 `PAGES["dash"]` 的 `recent`，
   后来这个模块也撤了，`PAGES["dash"]` 只留会话清单
   → 删页面却留接口，接口就成了没人认领的第二真相；`renderDashRecent()` 已经随「最近消息」模块一起删掉，
   仪表盘那张「查看全部」按钮也改成跳「会话」，别留一个指向不存在页面的 `data-page`。

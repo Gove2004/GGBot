@@ -1,159 +1,135 @@
 "use strict";
 
-/* 上下文时间线一次拉多少条；「载入更早」按 before_id 往前翻 */
-const CONTEXT_MSG_PAGE = 200;
+/* 上下文页画的是「发给模型的这次请求」：系统提示词 + 工具 + 日程/状态注入 + messages，
+   不是所有历史消息（消息记录在会话页，跨会话归档走 CLI / 接口）。 */
 
-/* 时间线筛选：关键词 / 会话 / 角色。条件保存在 state，控件在每次重画后按 state 回填，
- * 所以翻页、刷新都不会丢掉当前筛选。 */
-function contextFilterHtml() {
-  const f = state.contextFilter || {};
-  const opts = state.sessions.map((s) =>
-    `<option value="${esc(s.id)}"${s.id === f.session_id ? " selected" : ""}>${esc(s.label || labelFromKey(s.id))}</option>`
-  ).join("");
-  const roleOpt = (v, label) =>
-    `<option value="${v}"${(f.role || "") === v ? " selected" : ""}>${label}</option>`;
-  return `<div class="timeline-filter">
-    <input id="context-q" class="input search-input" placeholder="搜索消息 / 昵称…" value="${esc(f.q || "")}">
-    <select id="context-session" class="sel small-input"><option value="">全部会话</option>${opts}</select>
-    <select id="context-role" class="sel small-input">${roleOpt("", "全部角色")}${roleOpt("user", "用户")}${roleOpt("assistant", "机器人")}</select>
+function contextKindBadge(kind) {
+  return kind === "schedule"
+    ? '<span class="badge warn">日程驱动</span>'
+    : '<span class="badge gray">消息驱动</span>';
+}
+
+function contextListPreview(text) {
+  return String(text || "").replace(/\s+/g, " ").trim() || "（空白）";
+}
+
+function renderContextList() {
+  const body = qs("#context-list");
+  if (!body) return;
+  const d = state.context || {};
+  const rows = d.requests || [];
+  const sub = qs("#context-sub");
+  if (sub) sub.textContent = rows.length ? `最近 ${d.total || rows.length} 次真实请求` : "每次发给模型的完整请求";
+  body.innerHTML = rows.length ? rows.map((r) => `<button class="ws-item${r.id === state.contextSel ? " active" : ""}" data-action="context-view" data-id="${esc(r.id)}">
+    <span class="ws-item-title">${sessChip(r.session_id, "tiny")}${contextKindBadge(r.kind)}</span>
+    <span class="ws-item-sub">${esc(r.ts)} · ${esc(r.session || r.session_id)}</span>
+    <span class="ws-item-sub">${Number(r.message_count) || 0} 条消息 · ${Number(r.tool_count) || 0} 个工具 · ~${Number(r.tokens) || 0} tokens</span>
+    <span class="ws-item-sub ctx-list-preview">${esc(contextListPreview(r.preview))}</span>
+  </button>`).join("") : '<div class="empty">还没有发过模型请求，下一次对话或日程触发后会出现在这里</div>';
+}
+
+function contextMessageHtml(m, idx, total) {
+  const role = String(m.role || "");
+  const tags = [];
+  if (idx === 0 && role === "system") tags.push('<span class="badge gray">系统提示词</span>');
+  if (idx === total - 1 && role === "user") tags.push('<span class="badge on">本轮输入</span>');
+  let body = String(m.content || "");
+  if (m.tool_calls) body += (body ? "\n" : "") + JSON.stringify(m.tool_calls, null, 2);
+  const toolId = m.tool_call_id ? `<span class="ctx-tool-id">${esc(m.tool_call_id)}</span>` : "";
+  return `<div class="ctx-msg ctx-role-${esc(role)}">
+    <div class="ctx-msg-head"><span class="ctx-role">#${idx + 1} ${esc(role)}</span>${tags.join("")}${toolId}</div>
+    <pre class="ctx-pre">${esc(body)}</pre>
   </div>`;
 }
 
-function contextQuery(extra) {
-  const f = state.contextFilter || {};
-  const p = new URLSearchParams(extra || {});
-  if (f.q) p.set("q", f.q);
-  if (f.session_id) p.set("session_id", f.session_id);
-  if (f.role) p.set("role", f.role);
-  return p.toString();
-}
-
-function setContextFilter(patch) {
-  state.contextFilter = Object.assign({}, state.contextFilter, patch);
-  state.contextSeq += 1;  // 作废还在路上的「载入更早」，别把旧口径拼进来
-  reloadPage("context");
-}
-
-/* 上下文：跨会话合并的时间线，这里画的就是模型真正看到的那份历史。
-   游标之后的条数就是还没提炼进记忆的那一段；「整理进记忆」只推游标，不删消息。 */
-function renderContextPage(timeline) {
-  state.context = timeline || {};
-  renderContextTimeline();
-}
-
-/* keep 不为空时按「新增内容在顶部」保持视口：scrollTop 跟着长出来的高度往下挪 */
-function renderContextTimeline(keep) {
+function renderContextDetail() {
   const pane = qs("#context-detail");
   if (!pane) return;
-  // 筛选输入框在重画范围内：先记住焦点与光标，画完再放回去
-  const active = document.activeElement;
-  const focusId = active && pane.contains(active) ? active.id : "";
-  const selStart = active && active.selectionStart;
-  const selEnd = active && active.selectionEnd;
-  const t = state.context || {};
-  const items = t.items || [];
-  const cursor = Number(t.cursor || 0);
-  const unarchived = Number(t.unarchived || 0);
-  const total = Number(t.total || 0);
-  const windowSize = Number(t.window || 0);
-  const hasMore = !!t.has_more;
-  const rows = items.map((m) => `<div class="mini-item timeline-item">
-      <span class="mini-role ${m.role === "assistant" ? "assistant" : ""}"></span>
-      <div class="mini-main">
-        <div class="mini-meta">
-          <span>${sessChip(m.session_id, "tiny")}</span>
-          <span>${senderCell(m)}</span>
-          <span>${esc(fmtTs(m.ts))}</span>${msgFlag(m)}
-        </div>
-        <div class="mini-text timeline-text">${msgText(m)}${attachHtml(m)}</div>
-      </div>
-    </div>`).join("");
+  const d = state.context || {};
+  const req = d.selected;
+  if (!req) {
+    const empty = (d.requests || []).length ? "选择一次请求查看发给模型的上下文"
+      : "还没有发过模型请求，等待下一次对话或日程触发";
+    pane.innerHTML = `<div class="detail-empty"><p>${esc(empty)}</p></div>`;
+    return;
+  }
+  const tools = req.tools || [];
+  const messages = req.messages || [];
+  const schedule = req.schedule;
+  const baseLen = Math.max(0, Number(req.base_len) || 0);
+  const history = Math.max(0, baseLen - 1);
+  const toolHtml = tools.length ? tools.map((t) => `<details class="ctx-tool">
+      <summary><code>${esc(t.name)}</code><span>${esc(contextListPreview(t.description))}</span></summary>
+      <pre class="ctx-pre">${esc(JSON.stringify(t.parameters || {}, null, 2))}</pre>
+    </details>`).join("") : '<p class="ctx-empty-inline">本次请求没有下发工具</p>';
+  const scheduleParts = [];
+  if (schedule) {
+    scheduleParts.push(`<div class="ctx-kv"><span>日程</span><b>#${esc(schedule.id)} · ${esc(schedule.due || "—")}</b></div>
+      <div class="ctx-kv"><span>正文</span><b>${esc(schedule.content || "—")}</b></div>
+      ${schedule.action && schedule.action !== schedule.content
+        ? `<div class="ctx-kv"><span>要做的事</span><b>${esc(schedule.action)}</b></div>` : ""}`);
+  }
+  if (req.life) {
+    scheduleParts.push(`<div class="ctx-subhead">当前状态（日程块注入）</div><pre class="ctx-pre">${esc(req.life)}</pre>`);
+  }
+  const scheduleHtml = scheduleParts.length ? scheduleParts.join("")
+    : '<p class="ctx-empty-inline">本次请求没有注入日程或当前状态块</p>';
   pane.innerHTML = `<div class="detail-inner">
     <div class="detail-head">
       <div>
-        <div class="detail-title">上下文 <span class="badge gray">全局时间线</span></div>
-        <div class="sid-line">历史按全局游标合并，所有会话共用这一条</div>
+        <div class="detail-title">请求上下文 ${contextKindBadge(req.kind)}</div>
+        <div class="sid-line">${esc(req.ts)} · ${sessChip(req.session_id, "tiny")} ${esc(req.session || req.session_id)}</div>
       </div>
       <div class="row-actions">
-        <button class="btn ghost small" data-action="context-archive">整理进记忆</button>
+        <button class="btn ghost small mobile-only" data-action="ws-back">返回列表</button>
       </div>
     </div>
-    ${contextFilterHtml()}
     <div class="detail-stats">
-      <span class="stat-chip">游标 <b>#${cursor}</b></span>
-      <span class="stat-chip">游标之后 <b>${unarchived}</b></span>
-      <span class="stat-chip">历史窗口 <b>${windowSize}</b></span>
-      <span class="stat-chip">消息总数 <b>${total}</b></span>
+      <span class="stat-chip">消息 <b>${messages.length}</b></span>
+      <span class="stat-chip">历史 <b>${history}</b></span>
+      <span class="stat-chip">本轮 <b>1</b></span>
+      <span class="stat-chip">工具 <b>${tools.length}</b></span>
+      <span class="stat-chip">估算 <b>${Number(req.tokens) || 0}</b> tokens</span>
     </div>
     <div class="detail-scroll">
-      <div class="modal-section"><h3>${hasMore ? "已载入" : "最近"} ${items.length} 条（共 ${total} 条）</h3>
-        ${hasMore ? msgMoreHtml("context-more", items.length, total) : ""}
-        <div class="timeline-list">${rows || '<div class="empty">暂无消息</div>'}</div>
+      <div class="modal-section">
+        <h3>系统提示词 · ${String(req.system_prompt || "").length} 字</h3>
+        <pre class="ctx-pre ctx-prompt">${esc(req.system_prompt || "（无系统提示词）")}</pre>
+      </div>
+      <div class="modal-section">
+        <h3>日程与状态</h3>
+        ${scheduleHtml}
+      </div>
+      <div class="modal-section">
+        <h3>工具 · ${tools.length} 个</h3>
+        <div class="ctx-tools">${toolHtml}</div>
+      </div>
+      <div class="modal-section">
+        <h3>Messages · ${messages.length} 条（发给模型的原样顺序）</h3>
+        <div class="ctx-messages">${messages.map((m, i) => contextMessageHtml(m, i, messages.length)).join("") || '<div class="empty">无消息</div>'}</div>
       </div>
     </div>
   </div>`;
   const scroll = qs(".detail-scroll", pane);
-  if (scroll) {
-    if (keep) scroll.scrollTop = keep.top + (scroll.scrollHeight - keep.height);
-    else scroll.scrollTop = scroll.scrollHeight;
-  }
-  if (focusId) {
-    const back = document.getElementById(focusId);
-    if (back) {
-      back.focus();
-      if (selStart != null && back.setSelectionRange) back.setSelectionRange(selStart, selEnd);
-    }
-  }
+  if (scroll) scroll.scrollTop = 0;
 }
 
-/* 上下文往更早翻一页：只把更早的那段拼到已有 items 前面。
-   发请求前领一个序号；回来时序号变了（筛选/重载/另一次翻页）就丢弃，避免重复拼接。 */
-async function loadOlderContext() {
-  const t = state.context || {};
-  const items = t.items || [];
-  if (!items.length) return;
-  const seq = ++state.contextSeq;
-  const btn = qs('[data-action="context-more"]');
-  if (btn) { btn.disabled = true; btn.textContent = "载入中…"; }
-  try {
-    const d = await api(`/api/page/context?${contextQuery({
-      before_id: items[0].id, limit: CONTEXT_MSG_PAGE })}`);
-    if (seq !== state.contextSeq) return;
-    const tl = d.timeline || {};
-    const older = tl.items || [];
-    const pane = qs("#context-detail");
-    const scroll = pane ? qs(".detail-scroll", pane) : null;
-    const keep = scroll ? { top: scroll.scrollTop, height: scroll.scrollHeight } : null;
-    if (older.length) {
-      t.items = older.concat(items);
-      t.total = Number(tl.total || t.total) || t.total;
-    }
-    t.has_more = older.length ? !!tl.has_more : false;
-    renderContextTimeline(keep);
-  } catch (err) {
-    if (seq !== state.contextSeq) return;
-    toast(err.message, "error");
-    if (btn) { btn.disabled = false; btn.textContent = "载入更早"; }
-  }
+function renderContextPage(data) {
+  state.context = data || {};
+  state.contextSel = data && data.selected ? data.selected.id : null;
+  renderContextList();
+  renderContextDetail();
 }
 
-/* 整理进记忆：把游标之后的全部历史提炼进长期记忆。
-   消息保留（上下文照常看得到），推进的只有全局游标；条数多时要跑几十秒。 */
-async function archiveContext() {
-  const ok = await confirmAction("整理进记忆",
-    "把全局游标之后的全部历史提炼进长期记忆，消息本身保留。条数多时要等一会儿，中途失败会停在失败处。",
-    "开始整理");
-  if (!ok) return;
-  const btn = qs('[data-action="context-archive"]');
-  const label = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "整理中…"; }
-  try {
-    const r = await api("/api/context/archive", { method: "POST", timeout: 5 * 60 * 1000 });
-    toast(`${r.messages || 0} 条消息 → 记忆队列入队 ${r.queued || 0} 条，游标 #${r.cursor || 0}`, "success");
-    await reloadPage("context");
-    refreshShell();
-  } catch (err) {
-    toast(err.message, "error");
-    if (btn) { btn.disabled = false; btn.textContent = label; }
-  }
+async function contextView(id) {
+  state.contextSel = Number(id) || id;
+  await reloadPage("context", { rid: id });
+  wsShow("context");
+}
+
+if (typeof WS_BACK === "object") {
+  WS_BACK.context = () => {
+    state.contextSel = null;
+    renderContextList();
+  };
 }

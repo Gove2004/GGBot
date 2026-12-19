@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -29,6 +30,8 @@ logger = logging.getLogger("ggbot.presence")
 
 # 当前会话被别群消息挤到时间线中间时，尾部重复最近多少条做衔接
 TAIL_REPEAT_LIMIT = 12
+# 面板「上下文」页保留最近多少次真实请求的快照（内存环）
+REQUEST_HISTORY = 20
 
 
 def sender_label(m: dict) -> str:
@@ -147,6 +150,8 @@ class Assembled:
     base_len: int  # 属于「静态前缀 + 历史」的条数，其余算本轮新增（LLM 侧按它算缓存增量）
     window: list[dict]
     overflow_before_id: int | None = None  # 窗口满：这一段最旧的历史该交给归档了
+    tokens: int = 0
+    life: str = ""  # 本轮实际注入的当前状态（日程块）文本；没有注入为空
 
 
 class ContextBuilder:
@@ -157,6 +162,10 @@ class ContextBuilder:
         # 日程块只在第一次注入时落一条系统会话记录，之后的请求直接跳过。
         self._life_seen: set[str] = set()
         self._life_lock = threading.Lock()
+        # 面板「上下文」页读的是真实请求快照，不是所有历史消息。
+        self._requests: deque[dict] = deque(maxlen=REQUEST_HISTORY)
+        self._request_seq = 0
+        self._request_lock = threading.Lock()
 
     # ---------- 配置现读 ----------
 
@@ -292,4 +301,79 @@ class ContextBuilder:
                      len(display), self.history_limit, total, self.budget_tokens,
                      extra={"session": session_label(sid)})
         return Assembled(messages=messages, base_len=len(messages) - 1, window=display,
-                         overflow_before_id=before_id)
+                         overflow_before_id=before_id, tokens=int(total or 0), life=life)
+
+    # ---------- 请求快照（面板上下文页） ----------
+
+    def record_request(self, sid: str, messages: list[dict], *, tools: list[dict] | None = None,
+                       schedule: dict | None = None, base_len: int = 0, tokens: int = 0,
+                       life: str = "") -> int:
+        """记下一次真实发给模型的上下文：系统提示词、工具清单、日程/状态注入与 messages。
+
+        只保存在内存环里供面板浏览，不落库；重启后从下一次请求重新积累。
+        """
+        tool_rows = []
+        for schema in tools or []:
+            fn = (schema or {}).get("function") or schema or {}
+            tool_rows.append({
+                "name": str(fn.get("name") or ""),
+                "description": str(fn.get("description") or ""),
+                "parameters": fn.get("parameters") or {},
+            })
+        schedule_row = None
+        if schedule:
+            due_ts = schedule.get("due_ts")
+            try:
+                due = datetime.fromtimestamp(int(due_ts)).strftime("%Y-%m-%d %H:%M") if due_ts else ""
+            except (TypeError, ValueError, OSError):
+                due = ""
+            schedule_row = {
+                "id": schedule.get("id"),
+                "due": due,
+                "content": str(schedule.get("content") or ""),
+                "action": str(schedule.get("action") or ""),
+            }
+        copied = []
+        for m in messages or []:
+            row = {"role": str(m.get("role") or ""), "content": m.get("content") or ""}
+            if m.get("tool_calls"):
+                row["tool_calls"] = m["tool_calls"]
+            if m.get("tool_call_id"):
+                row["tool_call_id"] = m["tool_call_id"]
+            copied.append(row)
+        last_text = " ".join(str((copied[-1] if copied else {}).get("content") or "").split())
+        snapshot = {
+            "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "session_id": sid,
+            "session": session_label(sid),
+            "kind": "schedule" if schedule_row else "message",
+            "schedule": schedule_row,
+            "life": life or "",
+            "system_prompt": copied[0].get("content", "") if copied and copied[0].get("role") == "system" else "",
+            "messages": copied,
+            "tools": tool_rows,
+            "base_len": int(base_len or 0),
+            "tokens": int(tokens or 0),
+            "preview": last_text[:96],
+        }
+        with self._request_lock:
+            self._request_seq += 1
+            snapshot["id"] = self._request_seq
+            self._requests.append(snapshot)
+            return self._request_seq
+
+    def requests_snapshot(self, rid: int | None = None) -> dict:
+        """面板上下文页读数：按时间倒序的请求摘要 + 选中的完整上下文。"""
+        with self._request_lock:
+            items = list(self._requests)
+        summaries = [{
+            "id": x["id"], "ts": x["ts"], "session_id": x["session_id"], "session": x["session"],
+            "kind": x["kind"], "preview": x["preview"],
+            "message_count": len(x["messages"]), "tool_count": len(x["tools"]),
+            "tokens": x["tokens"],
+        } for x in reversed(items)]
+        if rid is not None:
+            selected = next((x for x in items if x["id"] == int(rid)), None)
+        else:
+            selected = items[-1] if items else None
+        return {"requests": summaries, "selected": selected, "total": len(items)}
