@@ -113,4 +113,16 @@ for gone in ("dash-index", "settings-index", "persona-index", "memory-detail",
              "emoji-detail", "actor-detail", "tool-detail", "log-detail"):
     assert f'id="{gone}"' not in html, f"旧详情面板 #{gone} 还在页面里"
 print("[PASS] per-page view modes: flat pages + split pages")
+
+# 全局在线状态只在左上角 GGBot 品牌旁出现一次；顶栏只剩待处理数
+brand_html = html[html.index('<div class="side-brand">'):html.index('<nav class="side-nav"')]
+topbar_html = html[html.index('<header class="topbar">'):html.index("</header>")]
+assert brand_html.count('id="conn-pill"') == 1, "全局在线状态应放在侧栏左上角 GGBot 右侧"
+assert html.count('id="conn-pill"') == 1, "#conn-pill 全页只能有一个"
+assert 'id="conn-pill"' not in topbar_html, "顶栏不该再挂全局在线状态"
+assert 'id="pending-pill"' in topbar_html, "顶栏仍应保留待处理数"
+sess_js = read(JS_DIR / "sessions.js")
+assert "stateBadge" not in sess_js and "作息" not in sess_js, \
+    "会话列表/详情不再挂逐会话在线标签，全局在线状态只有一份"
+print("[PASS] global online pill in brand + no per-session live badges")
 print("[PASS] web_dom_contract")

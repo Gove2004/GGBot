@@ -53,7 +53,8 @@ function renderStatus(s) {
   const online = s.state === "online";
   const conn = qs("#conn-pill");
   conn.className = `pill ${online ? "on" : "off"}`;
-  conn.innerHTML = `<i></i>${online ? "在线" : "离线"}`;
+  conn.title = online ? "在线" : "离线";
+  conn.innerHTML = `<i></i><span class="pill-label">${online ? "在线" : "离线"}</span>`;
   const waiting = s.waiting_count || 0;
   const pend = qs("#pending-pill");
   pend.className = `pill ${waiting > 0 ? "warn" : "ghost"}`;

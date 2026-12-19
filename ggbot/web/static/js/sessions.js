@@ -102,11 +102,10 @@ function renderSessions() {
   });
   const top = list.scrollTop;
   list.innerHTML = rows.map((s) => {
-    const l = s.live || { state: "offline", reason: "idle", remaining_sec: 0, idle_sec: null };
     const preview = s.last_message || "—";
     const active = s.id === state.selectedSession;
     return `<button class="session-item${active ? " active" : ""}" data-action="session-view" data-sid="${esc(s.id)}">
-      <span class="session-top">${sessChip(s.id)}${stateBadge(l.state)}</span>
+      <span class="session-top">${sessChip(s.id)}</span>
       <span class="session-preview">${esc(preview)}</span>
       <span class="session-meta">
         <span>${s.message_count || 0} 条</span>
@@ -153,11 +152,6 @@ function paintSessionDetail(keep) {
   const msgs = state.sessionMsgs || [];
   const total = Number(state.sessionTotal || 0);
   const hasMore = !!state.sessionHasMore;
-  const liveS = ((state.status && state.status.sessions) || []).find((x) => x.sid === sid);
-  // 作息胶囊保持单行：之前塞了个 block 的 .cell-note，两行内容把同排的单行胶囊拉成了椭圆
-  const stateCell = liveS
-    ? `${stateBadge(liveS.state)} ${esc(reasonLabel(liveS.reason))} · 剩 ${Math.max(0, Math.round(liveS.remaining_sec || 0))}s`
-    : `${stateBadge("offline")} 静默`;
   pane.innerHTML = `<div class="detail-inner">
     <div class="detail-head">
       <div>
@@ -173,7 +167,6 @@ function paintSessionDetail(keep) {
     <div class="detail-stats">
       <span class="stat-chip">消息 <b>${total}</b></span>
       <span class="stat-chip">待处理 <b>${s.waiting_count || 0}</b></span>
-      <span class="stat-chip">作息 ${stateCell}</span>
     </div>
     <div class="detail-scroll">
       <div class="modal-section">

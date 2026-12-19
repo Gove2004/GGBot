@@ -365,6 +365,9 @@ const html = nodes["#sessions-list"].innerHTML;
 if (!html.includes("hello world") || !html.includes("group:ABC12345") || !html.includes("1 待处理")) {{
   throw new Error("会话列表没有渲染: " + html);
 }}
+if (html.includes("badge") || html.includes("在线") || html.includes("离线")) {{
+  throw new Error("会话行不该再带逐会话在线标签: " + html);
+}}
 """
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)
 assert r.returncode == 0, (r.stdout + r.stderr)

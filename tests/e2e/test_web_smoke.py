@@ -316,6 +316,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
 
             page.click('.nav-item[data-page="emojis"]')
             page.wait_for_selector("#emoji-body.emoji-grid", timeout=10000)
+            wait_for(lambda: "加载中" not in page.locator("#emoji-body").inner_text(), 10)
             check("emoji flat wall", page.locator("#page-emojis .master-detail").count() == 0
                   and page.locator('#page-emojis [data-action="emoji-upload"]').count() == 0)
             page.evaluate("""() => {

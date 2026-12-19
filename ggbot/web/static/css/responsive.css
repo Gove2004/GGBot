@@ -1,8 +1,15 @@
 /* ================= 桌面侧栏收起 ================= */
 @media (min-width: 901px) {
   .app.rail .sidebar { width: 78px; flex-basis: 78px; }
-  .app.rail .side-brand { justify-content: center; padding: 18px 0; }
+  .app.rail .side-brand { justify-content: center; gap: 6px; padding: 18px 0; }
   .app.rail .side-brand > div { display: none; }
+  /* 收起态把在线胶囊压成一个信号点，文字走 sr-only 保留可访问名 */
+  .app.rail .side-brand > .pill { width: 12px; height: 12px; gap: 0; padding: 0; border: 0; background: transparent; }
+  .app.rail .side-brand > .pill i { width: 8px; height: 8px; }
+  .app.rail .side-brand .pill-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
   .app.rail .side-nav { padding: var(--s-4) var(--s-3); }
   .app.rail .nav-label { display: none; }
   .app.rail .nav-group { margin-bottom: 8px; }
