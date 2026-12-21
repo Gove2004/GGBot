@@ -130,6 +130,23 @@ async def main():
     res3 = await ex.execute("send_to", {"to": "查无此人", "text": "hi"}, ctx)
     check("send_to_unknown", res3.get("ok"), False)
 
+    # 弱模型适配：抄上下文标签「昵称#短id」、只甩短 id、或整段会话 id 都要发得出去
+    OID_BING = "A" * 32
+    storage.add_message(G, "user", OID_BING, "丙说话", msg_id="m_bing",
+                        read_state=READ_READ, reply_state=REPLY_NONE, sender_name="丙")
+    for label, to, want_target, want_scene in [
+        ("weak_label_tag", "丙#AAAA", OID_BING, "c2c"),
+        ("weak_bare_tag", "AAAA", OID_BING, "c2c"),
+        ("weak_c2c_prefix", "c2c:" + OID_BING, OID_BING, "c2c"),
+        ("weak_group_prefix", "group:" + "G" * 32, "G" * 32, "group"),
+        ("weak_double_prefix", "group:c2c:" + OID_BING, OID_BING, "c2c"),
+    ]:
+        bot.calls.clear()
+        r = await ex.execute("send_to", {"to": to, "text": "带个话"}, ctx)
+        check(label + "_ok", r.get("ok"), True)
+        check(label + "_target", bot.calls[-1]["target"], want_target)
+        check(label + "_scene", bot.calls[-1]["scene"], want_scene)
+
     # ---------- 4) 其它会话动态注入 ----------
     storage.add_message(G, "user", "oid-jia", "群裡最近聊装修", msg_id="m2",
                         read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="甲")

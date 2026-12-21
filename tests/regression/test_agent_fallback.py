@@ -100,13 +100,15 @@ async def main():
     for w in ("[沉默]", "[不说话]", "[不接话]", "[无话可说]", "[silence]", "[Silent]",
               "【SILENCE】", "(不说话)", "[SILENCE] [沉默]",
               "[调用 silence 工具]", "[调用silence工具]", "【执行 silence 工具】",
-              "[调用工具：silence]", "调用 silence 工具", "call silence tool"):
+              "[调用工具：silence]", "调用 silence 工具", "call silence tool",
+              "[调用 silence 工具：没话接]", "[调用silence工具:没话接]",
+              "【使用 silence 工具：群里在聊别的】", "调用 silence 工具：没话接"):
         assert SILENCE_RE.match(w), w
     assert not SILENCE_RE.match("这句还是要说的"), "带真话就不算沉默标志"
     assert not SILENCE_RE.match("我想调用 silence 工具"), "夹在句子里的话不是整条沉默"
     for body in ("[SILENCE]", "【沉默】", "(silence)", "[SILENCE]。", "[沉默 6ce72460]",
                  "[SILENCE][沉默]", "[调用 silence 工具]", "[调用 silence 工具]。",
-                 "调用 silence 工具"):
+                 "调用 silence 工具", "[调用 silence 工具：没话接]"):
         ex = FakeExecutor()
         ctx = {}
         llm = FakeLLM([fake_llm(body)])
@@ -178,6 +180,13 @@ async def main():
     bot.sent.clear()
     r = await ob.send(ctx, "算了 [调用 silence 工具] 不说了")
     assert r.get("ok") and bot.sent == ["算了，不说了"], (r, bot.sent)
+    # 弱模型在括号里补一句理由（[调用 silence 工具：没话接]）：整条拦截、夹带也连理由一起剥
+    bot.sent.clear()
+    r = await ob.send(ctx, "[调用 silence 工具：没话接]")
+    assert not r.get("ok") and bot.sent == [], (r, bot.sent)
+    bot.sent.clear()
+    r = await ob.send(ctx, "嗯 [调用 silence 工具：没话接] 好吧")
+    assert r.get("ok") and bot.sent == ["嗯，好吧"], (r, bot.sent)
     # 中文短句之间用空格硬隔 → 改成中文标点；英文/数字两侧空格、@昵称后的空格、换行分段保持
     bot.sent.clear()
     spaced = "行吧 那我认了 你说我哪句惹到你了 我道歉 但你别憋着 我下午还要忙 晚上精神好点再陪你翻"

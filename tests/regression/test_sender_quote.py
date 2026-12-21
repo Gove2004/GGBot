@@ -178,6 +178,16 @@ with tempfile.TemporaryDirectory() as td:
     check("sender_tag_resolves", st.find_sender_openid("小明", sid, "AAAAAAAA") == MEMBER_OPENID)
     check("sender_other_tag_resolves", st.find_sender_openid("小明", sid, "BBBBBBBB") == "B" * 32)
 
+    # 弱模型适配：它把上下文标签「昵称#短id」整段抄来，或只甩一个短 id，都要接住
+    check("weak_embedded_tag4", st.find_sender_openid("小明#AAAA") == MEMBER_OPENID)
+    check("weak_embedded_tag8", st.find_sender_openid("小明#AAAAAAAA") == MEMBER_OPENID)
+    check("weak_embedded_other", st.find_sender_openid("小明#BBBB") == "B" * 32)
+    check("weak_embedded_at", st.find_sender_openid("@小明#AAAA") == MEMBER_OPENID)
+    check("weak_bare_tag4", st.find_sender_openid("AAAA") == MEMBER_OPENID)
+    check("weak_bare_tag8", st.find_sender_openid("BBBBBBBB") == "B" * 32)
+    check("weak_tag_miss_none", st.find_sender_openid("小明#CCCC") is None)
+    check("weak_malformed_none", st.find_sender_openid("小明#") is None)
+
     # 只读不回只动还挂着 waiting 的行：已经回过的，不能被「再读一遍」抹掉结果
     st.add_message(sid, "user", MEMBER_OPENID, "回过了", msg_id="mq1")
     st.finish_backlog(["mq1"], REPLY_ANSWERED)
