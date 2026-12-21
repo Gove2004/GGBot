@@ -144,7 +144,13 @@ class MergeMixin:
         return "merge:" + hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:20]
 
     def enqueue_similar_merges(self, threshold: float | None = None) -> dict:
-        """扫描相似簇并写成合并任务；真正合并由 worker 每分钟调一次 LLM 完成一条。"""
+        """扫描相似簇并写成合并任务；真正合并由 worker 每分钟调一次 LLM 完成一条。
+
+        memory.merge 关闭时（弱模型默认）不登记任何合并任务，只追加+去重，不做 LLM 综合。
+        """
+        if not self.m.get("merge", False):
+            return {"threshold": 0.0, "scanned": 0, "groups": 0, "queued": 0,
+                    "pending": self.storage.memory_job_pending_count(), "disabled": True}
         now = datetime.now()
         rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
         thr, clusters = self._similar_clusters(rows, threshold, now)
@@ -173,6 +179,7 @@ class MergeMixin:
             "merged": 0,
             "pending": out["pending"],
             "total": len(self.storage.get_all_memories()),
+            "disabled": out.get("disabled", False),
         }
 
     def _merge_cluster_job(self, payload: dict) -> dict:

@@ -500,6 +500,15 @@
               <label class="field check-field"><input type="checkbox" class="chk" data-path="life.enabled" data-kind="bool"><span>启用预写日记</span></label>
             </div>
           </div>
+
+          <div class="card" data-panel="memory">
+            <div class="card-head"><div><h2>记忆</h2></div></div>
+            <div class="form-grid">
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="memory.inject" data-kind="bool"><span>每轮自动注入相关记忆</span></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="memory.reconcile" data-kind="bool"><span>写入时 LLM 取代判定（弱模型建议关）</span></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="memory.merge" data-kind="bool"><span>后台 LLM 相似合并（弱模型建议关）</span></label>
+            </div>
+          </div>
         </div>
       <div class="save-bar">
             <span id="cfg-msg" class="muted">修改后点击保存，写回 config.json</span>

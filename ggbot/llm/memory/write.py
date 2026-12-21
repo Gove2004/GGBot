@@ -293,10 +293,13 @@ class WriteMixin:
                 logger.warning("新记忆嵌入失败，退回关键词候选: %s", e)
         now = datetime.now()
         rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
-        pools = [self._candidates(f, vecs[i] if vecs else None, rows)
-                 for i, f in enumerate(prepared)]
+        # 取代判定关闭时（弱模型默认）不算候选池：直接走下面的去重+追加，省掉一次近邻搜索
+        reconcile_on = bool(self.m.get("reconcile"))
+        pools = ([self._candidates(f, vecs[i] if vecs else None, rows)
+                  for i, f in enumerate(prepared)] if reconcile_on
+                 else [[] for _ in prepared])
         verdicts = None
-        if any(pools) and self.m["reconcile"]:
+        if reconcile_on and any(pools):
             # 观测埋点（不改门控）：触发频次 / 候选规模 / 判定分布，供评估取代判定值不值
             self._reconcile_runs = getattr(self, "_reconcile_runs", 0) + 1
             logger.debug("记忆取代判定触发（累计第 %d 次）: 新事实 %d 条 · 候选旧条目 %d 条",

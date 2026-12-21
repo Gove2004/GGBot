@@ -46,6 +46,9 @@ ALLOWED_SETTINGS = [
     "models.chat.context.archive_enabled",
     "life.enabled",
     "life.role",
+    "memory.reconcile",
+    "memory.merge",
+    "memory.inject",
     "models.vision.enabled",
     "models.vision.thinking",
     "models.vision.prompt",
@@ -222,11 +225,14 @@ def fill_defaults(data: dict) -> bool:
 
     mem = data.get("memory")
     if not isinstance(mem, dict):
-        data["memory"] = {"reconcile": True}
+        mem = data["memory"] = {}
         changed = True
-    elif "reconcile" not in mem:
-        mem["reconcile"] = True
-        changed = True
+    # 弱模型默认只追加+去重：取代判定与相似合并默认关，相关记忆自动注入默认开。
+    # 存量配置只补缺键、不改已显式设过的值。
+    for key, default in (("reconcile", False), ("merge", False), ("inject", True)):
+        if key not in mem:
+            mem[key] = default
+            changed = True
     if "life" not in data:
         data["life"] = {
             "enabled": True,

@@ -55,7 +55,9 @@
     }
   },
   "memory": {
-    "reconcile": true
+    "reconcile": false,
+    "merge": false,
+    "inject": true
   },
   "life": {
     "enabled": true,

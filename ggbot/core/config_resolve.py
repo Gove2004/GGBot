@@ -99,6 +99,13 @@ def resolve_vision(data: dict) -> dict:
 
 
 def resolve_memory(data: dict) -> dict:
-    """记忆层参数：只有写入时的取代判定（reconcile）；没有容量上限/命中/遗忘。"""
+    """记忆层参数：写入取代判定（reconcile）、相似合并（merge）、相关记忆自动注入（inject）。
+
+    弱模型默认只追加+去重：reconcile / merge 默认关，inject 默认开。没有容量上限/命中/遗忘。
+    """
     m = data.get("memory", {}) or {}
-    return {"reconcile": bool(m.get("reconcile", True))}
+    return {
+        "reconcile": bool(m.get("reconcile", False)),
+        "merge": bool(m.get("merge", False)),
+        "inject": bool(m.get("inject", True)),
+    }
