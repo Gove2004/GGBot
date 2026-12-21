@@ -122,11 +122,16 @@ function populateSessionSelects() {
   const opts = state.sessions.map((s) =>
     `<option value="${esc(s.id)}">${esc(s.label || labelFromKey(s.id))} · ${esc(String(s.id).split(":")[1] || "").slice(0, 4)}</option>`
   ).join("");
-  const el = qs("#schedule-session");
-  if (!el) return;
-  const cur = el.value;
-  el.innerHTML = `<option value="">全部会话</option>${opts}`;
-  if (cur && Array.from(el.options).some((o) => o.value === cur)) el.value = cur;
+  // 日程页：空 = 全部会话；上下文页：空 = 自动（队首/最近活跃）。各自保留当前选择。
+  const fill = (sel, head) => {
+    const el = qs(sel);
+    if (!el) return;
+    const cur = el.value;
+    el.innerHTML = `<option value="">${head}</option>${opts}`;
+    if (cur && Array.from(el.options).some((o) => o.value === cur)) el.value = cur;
+  };
+  fill("#schedule-session", "全部会话");
+  fill("#context-session", "自动（队首 / 最近活跃）");
 }
 
 /* 一条用户消息的三种待人看的结果；已回过的和助手自己的话不标 */

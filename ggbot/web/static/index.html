@@ -289,8 +289,12 @@
         </div>
       </section>
 
-      <!-- 上下文：按当前库里的历史与待处理消息现算一份实时上下文 -->
+      <!-- 上下文：选一个会话，现算它下一轮会发给模型的完整上下文 -->
       <section id="page-context" class="page hidden">
+        <div class="ctx-picker">
+          <select id="context-session" class="sel small-input" title="选择要查看上下文的会话"></select>
+          <span class="muted">现算该会话下一轮会发给模型的完整上下文，不是历史请求</span>
+        </div>
         <div class="ctx-live" data-context-live>
           <div class="card ctx-page"><div class="empty">加载中…</div></div>
         </div>

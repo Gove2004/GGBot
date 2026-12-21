@@ -372,26 +372,28 @@ class ContextBuilder:
 
     # ---------- 面板实时上下文 ----------
 
-    def live_snapshot(self, tools: list[dict] | None = None) -> dict:
+    def live_snapshot(self, tools: list[dict] | None = None, sid: str | None = None) -> dict:
         """按此刻的库与配置现算一份上下文，供面板「上下文」页展示。
 
-        只读不写：不记系统会话、不动游标、不发请求。有等待回复的消息时以队首会话为本轮，
-        否则以最近活跃的真实会话为本轮；历史窗口按会话独立，与正式 assemble 同一口径。
+        只读不写：不记系统会话、不动游标、不发请求。历史按会话独立，与正式 assemble 同一口径。
+        给了 sid 就看那个会话（面板会话选择器）；没给才自动挑——有等待回复的消息时以队首会话为本轮，
+        否则以最近活跃的真实会话为本轮。无论哪种，本轮输入都取该会话此刻的待处理消息。
         """
         backlog = self.storage.backlog_sessions() if hasattr(self.storage, "backlog_sessions") else []
         waiting_total = sum(int(row.get("pending") or 0) for row in backlog)
-        sid = ""
-        pending: list[dict] = []
-        if backlog:
-            sid = str(backlog[0].get("session_id") or "")
-            if sid:
-                pending = self.storage.get_backlog_messages(sid, 1000)
-        if not sid:
+        chosen = (sid or "").strip()
+        if chosen == SYSTEM_SESSION_ID:
+            chosen = ""
+        if not chosen and backlog:
+            chosen = str(backlog[0].get("session_id") or "")
+        if not chosen:
             for s in self.storage.list_sessions(limit=20):
                 cand = str(s.get("id") or "")
                 if cand and cand != SYSTEM_SESSION_ID:
-                    sid = cand
+                    chosen = cand
                     break
+        sid = chosen
+        pending = self.storage.get_backlog_messages(sid, 1000) if sid else []
         window, _ = self.history_window(sid, 0, 0) if sid else ([], None)
         display = [h for h in window if h.get("session_id") != SYSTEM_SESSION_ID]
         messages: list[dict] = [{"role": "system", "content": self.system_prompt}]

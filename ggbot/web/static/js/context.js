@@ -7,7 +7,6 @@ function contextMessageHtml(m, idx, total, d) {
   const role = String(m.role || "");
   const tags = [];
   if (idx === 0 && role === "system") tags.push('<span class="badge gray">系统提示词</span>');
-  else if (idx > 0 && role === "system") tags.push('<span class="badge gray">衔接段</span>');
   if (idx === total - 1 && role === "user") {
     if (Number(d.pending_count) > 0) tags.push('<span class="badge on">本轮输入</span>');
     else if (d.life) tags.push('<span class="badge gray">当前状态</span>');
@@ -43,7 +42,7 @@ function contextHtml(d) {
   const lifeHtml = d.life
     ? `<pre class="ctx-pre">${esc(d.life)}</pre>`
     : '<p class="ctx-empty-inline">当前没有日程或状态注入</p>';
-  const session = d.session_id ? sessChip(d.session_id, "tiny") : '<span class="badge gray">暂无会话</span>';
+  const session = d.session_id ? sessChip(d.session_id) : '<span class="badge gray">暂无会话</span>';
   const archiving = !!state.contextArchiving;
   const archiveLabel = archiving
     ? (state.contextArchiveDone ? `并入中 ${state.contextArchiveDone} 条…` : "并入中…")

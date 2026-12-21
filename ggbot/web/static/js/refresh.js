@@ -40,6 +40,12 @@ const PAGE_PARAMS = {
     if (q) p.q = q;
     return p;
   },
+  context: () => {
+    // 空 = 自动（队首/最近活跃）；选了具体会话就按它现算，轮询也跟着这个选择走
+    const el = qs("#context-session");
+    const sid = el ? el.value : "";
+    return sid ? { session_id: sid } : {};
+  },
 };
 
 /* 有的页不能想拉就拉：人设页正编辑的时候，一次自动重载会把没保存的改动冲掉。
@@ -55,7 +61,7 @@ const PAGE_RENDER = {
   dash: (d) => renderDash(d.dash),
   logs: (d) => renderLogs(d.logs),
   sessions: (d) => setSessions(d.sessions),
-  context: (d) => renderContextPage(d.context),
+  context: (d) => { setSessionOptions(d.sessions); renderContextPage(d.context); },
   schedule: (d) => { setSessionOptions(d.sessions); renderSchedulePage(d.schedules); },
   memory: (d) => renderMemories(d.memories),
   emojis: (d) => renderEmojis(d.emojis),

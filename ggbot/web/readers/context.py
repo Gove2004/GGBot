@@ -24,7 +24,7 @@ async def _ds_context(p, q: _Q) -> dict:
     except Exception:  # noqa: BLE001 - 读数失败不该影响运行
         tools = []
     try:
-        snapshot = await asyncio.to_thread(builder.live_snapshot, tools)
+        snapshot = await asyncio.to_thread(builder.live_snapshot, tools, q.text("session_id"))
     except Exception:  # noqa: BLE001 - 面板读数失败不该影响运行
         snapshot = dict(EMPTY_CONTEXT)
     return {"context": snapshot}

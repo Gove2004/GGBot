@@ -188,7 +188,7 @@ document.addEventListener("error", (event) => {
   if (box) box.classList.add("broken");
 }, true);
 
-/* 上下文页没有筛选控件；实时读数由 refresh-context / 定时轮询刷新 */
+/* 上下文页的会话选择器：换会话就按它重新现算（空 = 自动队首/最近活跃） */
 
 document.addEventListener("change", (event) => {
   if (event.target.id === "tool-cats") {
@@ -255,6 +255,8 @@ document.addEventListener("DOMContentLoaded", () => {
       reloadPage("schedule");
     }, 350);
   });
+
+  qs("#context-session").addEventListener("change", () => reloadPage("context"));
 
   qs("#mem-q").addEventListener("keydown", (e) => { if (e.key === "Enter") searchMemories(); });
 
