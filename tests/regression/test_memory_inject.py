@@ -143,6 +143,8 @@ async def main():
     ctx = ContextBuilder(make_cfg(), st, StubLLM(), memory=StubMemory(HITS))
     snap = ctx.live_snapshot()
     check("live_has_memory", any("【相关记忆】" in m["content"] for m in snap["messages"]), True)
+    check("live_memory_hits", snap["memory_hits"], len(HITS))
+    check("live_token_parts_sum", sum(snap["token_parts"].values()), snap["tokens"])
     st.close()
 
     shutil.rmtree(WORK, ignore_errors=True)

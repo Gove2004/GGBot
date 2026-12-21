@@ -172,9 +172,14 @@ presence.context = ContextBuilder(
 ctx = client.get("/api/page/context").json()["context"]
 assert set(ctx) == {"ts", "session_id", "session", "system_prompt", "messages", "tools",
                     "life", "base_len", "tokens", "history_limit", "history_count",
-                    "pending_count", "waiting_total", "budget_tokens"}, ctx.keys()
+                    "pending_count", "waiting_total", "budget_tokens",
+                    "token_parts", "memory_hits"}, ctx.keys()
 assert ctx["session_id"] == SID_B and ctx["pending_count"] == 1 and ctx["waiting_total"] == 1, ctx
 assert ctx["history_count"] == 1 and ctx["history_limit"] == 128, ctx
+# token 分段与总量同一把尺：人设 + 历史 + 本轮 = 估算；无记忆门面时注入条数为 0
+assert set(ctx["token_parts"]) == {"prompt", "history", "tail"}, ctx["token_parts"]
+assert sum(ctx["token_parts"].values()) == ctx["tokens"], (ctx["token_parts"], ctx["tokens"])
+assert ctx["memory_hits"] == 0, ctx["memory_hits"]
 assert ctx["system_prompt"] and ctx["messages"][0] == {"role": "system", "content": ctx["system_prompt"]}
 assert "apple 你好" in ctx["messages"][1]["content"], ctx["messages"][:2]
 assert "cherry private" in ctx["messages"][-1]["content"] and "你收到了一条新消息" in ctx["messages"][-1]["content"]
@@ -198,6 +203,8 @@ for hidden_sid in ("global:timeline", "system:0000"):
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404, hidden_sid
 context_js = read_js("context.js")
 assert "timeline" not in context_js, "上下文页不再是全局时间线列表"
+assert "token_parts" in context_js and "ctx-token-parts" in context_js, "上下文页应展示 token 分段"
+assert "预算" in context_js and "注入记忆" in context_js, "上下文页应展示预算占比与注入记忆条数"
 assert 'data-action="context-archive"' in context_js and "/api/context/archive" in context_js, \
     "上下文页应提供「并入记忆」按钮并调用全局归档接口"
 assert "context-list" not in context_js and "ctx-picker" not in context_js and "requests" not in context_js, \
