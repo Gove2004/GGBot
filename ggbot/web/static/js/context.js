@@ -89,7 +89,7 @@ function contextHtml(d) {
   </div>`;
 }
 
-/* 并入记忆：后台跑全局归档并轮询进度；限流由后端按 Retry-After 长退避，不把 429 直接甩给用户。 */
+/* 并入记忆：后台遍历各会话归档并轮询进度；限流由后端按 Retry-After 长退避，不把 429 直接甩给用户。 */
 function paintContextArchiveButton() {
   const archiving = !!state.contextArchiving;
   const label = archiving
@@ -106,7 +106,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function archiveContextHistory() {
   if (state.contextArchiving) return;
   const ok = await confirmAction("并入记忆",
-    "把全局游标之后的聊天记录提炼进长期记忆，消息本身保留。条数多或触发模型限流时会自动等待重试，可放着让它跑完。",
+    "把各会话游标之后的聊天记录提炼进长期记忆，消息本身保留。条数多或触发模型限流时会自动等待重试，可放着让它跑完。",
     "开始并入");
   if (!ok) return;
   state.contextArchiving = true;

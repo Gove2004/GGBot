@@ -113,10 +113,10 @@ async def context_archive_status(request: Request):
 
 @router.post("/api/context/archive")
 async def context_archive(request: Request):
-    """把全局游标之后的全部历史一次性提炼进长期记忆。
+    """遍历各会话，把每个会话游标之后的历史一次性提炼进长期记忆。
 
-    v4.0 的上下文是一条跨会话时间线，整库归档不再按会话切；提炼走满窗归档同一条
-    路径，只是不限消化量。消息本身保留（面板仍要展示时间线），推进的只有全局游标。
+    历史按会话独立，并入记忆遍历各真实会话；提炼走满窗归档同一条路径，只是不限消化量。
+    消息本身保留（面板仍要展示），推进的只有各会话游标。记忆写进同一本全局台账。
     """
     p = panel_of(request)
     archiver = getattr(p.presence, "archiver", None)
@@ -126,8 +126,8 @@ async def context_archive(request: Request):
     out = await asyncio.shield(archiver.archive_all_global())
     if not out["ok"]:
         raise HTTPException(status_code=409, detail=out["error"])
-    logger.info("Web 全局时间线转记忆: %d 条消息 / %d 批 → 入队 %d 条，游标 #%d",
-                out["messages"], out["batches"], out["queued"], out["cursor"])
+    logger.info("Web 会话历史转记忆: %d 条消息 / %d 批 → 入队 %d 条",
+                out["messages"], out["batches"], out["queued"])
     return out
 
 
