@@ -65,7 +65,7 @@ async def main():
     check("first_system", asm.messages[0]["role"], "system")
     check("last_is_tail", asm.messages[-1]["content"].startswith("你收到了一条新消息"), True)
     check("other_session_user_kept",
-          any(c.startswith("00:02|群聊#LAYB|小红#u2|B-1") for c in contents), True)
+          any(c.startswith("群聊#LAYB|小红#u2|B-1") for c in contents), True)
     check("other_session_assistant_dropped",
           any("B-答" in c for c in contents), False)
     check("current_session_assistant_kept",

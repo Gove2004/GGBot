@@ -199,7 +199,7 @@ msgs = [
      "ts": "2026-11-30 21:30:00"},
 ]
 text = fmt_user_messages(msgs)
-check("fmt_time", "11-30 00:14|系统#0000|小明#AAAA|你好" in text, text)
+check("fmt_pipe_no_time", "系统#0000|小明#AAAA|你好" in text and "00:14" not in text, text)
 check("fmt_tagged", "小明#AAAA|你好" in text, text)
 check("fmt_fallback", "CCCC|无昵称" in text, text)
 check("fmt_same_name_diff_id", "小明#DDDD|撞昵称的另一个人" in text, text)

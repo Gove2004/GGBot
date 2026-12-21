@@ -187,11 +187,10 @@ def _clock_text(text: str, cn: bool = False) -> str:
 
 
 def entry_text(block: dict) -> str:
-    """一块日记 → 四段式注入消息：`8:00|系统#0000|日程状态|8点-10点, 晨起跑步`。"""
+    """一块日记 → 三段式注入消息：`系统#0000|日程状态|8点-10点, 晨起跑步`（不注入时间前缀）。"""
     event = " ".join(str(block.get("event") or "").split())
-    start = _clock_text(block["start"])
     span = f"{_clock_text(block['start'], True)}-{_clock_text(block['end'], True)}"
-    return f"{start}|系统#0000|日程状态|{span}, {event}"
+    return f"系统#0000|日程状态|{span}, {event}"
 
 
 def at(storage, day: str, time_text: str) -> dict:

@@ -1,4 +1,4 @@
-"""v5.4：提示词瘦身、四段式历史、预写日记、上线窗口。"""
+"""v5.4：提示词瘦身、三段式历史（不注入时间）、预写日记、上线窗口。"""
 
 from __future__ import annotations
 
@@ -71,15 +71,16 @@ async def _pipe_context() -> None:
         "session_id": sid, "ts": "2026-12-01 00:02:00",
     }], overflow=0)
     text = "\n".join(m["content"] for m in asm.messages)
-    assert "23:59|群聊#G|小红#u1|旧消息" in text, text
-    assert "00:01|群聊#G|小红#u2|新消息" in text, text
-    # 自己的历史回复不带输入格式：否则模型会把 `时间|会话|我|` 当成输出格式照抄
+    assert "群聊#G|小红#u1|旧消息" in text, text
+    assert "群聊#G|小红#u2|新消息" in text, text
+    assert "23:59|" not in text and "00:01|" not in text, "消息前不再注入时间"
+    # 自己的历史回复不带输入格式：否则模型会把 `会话|用户|` 当成输出格式照抄
     assistant = [m for m in asm.messages if m["role"] == "assistant"]
     assert assistant and assistant[-1]["content"] == "旧回答", assistant
-    assert "|系统#0000|日程状态|" in text, text
+    assert "系统#0000|日程状态|" in text, text
     # 日记是每轮会变的动态状态，拼在最后一条 user 里（稳定历史在前，缓存前缀才不会被截断）
-    assert text.index("|系统#0000|日程状态|") > text.index("旧消息"), text
-    assert "|系统#0000|日程状态|" in asm.messages[-1]["content"], asm.messages[-1]
+    assert text.index("系统#0000|日程状态|") > text.index("旧消息"), text
+    assert "系统#0000|日程状态|" in asm.messages[-1]["content"], asm.messages[-1]
     # 同一条日程要落进系统会话，重复组装不能重复记录
     sys_msgs = st.get_recent_messages(SYSTEM_SESSION_ID, 10)
     assert len(sys_msgs) == 1, sys_msgs

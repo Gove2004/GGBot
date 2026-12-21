@@ -4,7 +4,7 @@
 - 积压多话头已回退：自然上线只把最后一条当话头，其余只读；
 - 空闲主动开口已回退：决策层/入站不再有主动回合入口，配置白名单不再含相关键；
 - 喊名唤醒保留：离线喊名字（不@）上线；
-- 记忆不再自动注入（只用 memory_search 工具查）；历史与实时消息都带 [时:分] 前缀。
+- 记忆不再自动注入（只用 memory_search 工具查）；历史与实时消息为 `会话|用户|消息`，不注入时间前缀。
 """
 import asyncio
 import atexit
@@ -95,7 +95,7 @@ async def main():
     await pm.inbound.cancel_window(sid)
     print("OK 积压回退：只回最后一条，其余只读")
 
-    # ---------- 记忆不再自动注入，只在工具里查；新消息带 [时:分] ----------
+    # ---------- 记忆不再自动注入，只在工具里查；新消息不注入时间前缀 ----------
     class StoreStub:
         def get_global_cursor(self):
             return 0
@@ -110,10 +110,11 @@ async def main():
                                           "content": "在吗", "session_id": "group:C",
                                           "ts": "2026-11-30 00:14:00"}], overflow=0)
     assert asm.messages[-1]["content"].startswith("你收到了一条新消息")
-    assert "00:14|群聊#C|小星#u9|在吗" in asm.messages[-1]["content"], asm.messages[-1]
-    assert asm.messages[1]["content"] == "11-30 00:10|群聊#C|小星#u9|旧消息", asm.messages[1]
+    assert "群聊#C|小星#u9|在吗" in asm.messages[-1]["content"], asm.messages[-1]
+    assert asm.messages[1]["content"] == "群聊#C|小星#u9|旧消息", asm.messages[1]
+    assert "00:14|" not in asm.messages[-1]["content"] and "11-30" not in asm.messages[1]["content"]
     assert all(m["role"] != "system" for m in asm.messages[1:]), "上下文里不再有记忆段"
-    print("OK 记忆不再固定注入：上下文只有历史与本轮消息，新消息带 [时:分]")
+    print("OK 记忆不再固定注入：上下文只有历史与本轮消息，且不注入时间前缀")
 
     # ---------- 空闲主动开口已回退 ----------
     _, p = make_pm({}, db=_DB)

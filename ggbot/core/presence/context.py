@@ -45,9 +45,10 @@ def sender_label(m: dict) -> str:
 
 
 def fmt_time(ts) -> str:
-    """消息时间 → 上下文里的 `[时:分]`。
+    """消息时间 → 归档提炼用的 `[时:分]`。
 
-    `messages.ts` 一律是 `YYYY-MM-DD HH:MM:SS`；历史行与实时入站都带着它。
+    `messages.ts` 一律是 `YYYY-MM-DD HH:MM:SS`；只有归档提炼保留时间（判断相对日期/到期），
+    聊天上下文里的每条消息不再注入时间前缀。
     没有可用时间时写 `--:--`：不拿当前时刻冒充旧消息的时间，宁可显式未知。
     """
     s = str(ts or "").strip().replace("T", " ")
@@ -57,31 +58,16 @@ def fmt_time(ts) -> str:
 
 
 def session_tag(sid: str | None) -> str:
-    """四段式历史的会话字段：群聊#abcd / 私聊#abcd。"""
+    """三段式历史的会话字段：群聊#abcd / 私聊#abcd。"""
     return session_label(sid)
-
-
-def _date_of(ts) -> str:
-    s = str(ts or "").strip().replace("T", " ")
-    return s[:10] if len(s) >= 10 and s[4] == "-" and s[7] == "-" else ""
-
-
-def _pipe_stamp(ts, prev_date: str) -> tuple[str, str]:
-    """跨天第一条带 MM-DD，其余只带 HH:MM。返回（时间字段, 本条日期）。"""
-    day = _date_of(ts)
-    stamp = fmt_time(ts)
-    if day and day != prev_date:
-        stamp = day[5:] + " " + stamp
-    return stamp, day or prev_date
 
 
 def _one_line(text: str) -> str:
     return " ".join(str(text or "").replace("|", "｜").split())
 
 
-def fmt_pipe_message(m: dict, prev_date: str = "") -> tuple[str, str]:
-    """一条历史/实时消息 → `时间|会话|用户|消息`，返回（行, 本条日期）。"""
-    stamp, day = _pipe_stamp(m.get("ts"), prev_date)
+def fmt_pipe_message(m: dict) -> str:
+    """一条历史/实时消息 → `会话|用户|消息`（不注入时间前缀）。"""
     who = "我" if m.get("role") == "assistant" else sender_label(m)
     parts = [_one_line(m.get("content"))]
     if m.get("is_at"):
@@ -92,16 +78,12 @@ def fmt_pipe_message(m: dict, prev_date: str = "") -> tuple[str, str]:
         label = media_kind_label(ct)
         parts.append(f"[{label}{' local=' + local if local else ''}]")
     body = " ".join(x for x in parts if x).strip() or "（无文本）"
-    return f"{stamp}|{session_tag(m.get('session_id'))}|{who}|{body}", day
+    return f"{session_tag(m.get('session_id'))}|{who}|{body}"
 
 
-def fmt_user_messages(msgs: list[dict], prev_date: str = "") -> str:
-    """本轮新消息：统一四段式 `时间|会话|用户|消息`。"""
-    lines = []
-    for m in msgs:
-        line, prev_date = fmt_pipe_message(m, prev_date)
-        lines.append(line)
-    return "\n".join(lines)
+def fmt_user_messages(msgs: list[dict]) -> str:
+    """本轮新消息：统一三段式 `会话|用户|消息`。"""
+    return "\n".join(fmt_pipe_message(m) for m in msgs)
 
 
 def fmt_schedule(row: dict) -> str:
@@ -181,7 +163,7 @@ class ContextBuilder:
         return bool((getattr(self.cfg, "life", {}) or {}).get("enabled"))
 
     def life_snapshot(self) -> tuple[dict | None, str]:
-        """当前时间块与它的四段式注入消息；日记未生成/未启用时为空。"""
+        """当前时间块与它的三段式注入消息；日记未生成/未启用时为空。"""
         if not self.life_enabled or not hasattr(self.storage, "current_plan"):
             return None, ""
         try:
@@ -206,7 +188,7 @@ class ContextBuilder:
             if not self.storage.message_exists(key):
                 sid = self.storage.get_or_create_session(SYSTEM_SESSION_ID, "system")
                 self.storage.add_message(
-                    sid, "user", "", line.split("|", 3)[-1], msg_id=key,
+                    sid, "user", "", line.split("|", 2)[-1], msg_id=key,
                     sender_name="日程状态", ts=f"{block.get('day')} {block.get('start')}:00",
                     read_state=READ_READ, reply_state=REPLY_NONE)
             self._life_seen.add(key)
@@ -253,16 +235,13 @@ class ContextBuilder:
                    if h.get("session_id") != SYSTEM_SESSION_ID
                    and (h.get("session_id") == sid or h.get("role") == "user")]
         messages = [{"role": "system", "content": self.system_prompt}]
-        prev_date = ""
 
         def add_line(h: dict) -> None:
-            nonlocal prev_date
             if h.get("role") == "assistant":
-                # 自己的历史回复只放正文：带 `时间|会话|我|` 会让模型把输入格式当输出格式
+                # 自己的历史回复只放正文：带 `会话|我|` 会让模型把输入格式当输出格式
                 messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
                 return
-            line, prev_date = fmt_pipe_message(h, prev_date)
-            messages.append({"role": h["role"], "content": line})
+            messages.append({"role": h["role"], "content": fmt_pipe_message(h)})
 
         # v5.6：当前预写日记块是每轮会变的动态状态，不再插在历史前（会截断缓存前缀），
         # 改为和日程/新消息一起拼进最后一条 user；系统会话记录仍照写，面板可回看。
@@ -286,7 +265,7 @@ class ContextBuilder:
         if schedule:
             tail_parts.append(SCHEDULE_BLOCK + fmt_schedule(schedule))
         else:
-            body = fmt_user_messages(msgs, prev_date=prev_date)
+            body = fmt_user_messages(msgs)
             tail_parts.append(NEW_MESSAGE_PREFIX + body)
         messages.append({"role": "user", "content": "\n\n".join(tail_parts)})
         # 「历史」是本轮注入的历史消息条数，「估算」是整次请求的 tokens（口径见 LLM 请求行）。
@@ -325,15 +304,12 @@ class ContextBuilder:
                    if h.get("session_id") != SYSTEM_SESSION_ID
                    and (not sid or h.get("session_id") == sid or h.get("role") == "user")]
         messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
-        prev_date = ""
 
         def add_line(h: dict) -> None:
-            nonlocal prev_date
             if h.get("role") == "assistant":
                 messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
                 return
-            line, prev_date = fmt_pipe_message(h, prev_date)
-            messages.append({"role": h["role"], "content": line})
+            messages.append({"role": h["role"], "content": fmt_pipe_message(h)})
 
         for h in display:
             add_line(h)
@@ -349,7 +325,7 @@ class ContextBuilder:
         if life:
             tail_parts.append("【当前状态】系统标注，不是群友消息：\n" + life)
         if pending:
-            body = fmt_user_messages(pending, prev_date=prev_date)
+            body = fmt_user_messages(pending)
             tail_parts.append(NEW_MESSAGE_PREFIX + body)
         if tail_parts:
             messages.append({"role": "user", "content": "\n\n".join(tail_parts)})
