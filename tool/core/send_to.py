@@ -33,7 +33,8 @@ class SendTo(Tool):
         "type": "object",
         "properties": {
             "to": {"type": "string",
-                   "description": "目标：成员昵称/openid（单聊），或 group:<群openid>（群发）"},
+                   "description": "目标：成员昵称（可直接抄上下文里的「昵称#短id」，如 小明#5401）、"
+                                  "openid，或 group:<群openid> / c2c:<openid>"},
             "text": {"type": "string", "description": "要送达的正文，一句话即可"},
         },
         "required": ["to", "text"],
@@ -45,8 +46,20 @@ class SendTo(Tool):
         if not to or not text:
             return {"ok": False, "error": "to 与 text 都不能为空"}
 
-        if to.startswith("group:"):
-            target, scene = to[len("group:"):].strip(), "group"
+        # 弱模型常把会话 id 整段抄来（c2c:… / group:…），甚至拼成 group:c2c:…：
+        # 剥掉场景前缀取 openid，双层前缀以内层为准（那才是它真正想指的会话类型）。
+        scene = None
+        m = re.match(r"^(group|c2c):(.+)$", to)
+        if m:
+            scene, rest = m.group(1), m.group(2).strip()
+            m2 = re.match(r"^(group|c2c):(.+)$", rest)
+            if m2:
+                scene, rest = m2.group(1), m2.group(2).strip()
+            to = rest
+        if scene == "group":
+            target = to
+        elif scene == "c2c" and _OPENID_RE.match(to):
+            target = to
         elif _OPENID_RE.match(to):
             target, scene = to, "c2c"
         else:
@@ -54,7 +67,8 @@ class SendTo(Tool):
             scene = "c2c"
             if not target:
                 return {"ok": False,
-                        "error": f"找不到叫「{to}」的人：TA 得在某个群发过言才认识；同名多人时请给 openid"}
+                        "error": f"找不到「{to}」：给上下文里的「昵称#短id」、openid，或 group:<群openid>；"
+                                 f"TA 得在某个群发过言才认识"}
         if not target:
             return {"ok": False, "error": "目标为空"}
         sid = f"{scene}:{target}"

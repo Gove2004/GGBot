@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from ggbot.core.storage_meta import (
     READ_READ, READ_UNREAD, REPLY_ANSWERED, REPLY_BACKLOG, REPLY_FAILED,
@@ -184,11 +185,27 @@ class MessageDAO:
         上下文里的 @ 带 `#4位短 id`（见 util.text 的昵称标注）。同名的人不止一个时，
         带 tag 按前缀取；只给纯昵称且命中多个不同 openid 就返回 None——宁可让模型看到
         原文，也不能把 @小明 指到另一个小明头上。
+
+        弱模型适配：它常把上下文标签「昵称#短id」整段抄进来（`鹿LwL.#A928`），或只甩
+        一个短 id（`A928`）。这里先把 `#短id` 拆成 tag（同名多人时它才是准确依据），
+        纯短 id 则按 openid 前缀在全库找——接住模型实际会给的形状，而不是让它反复撞墙。
         """
-        name = (name or "").strip().lstrip("@")
+        name = (name or "").strip().lstrip("@").strip()
         if not name:
             return None
+        m = re.match(r"^(.*?)#([0-9A-Fa-f]{4,8})$", name)
+        if m:
+            name = m.group(1).strip()
+            tag = tag or m.group(2)
         tag = (tag or "").strip().lower()
+        # 只给了短 id（拆完名字为空，或整段就是 4–8 位十六进制）：按 openid 前缀找
+        bare_tag = tag if not name else (name.lower() if not tag and re.fullmatch(r"[0-9A-Fa-f]{4,8}", name) else "")
+        if bare_tag:
+            hit = self._find_by_tag(bare_tag)
+            if hit or not name:
+                return hit
+        if not name:
+            return None
         like = f"{tag}%" if tag else None
         with self._lock, self._conn() as c:
             def pick(sql: str, params: tuple) -> tuple[bool, str | None]:
@@ -224,6 +241,21 @@ class MessageDAO:
                 params += (like,)
             found, oid = pick(sql, params)
             return oid if found else None
+
+    def _find_by_tag(self, tag: str) -> str | None:
+        """只给短 id 时按 openid 前缀反查：全库发言者优先，其次权限成员；命中多个不猜。"""
+        like = f"{tag.lower()}%"
+        with self._lock, self._conn() as c:
+            ids = {r[0] for r in c.execute(
+                "SELECT DISTINCT sender FROM messages WHERE role='user' AND sender LIKE ? "
+                "AND sender IS NOT NULL AND sender<>''", (like,)) if r[0]}
+            if len(ids) == 1:
+                return next(iter(ids))
+            if len(ids) > 1:
+                return None
+            ids = {r[0] for r in c.execute(
+                "SELECT DISTINCT openid FROM actors WHERE openid LIKE ?", (like,)) if r[0]}
+            return next(iter(ids)) if len(ids) == 1 else None
 
     def get_backlog_messages(self, session_id: str, limit: int = 1000) -> list[dict]:
         """待处理积压：reply_state='waiting'，按到达顺序。"""
