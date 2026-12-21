@@ -47,7 +47,7 @@ Copy-Item db\config.example.json db\config.json
 | `web.token` | 建议 | 面板登录令牌；公网部署请改成强随机字符串。留空时面板只允许监听 `127.0.0.1`，绑定 `0.0.0.0` 等对外地址会直接拒绝启动 |
 | `permissions.default_level` | 否 | 未登记发送者的默认等级（默认 1：陌生人只能聊天，L2 工具要显式提级）；成员等级只在面板「用户」页手动设置，没有配置侧引导 |
 | `storage.public_base_url` | 否 | 仅超过 10MB 的本地媒体回退签名链接时需要 |
-| `storage.message_retention_days` | 否 | 消息保留天数（默认 0=关闭）；只清理**全局游标之前、已归档且非待处理**的消息，未归档与积压永不删除 |
+| `storage.message_retention_days` | 否 | 消息保留天数（默认 0=关闭）；只清理**各会话归档游标之前、已归档且非待处理**的消息，未归档与积压永不删除 |
 | `storage.max_messages` | 否 | 消息条数上限（默认 0=关闭）；与天数同时配置时取并集，同样只动已归档、非待处理的消息 |
 | `behavior.presence.wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min` | 否 | 离线时最多每 60 分钟尝试开窗；初始开窗 1 分钟，每完成一次会话回复 +1 分钟，单次封顶 60 分钟 |
 | `behavior.presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` / `stale_min` / `reply_gate_enabled` / `wake_on_private` | 否 | 会话之间 5–10 秒轮转、每轮默认最多读 30 条（0 = 不限，交给上下文预算）、超过 120 分钟的旧消息与纯表情/收尾语不打扰模型、私聊立即开窗 |

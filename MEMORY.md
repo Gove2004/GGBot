@@ -47,7 +47,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **一个模型角色一个 provider，客户端只管重试与记账**：`ggbot/llm/providers.py` 的 `ChatProvider` / `EmbeddingProvider` 只负责把一次请求发出去（单次调用，不重试、不记 usage），`llm.py` / `vision.py` / `memory.py` 保留旧的类名与构造签名，内部改成调用 provider；重试、usage 解析与用量日志仍在客户端层。→ 以前 `LLMClient`、`VisionClient`、`MemoryStore` 各自建 `OpenAI(...)`、各自拼 kwargs，多一处改动就得三处同步。改动时注意：provider 不吞异常、也不加退避，否则客户端那层会重试两次；识图的模型名每轮经 `overrides["model"]` 现传，别让 provider 在构造时抓死（否则面板改 `models.vision.model` 不生效）。
 - **配置统一到 `models` 段**：`chat` / `aux` / `vision` / `embedding` 各一块，`Config` 提供 `cfg.llm` / `cfg.vision` / `cfg.embedding` 读取属性；`aux` 空字段继承 chat、`request` 浅合并。→ 键散在四个顶层段时，面板和测试都得各写一套。改动时注意：配置只认当前 `models` 结构，旧顶层段不再在启动时迁移；`Config._ensure_defaults` 只在当前结构上补缺失键与默认值。
 - **aux 只跑记忆提炼与合并，不做主模型备用**：`_aux_chat` 使用 `aux_provider` 与 aux request，`extract_memories` / `reconcile_memories` 是唯一入口。→ 用户明确要「辅助任务专用」；主模型故障时继续重试主模型，不静默降级到别的小模型（回复质量会突然变差且难以察觉）。改动时注意：新增后台任务先想清楚该走 chat 还是 aux，别顺手复用到聊天回合。
-- **提示词独立成 `ggbot/prompts/` 包**：identity / schedule / context / memory / vision / tools 每域一个模块，只放文案常量，业务代码从包根导入（不再保留 `presence/defaults.py` 兼容层）。context 模块除新消息头与尾部衔接外也收 `LIFE_STATE_PREFIX`（【当前状态】头，2026-12-21 从 presence/context.py 挪进来）。→ 文案以前散在 `defaults.py`、`llm.py`、`vision.py`、`tool/__init__.py`，改一句人设要翻多个文件。改动时注意：prompts 不许 import 业务模块（保持叶子）；拼接格式（`tail_bridge`、`extract_prompt`）也留在 prompts，调用方只传值。
+- **提示词独立成 `ggbot/prompts/` 包**：identity / schedule / context / memory / vision / tools 每域一个模块，只放文案常量，业务代码从包根导入（不再保留 `presence/defaults.py` 兼容层）。context 模块收新消息头、日程状态头与相关记忆头（`LIFE_STATE_PREFIX` 2026-12-21 从 presence/context.py 挪进来；`tail_bridge` 随按会话独立改造删除，历史不再跨会话衔接）。→ 文案以前散在 `defaults.py`、`llm.py`、`vision.py`、`tool/__init__.py`，改一句人设要翻多个文件。改动时注意：prompts 不许 import 业务模块（保持叶子）；拼接格式（`extract_prompt`）也留在 prompts，调用方只传值。
 - **模型卡片走专用写接口，api_key 只写不读**：面板四个角色用 `data-model-role` / `data-model-field` 标字段，保存走 `POST /api/models`；`api_key` 传 `""` / `"***"` 表示保持原值、`clear_api_key=true` 才清空，响应只给脱敏配置。→ 连接字段不进 `ALLOWED_SETTINGS`（通用热更新白名单），否则密钥会出现在批量设置回执与日志里。改动时注意：新增模型角色要同时补 `MODEL_FIELDS`、模板、面板卡片与漂移测试四处。
 
 ## 消息流（拆模块与状态模型）
@@ -55,7 +55,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **一条链按职责切成七块，不再有一千行的 `presence.py`**：`ggbot/core/presence/` 包里 `manager`（组装 + 2 秒 tick + 面板读的 `status()`）、
   `state`（这个会话此刻的作息，只有作息）、`inbound`（权限闸门 → 入库 → 按此刻作息分流 → 在线抖动窗口聚一批）、
   `decision`（一批消息要不要说话：拼上下文 → 模型自己说或调 `silence`；定时任务到点跑的那一轮也在这里）、
-  `context`（历史窗口 + 本轮消息怎么拼，记忆不再注入）、`archiver`（满窗消化）、`defaults`（内置人设与任务触发文案）；出站单独一份 `ggbot/core/outbox.py`。
+  `context`（本会话历史窗口 + 本轮消息怎么拼，记忆自动注入）、`archiver`（满窗按会话消化）、`defaults`（内置人设与任务触发文案）；出站单独一份 `ggbot/core/outbox.py`。
   → 之前那 887 行里四件事共用一堆局部变量：改作息要通读入站、改上下文要通读决策，回归测试只能造假对象整块喂，
     任何一段出错都得先搞清楚它在哪一段。切开后每块只认自己的输入，测试直接 `import ggbot.core.presence.decision` 替那一段。
   改动时注意：`PresenceManager` 只留"装配 + 心跳 + 面板口径"，别往它身上加业务方法；要发言只有一个入口——回合内是模型把话写在回复正文里，
@@ -87,10 +87,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 
 - **历史里只存"看得见的消息"**：文本按段存、媒体存 `[表情]`/`[图片 …]` 这类标记；工具动作（搜索、写记忆、清上下文）不进历史。
   → 好处是下一回合读到的是聊天记录本身，不是执行日志。已知代价：模型看不到自己上回合搜过什么，可能重复检索。
-- **窗口满才归档，归档只写记忆、不再产摘要**：v3.7 起历史是一条跨会话合并的时间线，只装全局游标（`meta.global_cursor`）之后的最近
-  `max_history_messages`（默认 1024）条；装满那一轮把**窗口里最旧的** `archive_overflow_messages`（默认 512）条按每批
-  `archive_batch_messages`（默认 64）交给后台 LLM 提炼，逐批 `memory.commit()` 写入，游标一推进，窗口就从 1024/1024 回到 512/1024，
-  再由新消息一条条攒满（512 ÷ 64 = 8 批）。某批写失败就停在这批，游标不推进，下轮重来。归档在后台任务里跑，不阻塞本轮回复。
+- **窗口满才归档，归档只写记忆、不再产摘要**：历史按会话独立，每个会话只装该会话归档游标（`sessions.archived_upto`）之后的最近
+  `max_history_messages`（默认 1024）条；装满那一轮把**该会话窗口里最旧的** `archive_overflow_messages`（默认 512）条按每批
+  `archive_batch_messages`（默认 64）交给后台 LLM 提炼，逐批 `memory.commit()` 写入，该会话游标一推进，窗口就从 1024/1024 回到 512/1024，
+  再由新消息一条条攒满（512 ÷ 64 = 8 批）。某批写失败就停在这批，游标不推进，下轮重来。归档在后台任务里跑，不阻塞本轮回复，同一会话同时只跑一个。
   → 为什么缩窗而不是让窗口一直滚：顶格 1024 时每条新消息都把窗口往后挪一格，缓存前缀每轮全废，那些旧消息还从没进过记忆；
   锯齿留着最新那一半不动，前缀只在消化那一次整体失效，旧对话也真的沉淀成了记忆。
   → 以前的「会话摘要」层整个删掉了（连 `sessions.summary` 的读写一起）：128k 上下文装得下 1024 条历史，摘要不再省 token，
@@ -99,9 +99,15 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   这样缩窗后至少还剩一批历史（一批就能装满窗口时等于不归档）；游标远落在窗口之前时（归档关过一阵，或连续几批没落地）
   先从库里最旧的一条批批往记忆补，追上窗口才恢复锯齿——这是有意的，别让归档跳过没进过记忆的历史。
   → 2026-12-21 线上排查：写入队列虽限速（每 60s 一条），但**提炼** `extract_memories` 在归档循环里不限速，启动追平积压时
-  一批批紧贴连发（约 15s 内二十次辅助模型调用），把免费档打到 429。现给 `_drain_global` / `_archive_loop` 加批间 `_pace()`：
+  一批批紧贴连发（约 15s 内二十次辅助模型调用），把免费档打到 429。现给 `_drain_session` / `_archive_session` 加批间 `_pace()`：
   按 `archive_interval_sec`（生产默认 60s，由 `_ensure_defaults` 填充；代码兜底 0=不限速，测试与手工 cfg 直接构造 context 不走填充）歇一下再消化下一批，
   与写入队列同节奏。游标「成功才推进」语义不变，限速只插在批与批之间。
+  → 2026-12-21 回退全局时间线：弱模型扛不住跨会话合并的历史（串群、把别群的话当本群），改回**按会话独立**——
+  `history_window` 按 `sid` 取该会话游标之后最近 N 条（`get_recent_messages_after`），assemble 去掉跨会话过滤与 `tail_bridge` 衔接；
+  归档 `schedule_session(sid,…)`/`_to_memory_session` 按 `sessions.archived_upto` 推进，单会话不再切段；面板「并入记忆」`archive_all_global`
+  遍历各会话（`ALL_KEY` 总任务键，与按会话自动归档互斥）；`trim_messages` 改按各会话 `archived_upto` 判定可清理。
+  全局时间线专用件已删（`get/set_global_cursor`、`get_recent_messages_global`、`get_archive_batch_global`、`last_message_id_global`）；
+  面板消息浏览的 `recent_messages_global*`/`_global_where` 是另一套监控功能，保留。**长期记忆仍是一本全局台账**（检索不按会话隔离），只隔离聊天历史。
 - **提炼出的是结构化事实，不是一句话**：`extract_memories` 每条返回 `{content, kind, subject, expires_in_days}`，
   模型退回旧形状（纯字符串数组）也收。→ 只有一句正文的记忆没法分组、没法取代、没法到期，"谁"和"什么时候作废"必须在写的时候问出来，
   事后靠正则猜人名只会猜错。
@@ -187,7 +193,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
     **同名不同 id 永不自动合并**：去重/合并只在 `subject_id` 相等时进行；没 id 的旧条目按行隔离，宁可多一条也不把两个人并档。
   → 作用域（同日稍后已取消）：曾让 profile 全局、event 按来源会话隔离；现在记忆只有一本台账，`memory_search` 不分会话、没有 `scope` 参数。
     `scope` 列留在库里兼容旧数据，检索不再读它。`search` 结果带 `subject_id/source_session/source_msg_id`；profile 读时按 `subject_id` 只返回最新一条（没有 id 的不收敛）。
-  → 归档：`fmt_archive` 带 `[时:分] [群聊/私聊] [昵称#id]`；提炼 prompt 要求 subject 抄完整标签；单会话批次把来源会话写进 `session_id/source_session`，跨会话批次不硬猜。
+  → 归档：`fmt_archive` 带 `[时:分] [群聊/私聊] [昵称#id]`；提炼 prompt 要求 subject 抄完整标签；归档按会话独立，每批把来源会话写进 `session_id/source_session`，不再跨会话切段。
   → 检索：向量 + 关键词混合召回，没有 embedding 的行不再被 `with_vec` 分支静默跳过；向量接口失败退回关键词。
   → 上下文分层：历史保持时间顺序、只滤掉其它会话的助手消息；当前会话被别群消息挤离尾部时，尾部重复最近 12 条并加一句衔接提示，不重排整条时间线。
   → 迁移：统一迁移 `0002_memory_identity` 一次性执行（先 SQLite backup、再补列/索引、反查 id、只合并确定同一 id 的完全重复；歧义、冲突档案、近似重复只出 JSON 报告），已并入 `python deploy/migrate.py`，不接启动路径。
@@ -721,16 +727,16 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 以前判断"这条到底发出去了没"要开日志页搜关键词：日志会轮转、发版即丢、还混着别的会话，而这是运维最想看的一列。
   改动时注意：`cli context` 末尾那 5 行读的是同一张表，别在面板里再拼一套口径；「清空消息」
   （`DELETE /api/sessions/{sid}/context`）与 CLI `clear` 都走 `storage.clear_session_context`，连该会话的锚点与出站记录一起删，
-  但不动 `meta.global_cursor`（全局时间线里别的会话还在，游标不属于单个会话）。
+  并把该会话归档游标 `archived_upto` 一起归零（别的会话游标不动）。
 - **面板定位是浏览监控与配置运维，不是上传添加（2026-12-19）**：用户明确「Web 界面更多是浏览监控而不是上传添加」。已移除表情包「上传图」、用户页「添加成员」、记忆页「新增」；保留配置保存、已有条目编辑/删除、清理、合并相似、等级与工具门槛、QQ 扫码绑定等运维操作。后端导入/新增接口保留给模型、归档与 CLI/API，但面板界面不再提供对应录入入口。
 - **实时上下文读数（2026-12-19，独立侧栏页）**：侧栏「对话」组含 会话 / 日程 / 上下文；记忆页只保留长期记忆台账，不再有上下文子视图或 `memoryTab` 状态。「会话」页只列真实会话，系统会话与全局聚合视图不再出现也不能通过会话接口读取；`sessions` 页只返回 `sessions`。拆分时 `renderSessionsPage()` 漏调 `renderSessions()` 导致会话列表停在「加载中…」，已补上并用 `test_web_page.py` 的 node 行为断言钉住。
-  → 用户明确「不是每次请求的上下文，就是实时的上下文情况」：`ContextBuilder.live_snapshot(tools)` 只读、不写系统会话、不发请求，按此刻的全局历史窗口（与正式 `assemble` 同口径）与队首待处理会话（没有积压时取时间线最近一条非系统消息的会话）现算系统提示词、工具 schema（loader 传 `executor.schemas()`）、当前状态块 `life_snapshot()`、完整 messages 与估算 tokens；`/api/page/context` 返回这份单例结构。`record_request` / `requests_snapshot` 内存环已删除，`TurnDecider._agent_loop` 不再记请求快照。旧的全局时间线筛选、载入更早从界面移除，上下文页页头保留「并入记忆」按钮调用 `POST /api/context/archive` 把全局游标之后的聊天记录提炼进长期记忆（消息保留、只推游标）。
-  → 全局归档与满窗归档**同一条**提炼/写入路径，只是不受 `archive_overflow_messages` 限制，一直分批消化到
-  `last_message_id_global` 为止；**消息保留、只推进 `meta.global_cursor`**（历史仍留在库里，会话页可以翻看）。
+  → 用户明确「不是每次请求的上下文，就是实时的上下文情况」：`ContextBuilder.live_snapshot(tools)` 只读、不写系统会话、不发请求，按此刻该会话的历史窗口（与正式 `assemble` 同口径、按会话独立）与队首待处理会话（没有积压时取最近活跃的真实会话）现算系统提示词、工具 schema（loader 传 `executor.schemas()`）、当前状态块 `life_snapshot()`、完整 messages 与估算 tokens；`/api/page/context` 返回这份单例结构。`record_request` / `requests_snapshot` 内存环已删除，`TurnDecider._agent_loop` 不再记请求快照。上下文页页头保留「并入记忆」按钮调用 `POST /api/context/archive` 遍历各会话把游标之后的聊天记录提炼进长期记忆（消息保留、只推各会话游标）。
+  → 并入记忆与满窗归档**同一条**提炼/写入路径，只是不受 `archive_overflow_messages` 限制，遍历各会话、一直分批消化到
+  各会话 `last_message_id` 为止；**消息保留、只推进各会话 `archived_upto`**（历史仍留在库里，会话页可以翻看）。
   失败必须停在原地并回 409、游标不动：游标飞了等于「记忆没写成、历史却不再进上下文」，比留下重复更糟。
-  全局归档接口 `POST /api/context/archive` 不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[GLOBAL_KEY]`，免得满窗那条后台路径同时推游标；入口在侧栏「上下文」页页头「并入记忆」按钮（先确认，走 `POST /api/context/archive/start` 起后台任务 + `GET /api/context/archive/status` 每 1.5s 轮询进度，按钮全程禁用并显示已处理条数，完成后刷新上下文与外壳；同任务已跑时再点返回当前进度不重复开），接口/CLI 仍可同步调用。
-   → 2026-12-19 线上排查：并入记忆曾因免费模型 429「免费用户 API 速率限制」总是失败——旧 `_aux_chat` 三次重试总间隔仅 4.5s，而限流窗口是分钟级，且面板长请求 5 分钟超时；现改为辅助模型遇 429 读 `Retry-After`、无头时按 patient 模式 15s 递增长退避最多 6 次（主 chat 429 仍短退避），`_to_memory_global` 记录 `_last_error` 并把具体失败原因带进 409/进度 error；上下文页折叠（系统提示词/工具整组 + 单工具）与轮询不重建 DOM（去掉 ts 后快照相等只改时间戳，保留 details open、`.ctx-live-body` scrollTop 与归档按钮禁用态）；日志页 `.log-wrap` 基础样式在旧重构中丢了 `overflow-y: auto`，已补回控制台滚动。
-  会话详情只剩「清空消息」`DELETE /api/sessions/{sid}/context`（只删该会话，全局游标与其它会话不动）与
+  并入记忆接口 `POST /api/context/archive` 不看 `archive_enabled`（那是自动归档的开关），但会占住 `_tasks[ALL_KEY]`，与按会话的自动归档互斥；入口在侧栏「上下文」页页头「并入记忆」按钮（先确认，走 `POST /api/context/archive/start` 起后台任务 + `GET /api/context/archive/status` 每 1.5s 轮询进度，按钮全程禁用并显示已处理条数，完成后刷新上下文与外壳；同任务已跑时再点返回当前进度不重复开），接口/CLI 仍可同步调用。
+   → 2026-12-19 线上排查：并入记忆曾因免费模型 429「免费用户 API 速率限制」总是失败——旧 `_aux_chat` 三次重试总间隔仅 4.5s，而限流窗口是分钟级，且面板长请求 5 分钟超时；现改为辅助模型遇 429 读 `Retry-After`、无头时按 patient 模式 15s 递增长退避最多 6 次（主 chat 429 仍短退避），`_to_memory_session` 记录 `_last_error` 并把具体失败原因带进 409/进度 error；上下文页折叠（系统提示词/工具整组 + 单工具）与轮询不重建 DOM（去掉 ts 后快照相等只改时间戳，保留 details open、`.ctx-live-body` scrollTop 与归档按钮禁用态）；日志页 `.log-wrap` 基础样式在旧重构中丢了 `overflow-y: auto`，已补回控制台滚动。
+  会话详情只剩「清空消息」`DELETE /api/sessions/{sid}/context`（只删该会话，别的会话游标不动）与
   「删除会话」`DELETE /api/sessions/{sid}` → `storage.delete_session`：会话行 + 消息 + 锚点 + 出站 + **该会话的 tasks**，
   **长期记忆保留**（记忆是跨会话资产，要清走记忆页）。任务必须一起删——它到点照着 session_id 找目标，
   会话没了还留着就是往刚删掉的会话里发话，而下一条消息又会把会话建回来。
@@ -816,9 +822,9 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] startup_online    # 进程重启后按全局在线窗口接话（`tests/regression/test_startup_online.py`，兼作在场回归的公共桩件 Cap/StubLLM/StubExecutor/inbound/make_pm）：普通群消息（不@不喊名）只入库进积压、窗口保持离线等定时上线或唤醒；@/私聊/喊名立即开窗（reason=wake-on-*）、窗口内由消费者挑会话回一轮；定时上线 reason=scheduled，开没开只看 `window_online`，不再逐会话倒计时
 [PASS] backlog_reply     # 自然上线带上积压（`tests/regression/test_backlog_reply.py`）：到点上线时除最后一条全部置「已读 + 不需要回复」，最后一条（storage 行，字段够出站用）仍挂待处理并投进在线窗口；回复那段跑真链路（决策层 → 上下文组装 → Outbox/Outbound → 假网关），续期、`reply_state=answered`、助手消息入库、`sends` 回执一次验齐；非@ 且窗口里没有可回的消息就走主动发送；空积压不往窗口塞东西（本用例积压不含@/名字，话头只有最后一条；多话头方案已回退，见 presence_behavior）
 [PASS] presence_behavior # 在场感回退后的行为（`tests/regression/test_presence_behavior.py`）：群友说话不抬在线倒计时（活动续期已回退、`state.on_message` 不存在）；喊名唤醒保留（reason=wake-on-name、开关/空 `self_names` 可关）；自然上线只回最后一条、其余只读（多话头已回退）；相关记忆自动注入恢复（`memory_block` 存在，有命中拼进尾巴、无门面不注入），上下文消息不带时间前缀；主动回合入口与四个配置键均已移除、喊名两键仍在白名单
-[PASS] cross_session    # v3.7 跨会话统一（`tests/regression/test_cross_session.py`）：A 群 commit 的档案 B 群 search 得到（profile 全局可读）；同 subject_id 跨群再写即归并成一条；同名不同 id 不合并；记忆整本台账可读、不按来源会话隔离；`send_to` 注册且门槛 L3，L3 指挥者调它把话真发到乙的单聊（主动无锚点）、助手消息落在目标会话，L1 被拒、查无此人失败返回；早已删除的「其它会话最近动态」不再出现；出站会剥掉模型照抄的 `[时:分]` 标签
-[PASS] session_admin    # 会话管理接口（`tests/regression/test_session_admin.py`，临时库 + 桩 LLM/记忆）：`POST /api/context/archive` 把全局游标之后的 40 条按 16 一批消化成 3 批记忆（不受 overflow 限制、`archive_enabled=false` 也照做），回 batches/messages/queued/cursor，**消息保留、只推进游标**、`_tasks` 不留占位；空游标回 0 批也算成功；跨会话（G 40 + H 30）在同一游标上一起消化；单会话批次把来源会话写进 session_id/source_session，跨会话批次不硬猜（None）；写入失败回 409 且游标与消息原样留着，修好后重试补完；游标已推进过时只消化剩下的 5 条；`POST /api/context/archive/start` + `GET /api/context/archive/status` 后台跑完并留最后结果（再点空任务成功返回 0 条）；`GET /api/page/sessions` 只回真实会话列表（不含系统/全局），`GET /api/page/context` 回实时上下文 `{context:{...}}`；`DELETE /api/sessions/{sid}/context` 只清该会话、全局游标不动；`DELETE /api/sessions/{sid}` 删掉会话行/消息/锚点/出站/该会话任务（回 messages/tasks），长期记忆与别的会话任务不动，再删 404，下次来消息重新建会话；未登录 401、未知会话 404
-[PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半（v3.7 全局时间线 + `meta.global_cursor`，每段独立空库）：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、expires_in_days），逐批走 `memory.commit` 入队（单会话批次带 source_session，跨会话批次 session=None），日志一行 `全局历史归档 64 条消息 → 记忆队列 入队 a 条（由后台每分钟处理）`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空单个会话只把该会话的旧游标归零（全局游标不动）；后台任务不阻塞回复；批间按 `archive_interval_sec` 限速（`archive_pace`：设 7s 时 4 批各歇一次、代码兜底 0 不限速）
+[PASS] cross_session    # 跨会话统一（`tests/regression/test_cross_session.py`）：A 群 commit 的档案 B 群 search 得到（profile 全局可读）；同 subject_id 跨群再写即归并成一条；同名不同 id 不合并；记忆整本台账可读、不按来源会话隔离；**历史按会话隔离**（assemble C 私聊只装 C 自己的历史，G 群消息一条不进，`session_history_isolated`/`own_session_history_kept`）；`send_to` 注册且门槛 L3，L3 指挥者调它把话真发到乙的单聊（主动无锚点）、助手消息落在目标会话，L1 被拒、查无此人失败返回；早已删除的「其它会话最近动态」不再出现；出站会剥掉模型照抄的 `[时:分]` 标签
+[PASS] session_admin    # 会话管理接口（`tests/regression/test_session_admin.py`，临时库 + 桩 LLM/记忆）：`POST /api/context/archive` 遍历各会话、把 G 游标之后的 40 条按 16 一批消化成 3 批记忆（不受 overflow 限制、`archive_enabled=false` 也照做），回 batches/messages/queued/cursor，**消息保留、只推进该会话游标**、`_tasks` 不留占位；空库回 0 批也算成功；会话各自独立归档（G 40 走 3 批、H 30 走 2 批，互不相干，H 游标不动）；每批把来源会话写进 session_id/source_session；写入失败回 409 且游标与消息原样留着，修好后重试补完；游标已推进过时只消化剩下的 5 条；`POST /api/context/archive/start` + `GET /api/context/archive/status` 后台跑完并留最后结果（再点空任务成功返回 0 条）；`GET /api/page/sessions` 只回真实会话列表（不含系统），`GET /api/page/context` 回实时上下文 `{context:{...}}`；`DELETE /api/sessions/{sid}/context` 只清该会话、别的会话游标不动；`DELETE /api/sessions/{sid}` 删掉会话行/消息/锚点/出站/该会话任务（回 messages/tasks），长期记忆与别的会话任务不动，再删 404，下次来消息重新建会话；未登录 401、未知会话 404
+[PASS] memory_archive    # 满窗后消化的是该会话窗口最旧的一段、窗口当场减半（按会话独立 + `sessions.archived_upto`，每段独立空库）：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；会话各自独立（A 64+B 32→6 批 96 条，B 游标不动）；每批提炼出的是结构化事实（kind=profile/event、subject、expires_in_days），逐批走 `memory.commit` 入队（带 source_session），日志一行 `会话历史归档 {sid} 64 条消息 → 记忆队列 入队 a 条（由后台每分钟处理）`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空单个会话只把该会话游标归零（别的会话不动）；后台任务不阻塞回复；批间按 `archive_interval_sec` 限速（`archive_pace`：设 7s 时 4 批各歇一次、代码兜底 0 不限速）
 [PASS] memory_identity   # 记忆身份/作用域/检索（`tests/regression/test_memory_identity.py`）：同名不同 id 不并档、标签/会话/actors/全局消息四级反查、歧义不猜；记忆整本台账可读、不按会话过滤；profile 读时只回最新一条；向量开启时没有 embedding 的旧条目仍参与关键词召回
 [PASS] context_layering  # 短期上下文分层（`tests/regression/test_context_layering.py`）：历史保持时间顺序、其它会话的助手回复被丢掉；当前会话已在尾部时不重复，被别群消息挤离尾部时尾部重复最近 12 条并加衔接提示
 [PASS] memory_migration  # 记忆一次性迁移（`tests/regression/test_memory_migration.py`）：旧表自动补 4 列/索引、`昵称#id` 反查唯一 openid、歧义 subject 不合并并进 JSON 清单、只删同 id 完全重复、跨会话 event 不误并、幂等/force/备份
@@ -853,7 +859,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] web_page          # 按页面的读模型（`tests/regression/test_web_page.py`，TestClient + 临时库）：侧栏十一页 == 后端 `PAGES` == 前端 `PAGE_META`，`PAGE_RENDER` 共 11 个入口（含独立上下文页）；每页快照的键正好是该页渲染函数从 `d` 上取的键（不多给也不少给，少给就是白屏）；`/api/page/<name>` 未登录 401、未知页 404；`/api/shell` 一次往返里 `presence.status()` 只算一次并带 `runtime`/`env`（env 含版本、系统、Python、PID/主机名、内存/线程、磁盘、Web 监听、工具数与库结构版本，且不含费用字段）；按资源开的旧 GET（status/stats/sessions/messages/logs/memories/memories-search/tasks/tools/config/emojis/actors/system-prompt）逐个断言已不存在；`PAGE_LIVE` 只留 schedule/context/logs 三页（context 5s），`poll.js` 直接按 `state.page` 取间隔，其余页面进出才拉；`PAGE_PARAMS` 里日志/记忆/日程各自读自己的控件，`PAGE_HOLD.persona` 挡住未保存时的自动重载；`/api/page/context` 返回 `ContextBuilder.live_snapshot()` 现算的单份实时上下文（system_prompt/tools/life/messages 及历史/待处理/tokens 读数，`token_parts` 人设/历史/本轮三段和等于总量、`memory_hits` 注入记忆条数、预算占比，无 `requests/selected` 请求快照）；`context.js` 不渲染时间线/归档/请求列表；`sessions.js` 的 `setSessions` 会真正画出会话列表
 [PASS] single_source     # 面板这些数只有一份来源（`tests/regression/test_single_source.py`，TestClient + 真 ToolExecutor）：`kind_of` 把脏值收进区间（空与不认识的类别落到 `KIND_LABELS` 第一类）；`POST /api/memories` 落库前归一（`kind=瞎写` 400、模型脏类别落库是 `profile`，行里不再有 `importance`）；`PUT` 与整组 `DELETE` 的 400 文案 == 用 `KIND_LABELS` 拼的那句；记忆页快照带 `kinds`、不再带 `importance_min/max`；工具页与权限页的 `levels` 逐字节相等且 == `readers.level_contract()`（名字表、`max_level`、`locked_level`、`locked_name`）；人设页带 `max_chars`；日志不传 `lines` 时正好回 `LOG_LINES_DEFAULT` 行（造 460 行只给 400，传 `lines=50` 才给 50）；`memory_add` 发给模型的 schema `enum` 就是 `list(KIND_LABELS)`、且不再有 `importance` 参数；`admin_manage` 发给模型的等级说明含 `0 禁止` 与 `5 归属` 这两端、`min_level` 就是 `LEVEL_MAX`、`help` 给 `LEVEL_MAX+1` 档且那句「6 为永久锁」由 `LEVEL_LOCKED` / `LEVEL_LOCKED_NAME` 拼；**静态扫描**：`index.html` + `js/*.js` + `tool/admin/permissions.py` 去掉注释后不许再出现类别叫法、`L\d 档位名`、`locked_name`、字数上限、`★`、`lines:` 或 `p.limit`（注释里举例可以，所以先剥注释；已用注入样本反证过扫描不是空跑）
 [PASS] web_theme         # 双主题的令牌契约（`tests/regression/test_web_theme.py`，离线）：颜色字面量只准出现在 `base.css`（`mask-image` 的 `#000` 是遮罩形状，放行）；每个 `var(--x)` 都在 `:root` 声明过，没有拼错名也没漏浅色覆盖；暗色定义的颜色令牌浅色必须覆盖——只由 `rgba(var(--*-ch), a)` 派生的豁免（通道一变淡底自己跟着变）；浅色七条信号通道全部比暗色更暗；`--live` 当字色落在 `--bg`/`--panel-2` 上 ≥4.5:1、白字压主按钮实底 ≥4.5:1，浅色墨色阶梯（faint/muted/ink-*）每档 ≥4.5:1；**淡底（.10 alpha，覆盖小牌 .09~.1、标签 .08、危险按钮 .07 那批）与日志暗格上的小字逐个反解**——两主题最差 4.72:1（浅色 `--faint` 直接压在日志暗格 / panel-2；平面改版后重算），这就是「通道只当底、字走 `--ink-*`」那条规则的量化版本；主题脚本的位置钉死：`theme.js` 在 `</head>` 内、样式表之后、body 之前，body 里不许再出现一次，`theme.js` 里不许抄颜色，`<meta name="color-scheme" content="dark light">` 必须在 head；字号契约：最小 `--fs-1` ≥14px、`base.css` 不含 `.small` 缩小工具类
-[PASS] web_persona       # 提示词页（`tests/regression/test_web_persona.py`）：老 config 没有 `models.chat.system_prompt` 时加载即补空串（`set_by_path` 才写得进去）；留空/全空白 = 用代码里的内置默认，写进去后常驻的 PresenceManager 下一轮就换新人设（无需重启），`cfg.save()` 落盘重开仍在；`GET/POST /api/system-prompt` 未登录 401、回执含 `custom/default/effective/is_custom/max_chars`、清空保存回到内置默认、超过 20000 字 400；`models.chat.system_prompt` 不在设置白名单里，走 `POST /api/config` 会被记 `rejected`（人设只有一条写入路径）；内置提示词库：`page/persona` 快照带 `prompts`，按「对话上下文 / 记忆后台 / 识图」三组给全文，十段文案与 `ggbot/prompts/` 逐字同源（新消息头/日程状态头/相关记忆头/尾部衔接/日程到点/占位纠正/归档提炼/取代判定/相似合并/识图描述），识图条带 `is_custom/default`，没有 `POST /api/prompts` 写入口；前端接线：导航项写「提示词」/ `page-persona` / `prompt-lib` / `persona.js` 引用 / `PAGE_META` / 三个按钮都在，编辑框不带 `data-path`（通用设置保存碰不到它），`poll.js` 与 `PAGE_LIVE` 都不碰它（正在打字不会被 1s 轮询冲掉），有未保存改动时切页回来仍是原样，`renderPromptLib(d.prompts)` 与 `applyPersona(d.system_prompt)` 同在一个渲染入口
+[PASS] web_persona       # 提示词页（`tests/regression/test_web_persona.py`）：老 config 没有 `models.chat.system_prompt` 时加载即补空串（`set_by_path` 才写得进去）；留空/全空白 = 用代码里的内置默认，写进去后常驻的 PresenceManager 下一轮就换新人设（无需重启），`cfg.save()` 落盘重开仍在；`GET/POST /api/system-prompt` 未登录 401、回执含 `custom/default/effective/is_custom/max_chars`、清空保存回到内置默认、超过 20000 字 400；`models.chat.system_prompt` 不在设置白名单里，走 `POST /api/config` 会被记 `rejected`（人设只有一条写入路径）；内置提示词库：`page/persona` 快照带 `prompts`，按「对话上下文 / 记忆后台 / 识图」三组给全文，九段文案与 `ggbot/prompts/` 逐字同源（新消息头/日程状态头/相关记忆头/日程到点/占位纠正/归档提炼/取代判定/相似合并/识图描述；`tail_bridge` 尾部衔接已随按会话独立删除），识图条带 `is_custom/default`，没有 `POST /api/prompts` 写入口；前端接线：导航项写「提示词」/ `page-persona` / `prompt-lib` / `persona.js` 引用 / `PAGE_META` / 三个按钮都在，编辑框不带 `data-path`（通用设置保存碰不到它），`poll.js` 与 `PAGE_LIVE` 都不碰它（正在打字不会被 1s 轮询冲掉），有未保存改动时切页回来仍是原样，`renderPromptLib(d.prompts)` 与 `applyPersona(d.system_prompt)` 同在一个渲染入口
 [PASS] temp_video_policy # 视频附件不下载 + temp 过期文件清理
 [PASS] deploy_scripts    # 部署脚本离线回归（`tests/regression/test_deploy_scripts.py`，只用 bash 与临时目录，不碰服务器）：`deploy/*.sh` 与两个 unix 启动脚本 `bash -n` 通过且都是 LF；`render_unit` 把模板里写死的 `/root/GGBot` 换成传入的/当前项目根（`WorkingDirectory`/`ExecStart` 两处都换、不留旧路径、`LimitNOFILE` 不动），`apply_unit` 对同一目标第二次判定「已是最新」且不再 `daemon-reload`；`web_probe` 五种配置（缺失/关面板/自定义端口/无 web 段/坏 JSON）都按代码默认口径给出 `on|off 端口`；`bot_pids` 对认不出的项目根返回空且退出 0；`deploy/rsync-filter.txt` 逐条盯住 17 条排除（含 `*.db.bak-*`，`--reset-db` 的库备份不能被 `--delete` 顺手清了）与 2 条放行、不含 `#`/`;` 注释行、不碰 `config.example.json`，两行 `+` 排在 `- tool/emoji/**` 之前，并按「首个匹配生效」的口径算出表情目录四个 `.py` 加 `config.example.json` 到得了服务器、`index.json`/图片/`config.json`/`usage.json` 到不了（本机没有 rsync，匹配器在测试里现写一份）；workflow 用 `--filter="merge deploy/rsync-filter.txt"` 引用这份、不再有内联 heredoc、没有 `--delete-excluded`；三个启动脚本的探测模块名一致、与 `requirements.txt` 一一对应，并覆盖代码里所有直接 import 的第三方（例外两类：`pydantic` 由 fastapi 带装；AST 认出被 `try/except ImportError` 护住的可选增强，如 `playwright`——故意不进清单也没进探测，没装就降级）；unit 的 `ExecStart` 不带 `--log-level`；`deploy_server.sh` systemd 分支的现场是 `journalctl` 而 `stdout.log` 只在 nohup 分支 tail
 ```
