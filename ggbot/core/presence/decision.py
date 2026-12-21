@@ -175,8 +175,8 @@ class TurnDecider:
         assembled = await self.context.assemble(sid, msgs, overflow=self.archiver.overflow,
                                                 schedule=schedule)
         if assembled.overflow_before_id is not None:
-            # 全局窗口已满：把最旧一段交给后台分批写入记忆，不阻塞本轮回复
-            self.archiver.schedule_global(assembled.overflow_before_id)
+            # 本会话窗口已满：把最旧一段交给后台分批写入记忆，不阻塞本轮回复
+            self.archiver.schedule_session(sid, assembled.overflow_before_id)
         override = globals().get("agent_loop")
         if override is not None:
             # 测试注入的循环仍按完整 agent_loop 签名接收 executor

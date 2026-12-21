@@ -202,36 +202,36 @@ class _StorageBase:
     def trim_messages(self, keep_days: int = 0, max_messages: int = 0) -> int:
         """按保留策略清理旧消息，返回删除条数。
 
-        只动全局游标之前的消息（已归档进记忆），且 `reply_state != waiting`：
-        游标之后未归档的部分、以及待处理积压一律不碰。两个阈值都为 0 表示关闭；
-        同时配置时取并集（超天数或超条数都清）。
+        只动各会话归档游标（`sessions.archived_upto`）之前的消息（已归档进记忆），
+        且 `reply_state != waiting`：游标之后未归档的部分、以及待处理积压一律不碰。
+        两个阈值都为 0 表示关闭；同时配置时取并集（超天数或超条数都清）。
         """
         days = max(0, int(keep_days or 0))
         cap = max(0, int(max_messages or 0))
         if not days and not cap:
             return 0
-        cursor = self.get_global_cursor()
-        if cursor <= 0:
-            return 0
+        # 可清理 = 非待处理，且 id 不超过所在会话的归档游标（按会话独立判定）
+        archived = ("reply_state<>? AND id <= COALESCE("
+                    "(SELECT archived_upto FROM sessions s WHERE s.id=messages.session_id), 0)")
         removed = 0
         with self._lock, self._conn() as c:
             if cap > 0:
                 # 保留最新 cap 条可清理消息：第 cap 新的那条及更新的都不动
                 row = c.execute(
-                    "SELECT id FROM messages WHERE id<=? AND reply_state<>? "
+                    f"SELECT id FROM messages WHERE {archived} "
                     "ORDER BY id DESC LIMIT 1 OFFSET ?",
-                    (cursor, REPLY_BACKLOG, cap - 1),
+                    (REPLY_BACKLOG, cap - 1),
                 ).fetchone()
                 if row is not None and int(row["id"]) > 1:
                     removed += c.execute(
-                        "DELETE FROM messages WHERE id<=? AND reply_state<>?",
-                        (int(row["id"]) - 1, REPLY_BACKLOG),
+                        f"DELETE FROM messages WHERE {archived} AND id<=?",
+                        (REPLY_BACKLOG, int(row["id"]) - 1),
                     ).rowcount
             if days > 0:
                 cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
                 removed += c.execute(
-                    "DELETE FROM messages WHERE id<=? AND reply_state<>? AND ts<?",
-                    (cursor, REPLY_BACKLOG, cutoff),
+                    f"DELETE FROM messages WHERE {archived} AND ts<?",
+                    (REPLY_BACKLOG, cutoff),
                 ).rowcount
         return removed
 

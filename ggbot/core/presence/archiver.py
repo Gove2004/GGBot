@@ -1,12 +1,14 @@
-"""历史自动归档：全局窗口装满时，把窗口最旧的一段分批提炼成长期记忆。
+"""历史自动归档：每个会话各自一条时间线，窗口装满时把该会话最旧的一段分批提炼成长期记忆。
 
-v4.0 起历史是一条跨会话合并的时间线：一次事件最多消化 archive_overflow_messages 条，
-每批 archive_batch_messages 条；一批一次提炼、一次写入记忆、推一次全局游标。
-游标之后的那段尾巴逐字节不动，所以缓存前缀只在消化这一次整体失效，等新消息再攒满才消化下一轮。
-归档跑在后台任务里，不阻塞本轮回复；全局同时只跑一个。批与批之间按 archive_interval_sec
-限速（默认 60s，与记忆写入队列同节奏），免得启动追平积压时提炼调用连发把辅助模型打到 429。
-面板「并入记忆」走 `archive_all_global`：同一条提炼/写入路径，但不受 overflow 限制，
-一次把游标之后的全部历史消化完（消息本身保留，面板仍看得到）。
+历史按会话独立（`sessions.archived_upto` 是该会话的归档游标）：一次事件最多消化
+archive_overflow_messages 条，每批 archive_batch_messages 条；一批一次提炼、一次写入记忆、
+推一次该会话游标。游标之后的那段尾巴逐字节不动，所以缓存前缀只在消化这一次整体失效，
+等新消息再攒满才消化下一轮。归档跑在后台任务里，不阻塞本轮回复；同一会话同时只跑一个。
+批与批之间按 archive_interval_sec 限速（默认 60s，与记忆写入队列同节奏），免得启动追平
+积压时提炼调用连发把辅助模型打到 429。
+面板「并入记忆」走 `archive_all_global`：遍历各会话，同一条提炼/写入路径，但不受 overflow
+限制，一次把每个会话游标之后的全部历史消化完（消息本身保留，面板仍看得到）。
+长期记忆仍是一本全局台账：在哪个会话提炼的都写进同一本记忆，检索不按会话隔离。
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ import time
 
 from ggbot.core.config import retention_policy
 from ggbot.core.presence.context import fmt_archive
-from ggbot.util.session import session_label
+from ggbot.util.session import SYSTEM_SESSION_ID, session_label
 
 logger = logging.getLogger("ggbot.presence")
 
@@ -74,92 +76,102 @@ class HistoryArchiver:
         if self.pace_sec > 0:
             await asyncio.sleep(self.pace_sec)
 
-    # ---------- 全局时间线归档 ----------
+    # ---------- 按会话归档 ----------
 
-    GLOBAL_KEY = "__global__"
+    ALL_KEY = "__all__"   # 面板「并入记忆」遍历各会话的总任务键
 
-    def schedule_global(self, before_id: int) -> None:
-        """全局窗口满时调度一次后台消化；全局已有任务在跑就这轮跳过。"""
-        if not self.enabled:
-            return
-        running = self._tasks.get(self.GLOBAL_KEY)
-        if running is not None and not running.done():
-            return
-        cursor = self.storage.get_global_cursor()
-        batch = self.storage.get_archive_batch_global(cursor, before_id, self.batch)
-        if not batch:
-            return
-        task = asyncio.create_task(self._drain_global(before_id))
-        self._tasks[self.GLOBAL_KEY] = task
+    def _running(self, key: str) -> bool:
+        t = self._tasks.get(key)
+        return t is not None and not t.done()
+
+    def _busy(self, sid: str | None = None) -> bool:
+        """sid 给了看该会话或总任务是否在跑；不给看有没有任何归档任务在跑。"""
+        if sid is not None:
+            return self._running(sid) or self._running(self.ALL_KEY)
+        return any(not t.done() for t in self._tasks.values())
+
+    def _spawn(self, key: str, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks[key] = task
 
         def _done(t: asyncio.Task) -> None:
-            if self._tasks.get(self.GLOBAL_KEY) is t:
-                self._tasks.pop(self.GLOBAL_KEY, None)
+            if self._tasks.get(key) is t:
+                self._tasks.pop(key, None)
 
         task.add_done_callback(_done)
 
-    async def _drain_global(self, before_id: int) -> None:
-        left = self.overflow
-        while left > 0:
-            cursor = self.storage.get_global_cursor()
-            batch = self.storage.get_archive_batch_global(
-                cursor, before_id, min(self.batch, left))
+    def schedule_session(self, sid: str, before_id: int) -> None:
+        """某会话窗口满时调度一次后台消化；该会话或总任务已在跑就这轮跳过。"""
+        if not self.enabled or not sid or self._busy(sid):
+            return
+        cursor = self.storage.get_archive_cursor(sid)
+        batch = self.storage.get_archive_batch(sid, cursor, before_id, self.batch)
+        if not batch:
+            return
+        self._spawn(sid, self._drain_session(sid, before_id))
+
+    async def _drain_session(self, sid: str, before_id: int) -> None:
+        out = self._blank_progress()
+        await self._archive_session(sid, before_id, self.overflow, out)
+
+    async def _archive_session(self, sid: str, before_id: int,
+                               limit: int | None, out: dict) -> bool:
+        """把一个会话游标之后的历史分批消化：limit 给了最多消化这么多条（自动归档），
+        None 表示一直消化到该会话最新一条（面板并入记忆）。失败停在当前批、游标不推进。"""
+        size = self.batch or 64
+        left = limit
+        while True:
+            if left is not None and left <= 0:
+                return True
+            cursor = self.storage.get_archive_cursor(sid)
+            n = size if left is None else min(size, left)
+            batch = self.storage.get_archive_batch(sid, cursor, before_id, n)
             if not batch:
-                return
-            left -= len(batch)
-            if await self._to_memory_global(batch) is None:
-                return
+                return True
+            if left is not None:
+                left -= len(batch)
+            res = await self._to_memory_session(sid, batch)
+            if res is None:
+                out["ok"] = False
+                out["error"] = self._last_error or "提炼或写入失败，剩下的历史未动"
+                return False
+            out["batches"] += 1
+            out["messages"] += res["messages"]
+            out["queued"] += res["queued"]
             await self._pace()
 
-    @staticmethod
-    def _segments(batch: list[dict]) -> list[list[dict]]:
-        """按连续会话切段：一段只有一个来源会话，event 的作用域才不会随批次边界漂移。"""
-        out: list[list[dict]] = []
-        for m in batch:
-            if out and out[-1][0].get("session_id") == m.get("session_id"):
-                out[-1].append(m)
-            else:
-                out.append([m])
-        return out
+    async def _to_memory_session(self, sid: str, batch: list[dict]) -> dict | None:
+        """把一批会话历史提炼进记忆，推进该会话游标。
 
-    async def _to_memory_global(self, batch: list[dict]) -> dict | None:
-        """把一批全局最旧历史提炼进记忆，推进全局游标。
-
-        批次里可能夹着多个会话：按连续会话切段，每段用自己的来源会话提炼与写入。
-        于是 event 的作用域是确定的（有来源会话 → 只在该会话可见，无会话 → global），
-        不再因为一次恰好跨群就整批变成全局事件。
+        单会话批次来源确定：提炼与写入都锚在这个会话，event 的作用域只在该会话可见，
+        profile 仍是全局档案。记忆写进同一本台账，不按会话隔离检索。
         """
         tally = {"messages": len(batch), "queued": 0}
         self._last_error = ""
-        for seg in self._segments(batch):
-            transcript = fmt_archive(seg)
-            if not transcript:
-                continue
-            source_session = seg[0].get("session_id")
+        transcript = fmt_archive(batch)
+        if transcript:
             try:
                 facts = await asyncio.to_thread(
-                    self.llm.extract_memories, transcript,
-                    session=session_label(source_session) if source_session else "全局")
+                    self.llm.extract_memories, transcript, session=session_label(sid))
             except Exception as e:  # noqa: BLE001
                 self._last_error = f"提炼失败：{e}"
-                logger.warning("全局历史归档提炼失败 n=%d: %s", len(seg), e)
+                logger.warning("会话历史归档提炼失败 %s n=%d: %s", session_label(sid), len(batch), e)
                 return None
-            if not facts:
-                continue
-            for f in facts:
-                f["source_session"] = source_session
-                if not f.get("session_id"):
-                    f["session_id"] = source_session
-            try:
-                out = await asyncio.to_thread(self.memory.commit, facts, source_session)
-            except Exception as e:  # noqa: BLE001
-                self._last_error = f"写入记忆失败：{e}"
-                logger.warning("全局历史归档写入记忆失败: %s", e)
-                return None
-            tally["queued"] += out.get("queued", 0)
-        self.storage.set_global_cursor(batch[-1]["id"])
-        logger.info("全局历史归档 %d 条消息 → 记忆队列 入队 %d 条（由后台每分钟处理）",
-                    len(batch), tally["queued"])
+            if facts:
+                for f in facts:
+                    f["source_session"] = sid
+                    if not f.get("session_id"):
+                        f["session_id"] = sid
+                try:
+                    out = await asyncio.to_thread(self.memory.commit, facts, sid)
+                except Exception as e:  # noqa: BLE001
+                    self._last_error = f"写入记忆失败：{e}"
+                    logger.warning("会话历史归档写入记忆失败 %s: %s", session_label(sid), e)
+                    return None
+                tally["queued"] += out.get("queued", 0)
+        self.storage.set_archive_cursor(sid, batch[-1]["id"])
+        logger.info("会话历史归档 %s %d 条消息 → 记忆队列 入队 %d 条（由后台每分钟处理）",
+                    session_label(sid), len(batch), tally["queued"])
         self._trim_retention()
         return tally
 
@@ -173,80 +185,64 @@ class HistoryArchiver:
         if removed:
             logger.info("消息保留策略清理 %d 条（已归档、非待处理）", removed)
 
+    # ---------- 面板「并入记忆」：遍历各会话 ----------
+
     def _blank_progress(self) -> dict:
         return {"ok": True, "error": "", "batches": 0, "messages": 0,
-                "queued": 0, "cursor": self.storage.get_global_cursor(),
-                "started_at": time.time(), "finished_at": 0.0}
+                "queued": 0, "cursor": 0, "started_at": time.time(), "finished_at": 0.0}
 
-    async def _archive_loop(self, out: dict, progress: dict | None = None) -> dict:
-        """把游标后的全部历史分批消化；out 用同一份 dict 原地更新，
-        前端轮询与同步接口看到的是同一套计数。"""
-        size = self.batch or 64
-        before = self.storage.last_message_id_global() + 1
-        while True:
-            cursor = self.storage.get_global_cursor()
-            batch = self.storage.get_archive_batch_global(cursor, before, size)
-            if not batch:
-                break
-            res = await self._to_memory_global(batch)
-            if res is None:
-                out["ok"] = False
-                out["error"] = self._last_error or "提炼或写入失败，剩下的历史未动"
-                break
-            out["batches"] += 1
-            for key in ("messages", "queued"):
-                out[key] += res[key]
+    async def _archive_all_loop(self, out: dict, progress: dict | None = None) -> dict:
+        """遍历各真实会话，把每个会话游标之后的全部历史分批消化；out 原地更新，
+        前端轮询与同步接口看到的是同一套计数。某会话某批失败就停在那里。"""
+        for s in self.storage.list_sessions(limit=1000):
+            sid = str(s.get("id") or "")
+            if not sid or sid == SYSTEM_SESSION_ID:
+                continue
+            before = self.storage.last_message_id(sid) + 1
+            ok = await self._archive_session(sid, before, None, out)
+            out["cursor"] = out["messages"]
             if progress is not None:
                 progress.update(out)
-            await self._pace()
+            if not ok:
+                break
         return out
 
     async def archive_all_global(self) -> dict:
-        """同步版全局归档（接口/CLI 用）：把全局游标之后的全部历史分批提炼进记忆。"""
+        """同步版并入记忆（接口/CLI 用）：遍历各会话，把游标之后的全部历史分批提炼进记忆。"""
         out = {"running": False, **self._blank_progress()}
         if self.memory is None or self.llm is None:
             return {**out, "ok": False, "error": "记忆或模型未就绪"}
-        running = self._tasks.get(self.GLOBAL_KEY)
-        if running is not None and not running.done():
-            return {**out, "ok": False, "error": "全局归档正在运行，稍后再试"}
+        if self._busy():
+            return {**out, "ok": False, "error": "归档正在运行，稍后再试"}
         task = asyncio.current_task()
-        self._tasks[self.GLOBAL_KEY] = task
+        self._tasks[self.ALL_KEY] = task
         try:
-            return await self._archive_loop(out)
+            return await self._archive_all_loop(out)
         finally:
-            out["cursor"] = self.storage.get_global_cursor()
+            out["cursor"] = out["messages"]
             out["finished_at"] = time.time()
-            if self._tasks.get(self.GLOBAL_KEY) is task:
-                self._tasks.pop(self.GLOBAL_KEY, None)
+            if self._tasks.get(self.ALL_KEY) is task:
+                self._tasks.pop(self.ALL_KEY, None)
 
     def start_archive_all_global(self) -> dict:
-        """面板「并入记忆」：后台起一个全局归档任务并立即返回，由状态接口轮询进度。
+        """面板「并入记忆」：后台起一个遍历各会话的归档任务并立即返回，由状态接口轮询进度。
 
-        同一时间只允许一个全局归档；已有一个在跑时直接把当前进度返回，让页面接着看。
+        同一时间只允许一个归档；已有任务在跑时直接把当前进度返回，让页面接着看。
         """
         if self.memory is None or self.llm is None:
             return {**self._archive_progress, "ok": False, "error": "记忆或模型未就绪"}
-        running = self._tasks.get(self.GLOBAL_KEY)
-        if running is not None and not running.done():
+        if self._busy():
             if self._archive_progress.get("running"):
                 return {**self._archive_progress, "ok": True, "already_running": True}
-            return {**self._archive_progress, "ok": False,
-                    "error": "全局归档正在运行，稍后再试"}
+            return {**self._archive_progress, "ok": False, "error": "归档正在运行，稍后再试"}
         progress = {"running": True, **self._blank_progress()}
         self._archive_progress = progress
-        task = asyncio.create_task(self._archive_job(progress))
-        self._tasks[self.GLOBAL_KEY] = task
-
-        def _done(t: asyncio.Task) -> None:
-            if self._tasks.get(self.GLOBAL_KEY) is t:
-                self._tasks.pop(self.GLOBAL_KEY, None)
-
-        task.add_done_callback(_done)
+        self._spawn(self.ALL_KEY, self._archive_job(progress))
         return {**progress}
 
     async def _archive_job(self, progress: dict) -> None:
         try:
-            await self._archive_loop(progress, progress)
+            await self._archive_all_loop(progress, progress)
         except asyncio.CancelledError:
             progress["ok"] = False
             progress["error"] = "归档已取消"
@@ -254,18 +250,16 @@ class HistoryArchiver:
         except Exception as e:  # noqa: BLE001 - 后台任务不能悄悄死掉
             progress["ok"] = False
             progress["error"] = f"归档异常：{e}"
-            logger.exception("全局历史归档后台任务异常: %s", e)
+            logger.exception("会话历史归档后台任务异常: %s", e)
         finally:
-            progress["cursor"] = self.storage.get_global_cursor()
+            progress["cursor"] = progress["messages"]
             progress["running"] = False
             progress["finished_at"] = time.time()
 
     def archive_status(self) -> dict:
         st = dict(self._archive_progress)
-        task = self._tasks.get(self.GLOBAL_KEY)
-        if st.get("running") and (task is None or task.done()):
+        if st.get("running") and not self._running(self.ALL_KEY):
             st["running"] = False
-        st["cursor"] = self.storage.get_global_cursor()
         return st
 
     async def cancel_all(self) -> None:

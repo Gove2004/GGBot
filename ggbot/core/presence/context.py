@@ -1,11 +1,12 @@
-"""上下文组装：一次请求 = 全量工具列表 + 静态人设 + 全局合并历史（带时间/群/用户标签）+ 本轮输入。
+"""上下文组装：一次请求 = 全量工具列表 + 静态人设 + 本会话历史（带时间/群/用户标签）+ 本轮输入。
 
 请求顺序就是缓存顺序（参考 Prompt 缓存：稳定在前、变化在后）：
 - 工具列表与首条 system（人设）所有会话逐字节相同，是跨请求复用的前缀；
-- 历史是一条跨会话追加式时间线，不重写旧消息；
+- 历史按会话独立，是该会话归档游标之后追加式增长的一段，不重写旧消息；
 - 当前状态（预写日记）、相关记忆、日程到点、新消息、本轮时间都只落在最后一条 user 里，每轮只换尾巴。
 长期记忆按本轮内容自动检索几条注入（弱模型不会主动调 `memory_search`，固定注入补上）；
-模型仍可调 `memory_search` 做更针对性的回忆。注入只读，不改命中计数。
+记忆仍是一本全局台账，检索不按会话隔离。模型仍可调 `memory_search` 做更针对性的回忆。
+注入只读，不改命中计数。
 这里只负责"拼出发给模型的 messages"，不决定发不发消息、也不动数据库里的状态。
 """
 
@@ -23,14 +24,11 @@ from ggbot.util.media import media_kind_label
 from ggbot.util.session import SYSTEM_SESSION_ID, oid4, session_label
 
 from ggbot.core.presence import day_script
-from ggbot.prompts.context import LIFE_STATE_PREFIX, MEMORY_BLOCK, NEW_MESSAGE_PREFIX, tail_bridge
+from ggbot.prompts.context import LIFE_STATE_PREFIX, MEMORY_BLOCK, NEW_MESSAGE_PREFIX
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
 from ggbot.prompts.schedule import SCHEDULE_BLOCK
 
 logger = logging.getLogger("ggbot.presence")
-
-# 当前会话被别群消息挤到时间线中间时，尾部重复最近多少条做衔接
-TAIL_REPEAT_LIMIT = 12
 
 # 一轮里检索几条相关记忆：再多就喧宾夺主，模型该看的是眼下这段对话
 MEMORY_HITS = 3
@@ -296,15 +294,13 @@ class ContextBuilder:
     # ---------- 各段 ----------
 
     def history_window(self, sid: str, turn_count: int, overflow: int) -> tuple[list[dict], int | None]:
-        """v3.7 全局合并时间线：全局游标之后的最近 history_limit 条（跨会话、带标签由调用方加）。
-
-        锚在全局游标上追加式增长，游标只在归档消化时前移，所以缓存前缀稳定；
-        满窗时给出要消化的全局位置。本轮 pending 不进历史——它就在今次的新消息里。
-        sid 保留只为兼容调用签名，窗口不再按会话切。
+        """按会话独立的历史窗口：该会话归档游标（`sessions.archived_upto`）之后的最近
+        history_limit 条。锚在该会话游标上追加式增长，游标只在归档消化时前移，缓存前缀稳定；
+        满窗时给出要消化的位置。本轮 pending 不进历史——它就在今次的新消息里。
         """
         fetch_n = self.history_limit + max(10, turn_count)
-        cursor = self.storage.get_global_cursor()
-        history = self.storage.get_recent_messages_global(fetch_n, cursor)
+        cursor = self.storage.get_archive_cursor(sid)
+        history = self.storage.get_recent_messages_after(sid, fetch_n, cursor)
         window = history[-self.history_limit:] if self.history_limit > 0 else []
         keep_from = len(window) - overflow
         before_id = window[keep_from]["id"] if (
@@ -323,17 +319,13 @@ class ContextBuilder:
         schedule 给了就是日程到点：本轮没有群友消息，尾巴换成那条日程的指令。
         相关记忆按本轮内容（群友的话或日程指令）自动检索几条注入，弱模型不必主动调 memory_search。
         """
-        # SQLite 读放线程里：历史窗口每次都要查消息表和全局游标，别卡住事件循环的收发。
-        # v3.7：一条跨会话合并、锚在全局游标上的时间线（每条带群/用户标签）。
+        # SQLite 读放线程里：历史窗口每次都要查消息表和该会话游标，别卡住事件循环的收发。
+        # 历史按会话独立：一条锚在该会话游标上、只含本会话消息的时间线（每条带群/用户标签）。
         window, before_id = await asyncio.to_thread(
             self.history_window, sid, len(msgs), overflow)
-        # 短期分层：保留时间顺序（缓存前缀才稳定），只去掉别的会话的助手消息——
-        # 它们在上下文里同样标着 [我]，最容易被误当成本会话说过的话。
-        # 当前会话若已经被后面的别群消息挤到中间，就在尾部重复最近一小段做衔接，
-        # 既不重排时间线，也不用把整条线按会话重切。
-        display = [h for h in window
-                   if h.get("session_id") != SYSTEM_SESSION_ID
-                   and (h.get("session_id") == sid or h.get("role") == "user")]
+        # 历史按会话独立：窗口里全是本会话的消息，直接按时间顺序铺进上下文，
+        # 不再跨会话过滤、也不需要在尾部重复衔接（没有别群消息插进来）。
+        display = [h for h in window if h.get("session_id") != SYSTEM_SESSION_ID]
         messages = [{"role": "system", "content": self.system_prompt}]
 
         def add_line(h: dict) -> None:
@@ -353,12 +345,6 @@ class ContextBuilder:
                 logger.warning("系统会话记录日程失败", exc_info=True)
         for h in display:
             add_line(h)
-        if display and display[-1].get("session_id") != sid:
-            recent = [h for h in display if h.get("session_id") == sid][-TAIL_REPEAT_LIMIT:]
-            if recent:
-                messages.append({"role": "system", "content": tail_bridge(session_label(sid))})
-                for h in recent:
-                    add_line(h)
         tail_parts: list[str] = []
         if life:
             tail_parts.append(LIFE_STATE_PREFIX + life)
@@ -390,9 +376,8 @@ class ContextBuilder:
         """按此刻的库与配置现算一份上下文，供面板「上下文」页展示。
 
         只读不写：不记系统会话、不动游标、不发请求。有等待回复的消息时以队首会话为本轮，
-        否则以时间线上最近一条真实消息所属会话为本轮；历史窗口与正式 assemble 保持同一口径。
+        否则以最近活跃的真实会话为本轮；历史窗口按会话独立，与正式 assemble 同一口径。
         """
-        window, _ = self.history_window("", 0, 0)
         backlog = self.storage.backlog_sessions() if hasattr(self.storage, "backlog_sessions") else []
         waiting_total = sum(int(row.get("pending") or 0) for row in backlog)
         sid = ""
@@ -402,14 +387,13 @@ class ContextBuilder:
             if sid:
                 pending = self.storage.get_backlog_messages(sid, 1000)
         if not sid:
-            recent = next((h for h in reversed(window)
-                           if h.get("session_id") != SYSTEM_SESSION_ID), None)
-            if recent:
-                sid = str(recent.get("session_id") or "")
-
-        display = [h for h in window
-                   if h.get("session_id") != SYSTEM_SESSION_ID
-                   and (not sid or h.get("session_id") == sid or h.get("role") == "user")]
+            for s in self.storage.list_sessions(limit=20):
+                cand = str(s.get("id") or "")
+                if cand and cand != SYSTEM_SESSION_ID:
+                    sid = cand
+                    break
+        window, _ = self.history_window(sid, 0, 0) if sid else ([], None)
+        display = [h for h in window if h.get("session_id") != SYSTEM_SESSION_ID]
         messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
 
         def add_line(h: dict) -> None:
@@ -420,12 +404,6 @@ class ContextBuilder:
 
         for h in display:
             add_line(h)
-        if sid and display and display[-1].get("session_id") != sid:
-            recent = [h for h in display if h.get("session_id") == sid][-TAIL_REPEAT_LIMIT:]
-            if recent:
-                messages.append({"role": "system", "content": tail_bridge(session_label(sid))})
-                for h in recent:
-                    add_line(h)
 
         _block, life = self.life_snapshot()
         tail_parts: list[str] = []
