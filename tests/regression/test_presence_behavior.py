@@ -6,6 +6,7 @@
 - 空闲主动开口已回退：决策层/入站不再有主动回合入口，配置白名单不再含相关键；
 - legacy 双模式已移除：mode/start_online/renew_* 等键不在白名单；
 - 相关记忆按本轮内容自动注入几条（弱模型不主动调 memory_search）；历史与实时消息为 `会话|用户|消息`，不注入时间前缀。
+- 逐会话在场读数诚实：panel_rows 只报本会话活动（积压/优先级/上次轮到多久），不复制全局窗口态；全局窗口态与倒计时只在 status 顶层。
 """
 import asyncio
 import atexit
@@ -137,6 +138,26 @@ async def main():
     assert "behavior.presence.self_names" in ALLOWED_SETTINGS
     assert "behavior.presence.wake_on_name" in ALLOWED_SETTINGS
     print("OK 主动开口回退 + legacy 移除：入口与配置键均已清理，喊名两键保留")
+
+    # ---------- 逐会话在场读数诚实：panel_rows 只报本会话活动，不复制全局窗口态 ----------
+    storage2, p2 = make_pm({"wake_on_at_message": False, "wake_on_name": False}, db=_DB)
+    sid_a = storage2.get_or_create_session("group:PANELA", "group")
+    storage2.get_or_create_session("group:PANELB", "group")
+    await p2.handle_message(inbound("pa1", key="group:PANELA", content="在吗"))
+    w2 = p2.inbound
+    await w2.open("wake-on-at", sid_a)
+    rows = w2.panel_rows()
+    assert rows and all({"sid", "label", "pending", "priority", "last_served_ago_sec"} <= set(r)
+                        for r in rows), rows
+    assert all(not ({"state", "reason", "remaining_sec", "debounce_count"} & set(r))
+               for r in rows), "逐会话行不该再带全局窗口态"
+    ra = next(r for r in rows if r["sid"] == sid_a)
+    assert ra["pending"] >= 1 and ra["priority"] == "P0", ra
+    st = p2.status()
+    assert st["state"] == "online" and st["reason"] == "wake-on-at", st
+    assert st["next_event"] == "离线倒计时" and st["remaining_sec"] > 0, st
+    assert st["debounce_count"] >= 1, st
+    print("OK 逐会话在场读数诚实：panel_rows 报本会话积压/优先级，全局窗口态只在 status 顶层")
 
     print("\n[PASS] test_presence_behavior 全部断言通过")
 
