@@ -389,7 +389,7 @@ tr:hover .row-actions { opacity: 1; }
   position: sticky; top: 0; z-index: 1;
   display: flex; align-items: center; gap: var(--s-2);
   padding: var(--s-2) 2px; margin-bottom: 2px;
-  background: linear-gradient(180deg, var(--bg) 72%, transparent);
+  background: var(--bg);
 }
 .schedule-item {
   position: relative;
@@ -418,33 +418,25 @@ tr:hover .row-actions { opacity: 1; }
 .schedule-foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
 .schedule-foot .muted { font-variant-numeric: tabular-nums; }
 
-/* 「此刻」= 整行高亮：暖色底、实边、左侧光条，扫一眼就能定位，不靠小标签 */
+/* 「此刻」= 整行高亮：一档暖色实底 + 实边 + 左侧实心标记，扫一眼就能定位。
+   与逾期/今天同一套平面语言：不用渐变、不做光晕、不跑持续动画。 */
 .plan-row.now {
-  background: linear-gradient(90deg, rgba(var(--amber-ch), .22), rgba(var(--amber-ch), .07) 62%, transparent);
-  border-color: rgba(var(--amber-ch), .55);
-  box-shadow: inset 3px 0 0 var(--amber), 0 10px 26px -20px rgba(var(--amber-ch), .9);
+  background: rgba(var(--amber-ch), .1);
+  border-color: rgba(var(--amber-ch), .5);
 }
 .plan-row.now:hover {
-  background: linear-gradient(90deg, rgba(var(--amber-ch), .27), rgba(var(--amber-ch), .10) 62%, transparent);
-  border-color: rgba(var(--amber-ch), .68);
+  background: rgba(var(--amber-ch), .14);
+  border-color: rgba(var(--amber-ch), .62);
 }
 .plan-row.now::before {
   background: var(--amber);
   opacity: 1;
-  animation: plan-now-pulse 2.2s ease-in-out infinite;
 }
 .plan-row.now .plan-time strong,
 .plan-row.now .plan-time span,
 .plan-row.now .plan-time i,
 .plan-row.now .plan-event { color: var(--text); }
 .plan-row.now .plan-event { font-weight: 600; }
-@keyframes plan-now-pulse {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(var(--amber-ch), .22); }
-  50% { box-shadow: 0 0 0 7px rgba(var(--amber-ch), .04); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .plan-row.now::before { animation: none; }
-}
 
 /* ================= 设置 ================= */
 /* 所有分组同时铺开：普通组两列并排，字段多的模型/在场组各占一整行，保存条吸在底部 */
