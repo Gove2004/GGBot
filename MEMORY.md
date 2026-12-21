@@ -101,7 +101,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **提炼出的是结构化事实，不是一句话**：`extract_memories` 每条返回 `{content, kind, subject, expires_in_days}`，
   模型退回旧形状（纯字符串数组）也收。→ 只有一句正文的记忆没法分组、没法取代、没法到期，"谁"和"什么时候作废"必须在写的时候问出来，
   事后靠正则猜人名只会猜错。
-- **一次请求按缓存顺序拼**：全量 tools 数组 → 静态人设 → 最近历史（每条带 `[时:分]` + 群/人标签）→ 本轮消息。
+- **一次请求按缓存顺序拼**：全量 tools 数组 → 静态人设 → 最近历史（每条为 `会话|用户|消息`，不注入时间前缀）→ 本轮消息。
   → 前两段字节级跨会话不变，厂商前缀缓存才命中得了；本轮消息每次都变，只能放尾巴上。
   → 长期记忆不进请求（2026-11-30 起）：以前 top-3 固定在尾巴注入，每轮都塞一批可能无关的旧条目，还靠 `touch` 把噪声越喂越长寿；现在只在模型调 `memory_search` 时取。
   改动时注意：想把任何"每次都不同"的东西（动态人设、按等级裁剪的 schema、摘要）往前挪，先想清楚它会不会劈开前缀；别把记忆段加回 `assemble`。
@@ -155,7 +155,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   整组清理仍由 `delete_memories_by(subject/kind/session)` 提供，归 CLI/运维使用；
   **条件全空就一条不删**，清空整库只有 `main.py --reset-db`。
 - **图片先描述再入库**：入站图片走识图，正文落成 `[图片]（描述）`；这个形状就是历史里的形状，模型学到的是"我看过了"。
-- **给模型看的名字带一条稳定的 4 位尾巴**：历史和本轮消息的每一行都写成 `[昵称#openid前4位]`（`context.sender_label`），
+- **给模型看的名字带一条稳定的 4 位尾巴**：历史和本轮消息的每一行都写成 `昵称#openid前4位`（`context.sender_label`），
   没有昵称时只剩这 4 位，不会写成 `id#id`。
   → QQ 昵称既会改又会撞车：只写昵称时，同一个人换了昵称被当成两个人、两个人撞了昵称被当成一个人，
   模型分不清这句话在回谁（「分不清人」）。这 4 位是唯一不会变的。
@@ -172,14 +172,11 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   → 代价与兜底：模型可能不主动查。人设【怎么行动】与 `memory_search.description` 都写明「记忆不会自动出现，问旧事/查某人偏好先查」；
     `memory_search` 是 L1，默认全量下发，不靠等级或配置才能用。
   改动时注意：别把任何记忆摘要、top-k 或 `digest` 加回 `assemble`；记忆检索只读，命中强化与淡出现在已整体移除。
-- **每条消息进上下文带 `[时:分]`（2026-11-30）**：历史行、本轮实时消息、助手自己的话统一成
-  `[00:14] [群聊#a1b2] [昵称#id] 正文`（助手是 `[我]`）；时间取自 `messages.ts`（入站用平台事件时间，助手用发送时刻），
-  由 `context.fmt_time` 在拼装时生成，不落库、不改表。
-  → 为什么：以前上下文只有"先后顺序"没有时间，离线积压、跨会话合并时间线、隔天消息在模型眼里是同一条连续对话，
-    分不清"刚刚"和"昨天"，任务/约定也容易错位；补上时:分后每条新消息本身就能被定位。
-  → 已知取舍：只到分、不带日期，跨天仍靠消息顺序理解；日报/跨天约定这类需要日期时不要从这枚标签推日期。
-  改动时注意：`util/text.strip_context_tags` 的 `_TAG_WORD` 已把 `\d{1,2}:\d{2}` 列入，模型照抄 `[00:14]` 会在出站前剥掉；
-  归档用的 `fmt_archive` 同样带 `[时:分] [群聊/私聊] [昵称#id]`（2026-11-30 起），两套格式保持一致，改一处记得改另一处。
+- **每条消息进上下文不注入时间（2026-12-21）**：历史行、本轮实时消息统一成 `会话|用户|消息`
+  （`群聊#a1b2|小明#5401|正文`，系统行 `系统#0000|日程状态|内容`）；自己的历史回复只放纯正文。
+  → 为什么：每行前缀 `HH:MM|` 既占 token，又让模型误把时间当消息内容照抄；需要时间时模型自己调 `time` 工具。
+  改动时注意：聊天上下文不注入时间；归档用的 `fmt_archive` 仍保留 `[时:分] [群聊/私聊] [昵称#id]`，
+  因为记忆提炼要靠时间判断相对日期与到期。`util/text.strip_context_tags` 保留剥除旧 `[时:分]` / `[--:--]` 标签的规则，兼容模型照抄旧格式。
 
 - **记混治理（2026-11-30）**：从「名字即身份」改成「稳定 id 才是身份」，并给记忆补来源与作用域。
   → 数据：`memories` 新增 `subject_id`（稳定 openid）、`source_session`、`source_msg_id`、`scope`（global/session）。
@@ -811,7 +808,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] log_filter        # 面板日志筛选口径（`tests/regression/test_log_filter.py`：3005 行合成日志 + TestClient 打 `/api/logs`）：等级是门槛（INFO 及以上含 WARNING/ERROR/CRITICAL，DEBUG 为全部）、无等级列的堆栈续行继承上一条等级；先按等级筛、后截断，会话/内容筛选扫全量（3000 行 DEBUG 噪声之前的老 WARNING 也搜得到）且忽略大小写；回执 `logs`（最近 N 行）+ `total`（命中总数），解析不出格式的行同样走筛选、不再绕过
 [PASS] startup_online    # 重启后本会话首条消息直接上线（reason=startup、日志「启动上线」）、两条都进在线窗口不重复触发；start_online=false 时恢复离线积压语义（只入库等窗口/@ 唤醒）
 [PASS] backlog_reply     # 自然上线带上积压（`tests/regression/test_backlog_reply.py`）：到点上线时除最后一条全部置「已读 + 不需要回复」，最后一条（storage 行，字段够出站用）仍挂待处理并投进在线窗口；回复那段跑真链路（决策层 → 上下文组装 → Outbox/Outbound → 假网关），续期、`reply_state=answered`、助手消息入库、`sends` 回执一次验齐；非@ 且窗口里没有可回的消息就走主动发送；空积压不往窗口塞东西（本用例积压不含@/名字，话头只有最后一条；多话头方案已回退，见 presence_behavior）
-[PASS] presence_behavior # 在场感回退后的行为（`tests/regression/test_presence_behavior.py`）：群友说话不抬在线倒计时（活动续期已回退、`state.on_message` 不存在）；喊名唤醒保留（reason=wake-on-name、开关/空 `self_names` 可关）；自然上线只回最后一条、其余只读（多话头已回退）；记忆不再固定注入（`memory_block` 不存在），上下文里只有历史与本轮消息且都带 `[时:分]`；主动回合入口与四个配置键均已移除、喊名两键仍在白名单
+[PASS] presence_behavior # 在场感回退后的行为（`tests/regression/test_presence_behavior.py`）：群友说话不抬在线倒计时（活动续期已回退、`state.on_message` 不存在）；喊名唤醒保留（reason=wake-on-name、开关/空 `self_names` 可关）；自然上线只回最后一条、其余只读（多话头已回退）；记忆不再固定注入（`memory_block` 不存在），上下文里只有历史与本轮消息且都不带时间前缀；主动回合入口与四个配置键均已移除、喊名两键仍在白名单
 [PASS] cross_session    # v3.7 跨会话统一（`tests/regression/test_cross_session.py`）：A 群 commit 的档案 B 群 search 得到（profile 全局可读）；同 subject_id 跨群再写即归并成一条；同名不同 id 不合并；记忆整本台账可读、不按来源会话隔离；`send_to` 注册且门槛 L3，L3 指挥者调它把话真发到乙的单聊（主动无锚点）、助手消息落在目标会话，L1 被拒、查无此人失败返回；早已删除的「其它会话最近动态」不再出现；出站会剥掉模型照抄的 `[时:分]` 标签
 [PASS] session_admin    # 会话管理接口（`tests/regression/test_session_admin.py`，临时库 + 桩 LLM/记忆）：`POST /api/context/archive` 把全局游标之后的 40 条按 16 一批消化成 3 批记忆（不受 overflow 限制、`archive_enabled=false` 也照做），回 batches/messages/queued/cursor，**消息保留、只推进游标**、`_tasks` 不留占位；空游标回 0 批也算成功；跨会话（G 40 + H 30）在同一游标上一起消化；单会话批次把来源会话写进 session_id/source_session，跨会话批次不硬猜（None）；写入失败回 409 且游标与消息原样留着，修好后重试补完；游标已推进过时只消化剩下的 5 条；`POST /api/context/archive/start` + `GET /api/context/archive/status` 后台跑完并留最后结果（再点空任务成功返回 0 条）；`GET /api/page/sessions` 只回真实会话列表（不含系统/全局），`GET /api/page/context` 回实时上下文 `{context:{...}}`；`DELETE /api/sessions/{sid}/context` 只清该会话、全局游标不动；`DELETE /api/sessions/{sid}` 删掉会话行/消息/锚点/出站/该会话任务（回 messages/tasks），长期记忆与别的会话任务不动，再删 404，下次来消息重新建会话；未登录 401、未知会话 404
 [PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半（v3.7 全局时间线 + `meta.global_cursor`，每段独立空库）：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、expires_in_days），逐批走 `memory.commit` 入队（单会话批次带 source_session，跨会话批次 session=None），日志一行 `全局历史归档 64 条消息 → 记忆队列 入队 a 条（由后台每分钟处理）`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空单个会话只把该会话的旧游标归零（全局游标不动）；后台任务不阻塞回复
@@ -821,7 +818,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] web_ui_memory     # 记忆页浏览器实测（历史记录；现口径已改为队列化）：列表不再按人分组/不显示类别与保留分、左列显示写入日期；表头「共 N 条 · 整理队列 N 条 · 失败 N 条 · 上次处理 HH:MM:SS」；新增/登记合并只入队，后台每 60 秒处理一条（写入取代判定 / LLM 综合合并）；到期日已过挂「已过」徽标；旧的「上限提示」与「立即遗忘扫描」已删除
 [PASS] web_tools         # 元宝 SearchPro：`Response.Pages` 里每条 JSON 字符串 → 行（逐条再解一次；标题/摘录去 HTML 实体、`date` 归一成 `published`、没 `url` 的丢掉、`passage` 缺才退 `content`）、参数口径（`Cnt` 按 k 向上取 10/20/30/40/50 五档并封顶 50、`Mode`/`Site` 没配不传、`mode` 非 0/1/2 拒绝、`Query` 超 1500 字节按字节截且半个汉字丢掉、`Authorization: Bearer` 与端点地址）、错误码翻人话（key 无效/未开通/欠费/太频繁/参数不合法，含 `{Code}` 与 `{Response.Error.Code}` 两种错误体、HTTP 403 与连不上/非 JSON）、**HTTP 200 + `Response.Error` = 报错**（没有 Error 的空 Pages 才回 `[]`）、`api_key` 没填不下发且一个请求都不发、每日配额（3 次放行第 4 次拦住且拦住那次不占额度、跨天归零、坏文件当 0、写不回仍放行、填 0 不限也不写文件、`run()` 到顶时一个请求都不发且换了实例=重启仍认）；HTML 正文提取与编码识别、超时/体积/字符限制、SSRF 拒绝回环/内网/保留地址与 file://；published 归一函数各格式都认（ISO、中英文月名、`2026-09-29 00:00:00`，认不出回空）；关键词字面重合度 <0.3 判为不沾边→返回 note 且不去抓正文（`……` 这类拆不出词的不判、空结果不误标），相干结果不带 note；search read=true 并发抓前 3 条正文（单页失败只标 content_error）；fetch urls 批量最多 5 个并回 N/M 成功；浏览器兜底（只拦到 BLOCK_STATUSES 那批码才走 `_render_pages`，404 不走；一次调用最多补 BROWSER_MAX_PAGES 页；没装 playwright 时错误里既留原状态码又给出装法；`browser_render=false` 一个浏览器都不起；`_guard_route` 用真 `_assert_public_url` 掐掉内网/元数据/`file://` 并 abort 图片字体，逐跳重做校验）；两条道都没进去时 `content_error` 带「旧快照」那句 
 [PASS] web_live          # 用本地 `tool/web/config.json` 里的元宝 key 真实调用两次（`王者荣耀 新英雄 2026` / `北京 天气 2026年11月4日`），各回 3 条且都对题；实测 `site` 是站点名、`date` 多为空、错误都在 `Response.Error`——解析口径与文档就是这么对不上，改这块前先看代码注释
-[PASS] system_prompt     # 默认提示词六段（真人/感觉/说话/输入长什么样/在场与边界/行动），仅保留感觉与说话方式（无固定名字/经历），工具行动与主动记忆引导生效；输入标记六种（含 `[时:分]`）集中解释、没描述/没转写不编；整段全静态、不含任何运行时占位符，跨会话逐字节一致
+[PASS] system_prompt     # 默认提示词六段（真人/感觉/说话/输入长什么样/在场与边界/行动），仅保留感觉与说话方式（无固定名字/经历），工具行动与主动记忆引导生效；输入标记六种集中解释、没描述/没转写不编（上下文行不注入时间前缀）；整段全静态、不含任何运行时占位符，跨会话逐字节一致
 [PASS] presence_proactive # 发送通道一律先试可回：本轮批次有可回消息用它、没有就回看窗口内最近一条，同一个锚点的 msg_seq 接着上次排；锚点这本账落在 `reply_anchors` 表里，**进程重启也从上次接着排**、不会又从 1 开始撞上平台拒绝的重复 msg_id+msg_seq（`tests/regression/test_proactive.py` 的跨重启场景直接查表核对）；锚点回满 5 次（群）/过期 → 无锚点，这一轮改主动发送（不带 msg_id/event_id）并受 `proactive_enabled` 与每分钟/每日闸门约束；每条发送的实际路径（被动/主动/降级）都落在 `sends` 里；回合外发言只剩一条路——任务到点开的那一轮（`pm.run_task`）同样先找锚点、过同一个主动闸门，锚点回满且主动关闭时返回 `blocked`，一场都不发、下一轮再试
 [PASS] task_rule         # 任务时间规则（`tests/regression/test_task_rule.py`，全离线不碰库）：`parse_when` 只认固定写法（+30m/+2h/+1d/18:30/10-30 18:30/2026-10-30 18:30），非法与看不懂的都把合法写法回给用户，只说 `18:30` 而今天已过就滚明天、`MM-DD` 滚下一年；`parse_rule` 认中英两种说法并把 `monthly` 归一成 `monthly:<几号>`、`every:30m`/`every:2h`/`every:1d` 认单位；`rule_seconds` 与 `rule_label` 同一份口径（间隔下限校验、日志、面板都靠它）；`advance` 从**原本那一格**往后推（迟到两分钟发出的 8 点打卡，下一场仍是明天 8:00，钟点不漂）、`weekdays` 跳过周六日、`monthly:31` 在没 31 号的月份 clamp 到当月最后一天而下个月又回到 31 号（不锯齿式漂移）；`fmt_due`/`span_text` 的中文显示
 [PASS] task_tick         # task 三件套与巡检循环（`tests/regression/test_task_tick.py`，全离线）：载荷是 `instruction`（到点交出去跑一个完整回合，不是念台词）；排与校验（空会话/空指令/超长/过去时间/超 `max_days`/超 `max_pending`、`repeat` 看不懂报错、间隔低于 `min_interval_sec` 被拒、`times` 只在填了 `repeat` 时生效且负数与超 `max_repeat_times` 被拒）、周期字段落库（`times=0`=一直排到被取消）、列表口径（待触发按到期从近到远、周期项带规则与「已跑/总场数」）、取消（按编号或唯一关键词，多条命中给候选，别人的除 L5 外撤不掉，**取消周期项一次停整条**）；状态流转：`sent`/`silence` 都算跑完并落定，`blocked` 不计失败、留 `pending` 下一轮重试，`error`/`denied` 各记一次失败、连着到 `max_failures` 才置 `failed`；周期逐场滚动、排满才退场、跑成一场就清零失败计数；错过宽限时一次性直接 `expired`、周期只跳过没赶上的场次（`fired_count` 不变）；统计与筛选/分页口径
