@@ -98,6 +98,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   改动时注意：SCHEMA 里没有 `summary` 列，读写都别加回来；`archive_overflow_messages` 先夹 4096、再夹到「窗口减一批」，
   这样缩窗后至少还剩一批历史（一批就能装满窗口时等于不归档）；游标远落在窗口之前时（归档关过一阵，或连续几批没落地）
   先从库里最旧的一条批批往记忆补，追上窗口才恢复锯齿——这是有意的，别让归档跳过没进过记忆的历史。
+  → 2026-12-21 线上排查：写入队列虽限速（每 60s 一条），但**提炼** `extract_memories` 在归档循环里不限速，启动追平积压时
+  一批批紧贴连发（约 15s 内二十次辅助模型调用），把免费档打到 429。现给 `_drain_global` / `_archive_loop` 加批间 `_pace()`：
+  按 `archive_interval_sec`（生产默认 60s，由 `_ensure_defaults` 填充；代码兜底 0=不限速，测试与手工 cfg 直接构造 context 不走填充）歇一下再消化下一批，
+  与写入队列同节奏。游标「成功才推进」语义不变，限速只插在批与批之间。
 - **提炼出的是结构化事实，不是一句话**：`extract_memories` 每条返回 `{content, kind, subject, expires_in_days}`，
   模型退回旧形状（纯字符串数组）也收。→ 只有一句正文的记忆没法分组、没法取代、没法到期，"谁"和"什么时候作废"必须在写的时候问出来，
   事后靠正则猜人名只会猜错。
@@ -814,7 +818,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] presence_behavior # 在场感回退后的行为（`tests/regression/test_presence_behavior.py`）：群友说话不抬在线倒计时（活动续期已回退、`state.on_message` 不存在）；喊名唤醒保留（reason=wake-on-name、开关/空 `self_names` 可关）；自然上线只回最后一条、其余只读（多话头已回退）；相关记忆自动注入恢复（`memory_block` 存在，有命中拼进尾巴、无门面不注入），上下文消息不带时间前缀；主动回合入口与四个配置键均已移除、喊名两键仍在白名单
 [PASS] cross_session    # v3.7 跨会话统一（`tests/regression/test_cross_session.py`）：A 群 commit 的档案 B 群 search 得到（profile 全局可读）；同 subject_id 跨群再写即归并成一条；同名不同 id 不合并；记忆整本台账可读、不按来源会话隔离；`send_to` 注册且门槛 L3，L3 指挥者调它把话真发到乙的单聊（主动无锚点）、助手消息落在目标会话，L1 被拒、查无此人失败返回；早已删除的「其它会话最近动态」不再出现；出站会剥掉模型照抄的 `[时:分]` 标签
 [PASS] session_admin    # 会话管理接口（`tests/regression/test_session_admin.py`，临时库 + 桩 LLM/记忆）：`POST /api/context/archive` 把全局游标之后的 40 条按 16 一批消化成 3 批记忆（不受 overflow 限制、`archive_enabled=false` 也照做），回 batches/messages/queued/cursor，**消息保留、只推进游标**、`_tasks` 不留占位；空游标回 0 批也算成功；跨会话（G 40 + H 30）在同一游标上一起消化；单会话批次把来源会话写进 session_id/source_session，跨会话批次不硬猜（None）；写入失败回 409 且游标与消息原样留着，修好后重试补完；游标已推进过时只消化剩下的 5 条；`POST /api/context/archive/start` + `GET /api/context/archive/status` 后台跑完并留最后结果（再点空任务成功返回 0 条）；`GET /api/page/sessions` 只回真实会话列表（不含系统/全局），`GET /api/page/context` 回实时上下文 `{context:{...}}`；`DELETE /api/sessions/{sid}/context` 只清该会话、全局游标不动；`DELETE /api/sessions/{sid}` 删掉会话行/消息/锚点/出站/该会话任务（回 messages/tasks），长期记忆与别的会话任务不动，再删 404，下次来消息重新建会话；未登录 401、未知会话 404
-[PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半（v3.7 全局时间线 + `meta.global_cursor`，每段独立空库）：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、expires_in_days），逐批走 `memory.commit` 入队（单会话批次带 source_session，跨会话批次 session=None），日志一行 `全局历史归档 64 条消息 → 记忆队列 入队 a 条（由后台每分钟处理）`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空单个会话只把该会话的旧游标归零（全局游标不动）；后台任务不阻塞回复
+[PASS] memory_archive    # 满窗后消化的是窗口最旧的一段、窗口当场减半（v3.7 全局时间线 + `meta.global_cursor`，每段独立空库）：默认 1024 满窗一次 8 批 × 64 条写完后窗口回到 512/1024（1024 条库实测）、128 窗口配 16 批 64 消化量走完整锯齿（满 128→剩 64→攒满→再消化，缩窗后留下的正是原先最新的一半，逐字节不动）、消化量钳在「窗口-一批」以内（128/16→112，一批就装满窗口时视为不归档）、游标远落后于窗口时先从最旧的补进记忆追上才算；每批提炼出的是结构化事实（kind=profile/event、subject、expires_in_days），逐批走 `memory.commit` 入队（单会话批次带 source_session，跨会话批次 session=None），日志一行 `全局历史归档 64 条消息 → 记忆队列 入队 a 条（由后台每分钟处理）`；写入失败停在首批不推进游标、下一轮同一批重试补完；开关关闭时不消化也不缩窗；清空单个会话只把该会话的旧游标归零（全局游标不动）；后台任务不阻塞回复；批间按 `archive_interval_sec` 限速（`archive_pace`：设 7s 时 4 批各歇一次、代码兜底 0 不限速）
 [PASS] memory_identity   # 记忆身份/作用域/检索（`tests/regression/test_memory_identity.py`）：同名不同 id 不并档、标签/会话/actors/全局消息四级反查、歧义不猜；记忆整本台账可读、不按会话过滤；profile 读时只回最新一条；向量开启时没有 embedding 的旧条目仍参与关键词召回
 [PASS] context_layering  # 短期上下文分层（`tests/regression/test_context_layering.py`）：历史保持时间顺序、其它会话的助手回复被丢掉；当前会话已在尾部时不重复，被别群消息挤离尾部时尾部重复最近 12 条并加衔接提示
 [PASS] memory_migration  # 记忆一次性迁移（`tests/regression/test_memory_migration.py`）：旧表自动补 4 列/索引、`昵称#id` 反查唯一 openid、歧义 subject 不合并并进 JSON 清单、只删同 id 完全重复、跨会话 event 不误并、幂等/force/备份
