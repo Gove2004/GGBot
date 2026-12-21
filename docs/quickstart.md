@@ -37,7 +37,7 @@ Copy-Item db\config.example.json db\config.json
 | --- | --- | --- |
 | `appid` / `appsecret` | 可扫码 | QQ 机器人凭据；面板「设置 → QQ 绑定」扫码写入后可自动连接，也支持手填 |
 | `models.chat.base_url` / `.api_key` / `.model` | 是 | 主聊天模型：任意 OpenAI 兼容服务；模型需支持 function calling |
-| `models.chat.system_prompt` | 否 | 人设整段（系统提示词）；留空 = 用 `ggbot/prompts/identity.py` 里的内置默认。日常改它不用碰配置文件：面板「人设」页读写就是这个键 |
+| `models.chat.system_prompt` | 否 | 人设整段（系统提示词）；留空 = 用 `ggbot/prompts/identity.py` 里的内置默认。日常改它不用碰配置文件：面板「提示词」页读写就是这个键 |
 | `models.aux.*` | 否 | 辅助模型，只承担记忆提炼与记忆合并；`enabled=false` 或字段全空时跟随 `models.chat`（空字段各自继承），配置不完整按未启用处理 |
 | `models.embedding.base_url` / `.api_key` / `.model` | 否 | 任意 OpenAI 兼容 `/embeddings`；缺任一项或 `enabled=false` 时记忆自动改用关键词检索，不影响启动 |
 | `memory.reconcile` | 否 | worker 写入前的取代判定开关（默认 true）；关掉则退回去重直写。记忆无上限/无遗忘扫描，不再有 `max_memories` / `forget_after_days` / `sweep_every_writes` |
@@ -80,7 +80,7 @@ bash start_mac.command
 
 启动后：QQ gateway 连接成功 → 消息只入库 → @ / 私聊 / 任务到点 / 唤醒间隔到了才开在线窗口（默认初始 1 分钟，每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5–10 秒挑一个会话处理，每轮最多读 `behavior.presence.max_unread_per_turn` 条，默认 30，0=不限）→ 模型决定接不接话。
 
-Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。面板不再强制三栏：仪表盘、日志、上下文、记忆、表情包、人设、设置、用户、工具单页铺开，只有会话、日程用列表 + 详情分栏；手机（≤ 900px）单页自然滚动，分栏页走侧栏 → 列表 → 详情三级钻取。详见 [Web 面板](web-panel.md)。
+Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。面板不再强制三栏：仪表盘、日志、上下文、记忆、表情包、提示词、设置、用户、工具单页铺开，只有会话、日程用列表 + 详情分栏；手机（≤ 900px）单页自然滚动，分栏页走侧栏 → 列表 → 详情三级钻取。详见 [Web 面板](web-panel.md)。
 
 跑测试与运维 CLI 也统一用项目 venv：
 

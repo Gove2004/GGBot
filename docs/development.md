@@ -173,7 +173,7 @@ deploy/                 服务器部署脚本与 systemd 模板
 | QQ 扫码绑定 | `ggbot/qq/onboard.py`、`ggbot/web/qq_onboard.py` | `ggbot/web/static/js/qq_onboard.js`、`docs/web-panel.md` |
 | 新增 / 修改 Tool | `tool/base.py`、同分类模块 | 见 [Tool 开发](tool-development.md) |
 | 面板加页 / 改页 | `web/static/index.html`、`web/readers/`（`datasets.py` 的 loader 与 `__init__.py` 的 `PAGES`） | 见 [Web 面板](web-panel.md) 的加页约定 |
-| 人设 / 提示词 | `ggbot/prompts/` | 面板「人设」页只改 `models.chat.system_prompt`，内置默认仍在代码 |
+| 人设 / 提示词 | `ggbot/prompts/` | 面板「提示词」页只改 `models.chat.system_prompt`，其余内置提示词只读展示，内置默认仍在代码 |
 | 日志格式 / 等级 | `ggbot/util/logging_setup.py` | 面板日志页、`docs/ops.md` 的日志形状 |
 | 部署脚本 / 同步清单 | `deploy/` | `tests/regression/test_deploy_scripts.py`、`docs/ops.md` |
 | 版本号 | `ggbot/__init__.py` | 不需要改页面模板（`{{VERSION}}` 由后端注入） |
