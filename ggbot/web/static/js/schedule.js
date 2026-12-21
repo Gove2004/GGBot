@@ -112,8 +112,8 @@ function scheduleTimelineHtml() {
       </span>
     </div>`).join("");
   return `<div class="schedule-group" data-schedule-timeline="1">
-    <div class="schedule-group-head"><span class="badge gray">今天 · ${esc(state.scheduleDay || "")}</span>
-      <span class="muted">${rows.length} 块</span></div>
+    <div class="schedule-group-head"><span class="badge gray">今天的生活 · ${esc(state.scheduleDay || "")}</span>
+      <span class="muted">${rows.length} 块 · 只记录状态，不触发回复</span></div>
     <div class="plan-timeline">${items}</div>
   </div>`;
 }
