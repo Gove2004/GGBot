@@ -54,8 +54,9 @@ def subject_matches(new_id: str | None, new_name: str | None, row: dict) -> bool
 
 
 def default_scope(kind: str, source_session: str | None) -> str:
-    """profile 是全局档案；event 有来源会话就只在该会话里默认可见。"""
-    if kind == "profile" or not source_session:
+    """按会话隔离：有来源会话的记忆（profile 与 event 都一样）只在该会话里可见；
+    没有来源会话的才落全局。kind 保留参数只为兼容旧调用面。"""
+    if not source_session:
         return MEMORY_SCOPE_GLOBAL
     return MEMORY_SCOPE_SESSION
 

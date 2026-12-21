@@ -12,7 +12,7 @@ from ggbot.util.text import to_str
 
 class MemorySearch(Tool):
     name = "memory_search"
-    description = "查长期记忆，问过去的事或某人的偏好时用。"
+    description = "查本会话的长期记忆，问过去的事或某人偏好时用（别群查不到）。"
     parameters = {
         "type": "object",
         "properties": {
@@ -26,7 +26,8 @@ class MemorySearch(Tool):
         query = str(args.get("query") or "").strip()
         k = int(args.get("k", 3) or 3)
         # 检索只读，不改命中计数（记忆不再有命中强化/淡出）
-        results = await asyncio.to_thread(self.rt.memory.search, query, k, 0.35)
+        results = await asyncio.to_thread(self.rt.memory.search, query, k, 0.35,
+                                        ctx.get("session_id"))
         if not results:
             return {"ok": True, "results": [], "note": "没有找到相关记忆"}
         for h in results:
@@ -38,7 +39,7 @@ class MemorySearch(Tool):
 class MemoryAdd(Tool):
     name = "memory_add"
     min_level = 2
-    description = "把对方刚说的新事记进长期记忆。"
+    description = "把对方刚说的新事记进本会话的长期记忆（别群看不到）。"
     parameters = {
         "type": "object",
         "properties": {

@@ -116,7 +116,7 @@ async def context_archive(request: Request):
     """遍历各会话，把每个会话游标之后的历史一次性提炼进长期记忆。
 
     历史按会话独立，并入记忆遍历各真实会话；提炼走满窗归档同一条路径，只是不限消化量。
-    消息本身保留（面板仍要展示），推进的只有各会话游标。记忆写进同一本全局台账。
+    消息本身保留（面板仍要展示），推进的只有各会话游标。记忆按会话隔离写入。
     """
     p = panel_of(request)
     archiver = getattr(p.presence, "archiver", None)

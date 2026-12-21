@@ -10,9 +10,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from ggbot.core.storage_meta import (
-    MEMORY_SCOPE_GLOBAL, subject_key,
-)
+from ggbot.core.storage_meta import subject_key
 from ggbot.llm.memory_types import kind_of
 
 from .rules import (
@@ -30,7 +28,8 @@ class WriteMixin:
                  subject_id: str | None = None) -> tuple[dict, float] | None:
         """同类同归属里最相似的一条（写入去重用）。
 
-        profile 按稳定 id 跨群归并；同名但 id 不同的两条永远不合并。匿名事件仍按会话隔离去重。
+        按会话隔离：给了 session_id 就只在该会话里去重，profile 与 event 都不跨群归并；
+        同名但 id 不同的两条永远不合并。
         """
         if subject is None and session_id is None:
             return None
@@ -41,7 +40,7 @@ class WriteMixin:
         for m in pool:
             if (m.get("type") or "profile") != kind:
                 continue
-            if kind == "event" and session_id:
+            if session_id:
                 msid = m.get("source_session") or m.get("session_id")
                 if msid != session_id:
                     continue
@@ -75,7 +74,7 @@ class WriteMixin:
         for m in rows:
             if (m.get("type") or "profile") != kind:
                 continue
-            if kind == "event" and session_id:
+            if session_id:
                 msid = m.get("source_session") or m.get("session_id")
                 if msid != session_id:
                     continue
@@ -109,8 +108,7 @@ class WriteMixin:
         display, subject_id = self.storage.resolve_subject(subject, session_id)
         content = (content or "").strip()
         expires_at = normalize_expires(expires_at)
-        scope = MEMORY_SCOPE_GLOBAL if kind == "profile" else (
-            scope or default_scope(kind, session_id))
+        scope = scope or default_scope(kind, session_id)
         if not self.enabled:
             dup = self._text_near(content, kind, display, session_id,
                                   self.storage.get_all_memories(), DEDUP_SCORE, subject_id)
@@ -148,6 +146,9 @@ class WriteMixin:
         """
         subject = fact.get("subject")
         subject_id = fact.get("subject_id")
+        sid = fact.get("source_session") or fact.get("session_id")
+        if sid:
+            rows = [r for r in rows if self._visible(r, sid)]
         same_subject = sorted(
             (r for r in rows if subject and subject_matches(subject_id, subject, r)),
             key=lambda r: r.get("ts") or "", reverse=True)[:SUBJECT_POOL]
@@ -259,8 +260,7 @@ class WriteMixin:
                 "session_id": raw_session,
                 "source_session": source_session,
                 "source_msg_id": f.get("source_msg_id"),
-                "scope": (MEMORY_SCOPE_GLOBAL if kind == "profile" else
-                          (f.get("scope") or default_scope(kind, source_session))),
+                "scope": f.get("scope") or default_scope(kind, source_session),
                 "expires_at": expires,
             })
         return prepared

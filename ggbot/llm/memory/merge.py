@@ -20,8 +20,8 @@ class MergeMixin:
     def _merge_scope(row: dict) -> tuple:
         """合并只在同一条语义范围内做。
 
-        profile 按稳定 id 分组（没 id 才退回名字），同名不同 id 不会被合并；
-        session 作用域的事件按来源会话分组，global 事件才按全局名字/行分组。
+        profile 按稳定 id 分组（没 id 才退回名字），session 作用域的档案再按来源会话细分，
+        同名不同 id 不会被合并；session 作用域的事件按来源会话分组，global 事件才按全局名字/行分组。
         """
         kind = row.get("type") or "profile"
         subject = str(row.get("subject") or "").strip()
@@ -29,8 +29,10 @@ class MergeMixin:
         sid = row.get("session_id") or row.get("source_session") or ""
         scope = row.get("scope") or MEMORY_SCOPE_GLOBAL
         if kind == "profile":
-            # 有稳定 id 才跨群归并；没有 id 的同名档案可能是两个人，按行隔离
+            # 有稳定 id 才归并；按会话隔离后 session 作用域的档案还要同会话，别群同名同 id 不合并
             if subject_id:
+                if scope == MEMORY_SCOPE_SESSION and sid:
+                    return (kind, "session_subject", sid, subject_id)
                 return (kind, "subject_id", subject_id)
             return (kind, "row", str(row.get("id") or id(row)))
         if scope == MEMORY_SCOPE_SESSION and sid:

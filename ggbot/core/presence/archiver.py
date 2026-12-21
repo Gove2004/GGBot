@@ -8,7 +8,7 @@ archive_overflow_messages 条，每批 archive_batch_messages 条；一批一次
 积压时提炼调用连发把辅助模型打到 429。
 面板「并入记忆」走 `archive_all_global`：遍历各会话，同一条提炼/写入路径，但不受 overflow
 限制，一次把每个会话游标之后的全部历史消化完（消息本身保留，面板仍看得到）。
-长期记忆仍是一本全局台账：在哪个会话提炼的都写进同一本记忆，检索不按会话隔离。
+长期记忆也按会话隔离：各会话提炼的事实带上来源会话，只在该会话里检索得到。
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ class HistoryArchiver:
         """把一批会话历史提炼进记忆，推进该会话游标。
 
         单会话批次来源确定：提炼与写入都锚在这个会话，event 的作用域只在该会话可见，
-        profile 仍是全局档案。记忆写进同一本台账，不按会话隔离检索。
+        profile 与 event 都按来源会话隔离，只在该会话里检索得到。
         """
         tally = {"messages": len(batch), "queued": 0}
         self._last_error = ""

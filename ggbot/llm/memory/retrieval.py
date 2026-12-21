@@ -118,6 +118,17 @@ class RetrievalMixin:
         return scored
 
     @staticmethod
+    def _visible(row: dict, session_id: str | None) -> bool:
+        """会话作用域过滤：session_id=None 看整本台账；否则全局条目处处可见、
+        会话条目只在来源会话（source_session 优先，退回 session_id）里可见。"""
+        if session_id is None:
+            return True
+        from ggbot.core.storage_meta import MEMORY_SCOPE_SESSION
+        if (row.get("scope") or "global") != MEMORY_SCOPE_SESSION:
+            return True
+        return (row.get("source_session") or row.get("session_id")) == session_id
+
+    @staticmethod
     def _result(m: dict, score: float) -> dict:
         return {
             "id": m["id"],
@@ -155,15 +166,16 @@ class RetrievalMixin:
         return out
 
     def search(self, query: str, k: int = 5,
-               min_score: float | None = None) -> list[dict]:
+               min_score: float | None = None, session_id: str | None = None) -> list[dict]:
         """检索记忆：向量与关键词混合召回，profile 按 subject 收敛到最新一条。
 
-        记忆只有一本台账：不再按会话/来源过滤，从哪个群学的、在哪个群问，查到的都是同一批。
+        按会话隔离：给了 session_id 就只召回该会话可见的记忆——全局条目（无来源会话）处处可见，
+        会话条目只在来源会话里可见；session_id=None（CLI/面板浏览整本台账）才不过滤。
         没配 embedding 或向量接口失败时退回关键词，不会因为一条向量都没有就返回空。
         检索只读，不改任何计数。
         """
         all_rows, mat, pos = self._memory_snapshot()
-        rows = [r for r in all_rows if not is_expired(r)]
+        rows = [r for r in all_rows if not is_expired(r) and self._visible(r, session_id)]
         candidates = rows
         kw_scores = {m["id"]: s for s, m in self._keyword_scores(query, candidates)}
         scored: list[tuple[float, dict]] = []

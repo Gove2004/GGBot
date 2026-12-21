@@ -71,7 +71,7 @@ async def _ds_schedules(p, q: _Q) -> dict:
 
 
 async def _ds_memories(p, q: _Q) -> dict:
-    # 记忆是全局台账：面板不再提供「按会话筛选/分组」，session_id 只留在回包里供调试
+    # 记忆按会话隔离（注入/检索只在本会话）；面板是管理台账，浏览整本、不按会话筛，session_id 留在回包里供调试
     subject, kind = q.text("subject") or None, q.text("kind") or None
     needle = q.text("q")
     out = {

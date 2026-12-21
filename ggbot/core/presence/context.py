@@ -5,7 +5,7 @@
 - 历史按会话独立，是该会话归档游标之后追加式增长的一段，不重写旧消息；
 - 当前状态（预写日记）、相关记忆、日程到点、新消息、本轮时间都只落在最后一条 user 里，每轮只换尾巴。
 长期记忆按本轮内容自动检索几条注入（弱模型不会主动调 `memory_search`，固定注入补上）；
-记忆仍是一本全局台账，检索不按会话隔离。模型仍可调 `memory_search` 做更针对性的回忆。
+记忆按会话隔离，只召回本会话可见的条目。模型仍可调 `memory_search` 做更针对性的回忆。
 注入只读，不改命中计数。
 这里只负责"拼出发给模型的 messages"，不决定发不发消息、也不动数据库里的状态。
 """
@@ -212,14 +212,14 @@ class ContextBuilder:
         """每轮自动注入相关记忆：默认开；memory.inject 显式关掉才不注入。"""
         return bool((getattr(self.cfg, "memory", {}) or {}).get("inject", True))
 
-    def _memory_job(self, query: str) -> list[dict]:
+    def _memory_job(self, query: str, sid: str | None = None) -> list[dict]:
         # 槽位在 worker 真正退出时释放：超时只是不等了，线程还在跑
         try:
-            return self.memory.search(query, MEMORY_HITS, MEMORY_MIN_SCORE)
+            return self.memory.search(query, MEMORY_HITS, MEMORY_MIN_SCORE, sid)
         finally:
             self._memory_slots.release()
 
-    def _memory_submit(self, text: str):
+    def _memory_submit(self, text: str, sid: str | None = None):
         """占一个检索槽并把搜索丢进独立线程池；没内容/没记忆/槽满都返回 None。"""
         query = (text or "").strip()
         if not query or self.memory is None or not self.inject_enabled:
@@ -228,7 +228,7 @@ class ContextBuilder:
             logger.debug("记忆检索并发已满，跳过本次注入")
             return None
         try:
-            return self._memory_pool.submit(self._memory_job, query)
+            return self._memory_pool.submit(self._memory_job, query, sid)
         except Exception:  # noqa: BLE001 - 提交失败要把槽还回去
             self._memory_slots.release()
             raise
@@ -266,9 +266,9 @@ class ContextBuilder:
         lines = self._memory_lines(hits)
         return (MEMORY_BLOCK + "\n".join(lines)) if lines else ""
 
-    async def memory_block(self, text: str) -> str:
+    async def memory_block(self, text: str, sid: str | None = None) -> str:
         """按本轮内容检索相关记忆，拼成注入段；没命中/超时/槽满都返回空串。"""
-        future = self._memory_submit(text)
+        future = self._memory_submit(text, sid)
         if future is None:
             return ""
         try:
@@ -279,9 +279,9 @@ class ContextBuilder:
             return ""
         return self._memory_text(hits)
 
-    def memory_block_sync(self, text: str) -> str:
+    def memory_block_sync(self, text: str, sid: str | None = None) -> str:
         """面板实时上下文用的同步版：同一份检索/格式口径，超时即跳过。"""
-        future = self._memory_submit(text)
+        future = self._memory_submit(text, sid)
         if future is None:
             return ""
         try:
@@ -352,7 +352,7 @@ class ContextBuilder:
             query = (schedule.get("action") or schedule.get("content") or "")
         else:
             query = " ".join(str(m.get("content") or "") for m in msgs)
-        memory = await self.memory_block(query)
+        memory = await self.memory_block(query, sid)
         if memory:
             tail_parts.append(memory)
         if schedule:
@@ -412,7 +412,7 @@ class ContextBuilder:
         if life:
             tail_parts.append(LIFE_STATE_PREFIX + life)
         memory = self.memory_block_sync(
-            " ".join(str(m.get("content") or "") for m in pending))
+            " ".join(str(m.get("content") or "") for m in pending), sid)
         if memory:
             tail_parts.append(memory)
         if pending:

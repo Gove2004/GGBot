@@ -144,7 +144,7 @@ class SessionDAO:
 
         日程一起删是因为它们到点会照着 session_id 找目标，会话没了还留着就是一到点
         把话发进一个刚被删掉的会话（下一条消息又会把它建回来）。
-        **长期记忆保留**：记忆是跨会话的资产，删会话不该顺手抹掉它，要清走记忆页。
+        **长期记忆保留**：记忆按会话隔离，删会话不顺手抹掉它的记忆（避免误删），要清走记忆页。
         """
         with self._lock, self._conn() as c:
             n = c.execute("SELECT COUNT(*) FROM messages WHERE session_id=?", (session_id,)).fetchone()[0]
