@@ -44,8 +44,8 @@ class StubMemory:
         self.hits = hits
         self.queries = []
 
-    def search(self, query, k=5, min_score=None):
-        self.queries.append((query, k, min_score))
+    def search(self, query, k=5, min_score=None, session_id=None):
+        self.queries.append((query, k, min_score, session_id))
         return self.hits
 
 
@@ -89,6 +89,7 @@ async def main():
     check("memory_meta_expiry", "到期2026-12-25" in tail, True)
     check("search_query_is_turn", mem.queries[-1][0], "周末去哪玩")
     check("search_hits_param", mem.queries[-1][1], 3)
+    check("search_session_scoped", mem.queries[-1][3], sid)
     st.close()
 
     # ---------- 2) 正文按上限截断 ----------

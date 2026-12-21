@@ -58,7 +58,7 @@ def test_registry_order():
     ids = [m.id for m in runner.discover()]
     check("registry_order", ids == ["0001_config_limits", "0002_memory_identity",
                                     "0003_tool_dirs", "0004_remove_pricing",
-                                    "0005_memory_queue"], ids)
+                                    "0005_memory_queue", "0006_memory_session_scope"], ids)
     check("registry_has_desc", all(m.description for m in runner.discover()))
 
 
@@ -100,7 +100,7 @@ def test_dry_run_and_full(tmp: Path):
     with redirect_stdout(buf):
         res = runner.run(root, dry_run=True)
     out = buf.getvalue()
-    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 5, res)
+    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 6, res)
     check("dry_run_output", "proactive_per_minute 6 -> 20" in out and "[dry-run]" in out)
     check("dry_run_no_write", json.loads(cfg_path.read_text(encoding="utf-8"))
           ["behavior"]["presence"]["proactive_per_minute"] == 6)
@@ -114,7 +114,7 @@ def test_dry_run_and_full(tmp: Path):
     out = buf.getvalue()
     check("full_applied", res["applied"] == ["0001_config_limits", "0002_memory_identity",
                                              "0003_tool_dirs", "0004_remove_pricing",
-                                             "0005_memory_queue"], res)
+                                             "0005_memory_queue", "0006_memory_session_scope"], res)
     check("backup_copied", res["backup"] and (Path(res["backup"]) / "db" / "config.json").is_file()
           and (Path(res["backup"]) / "db" / "ggbot.db").is_file()
           and (Path(res["backup"]) / "tool" / "schedule" / "config.json").is_file(), res["backup"])
@@ -150,12 +150,15 @@ def test_dry_run_and_full(tmp: Path):
     check("memory_hit_columns_removed", {"hit_count", "last_hit_at"}.isdisjoint(cols), cols)
     check("memory_jobs_created", "memory_jobs" in tables, tables)
     check("memory_resolved", row["subject_id"] == "AAAA0001", row)
+    # 0006：带来源会话的存量记忆重归属为 session 作用域
+    check("memory_session_rehomed",
+          (not row.get("source_session")) or row.get("scope") == "session", row)
     check("report_written", any((root / "db").glob("memory_identity_migration_*.json")))
 
     ledger = runner.load_ledger(root)
     check("ledger_recorded", sorted(ledger["applied"]) ==
           ["0001_config_limits", "0002_memory_identity", "0003_tool_dirs",
-           "0004_remove_pricing", "0005_memory_queue"]
+           "0004_remove_pricing", "0005_memory_queue", "0006_memory_session_scope"]
           and all(v.get("checksum") for v in ledger["applied"].values()), ledger)
     buf = io.StringIO()
     with redirect_stdout(buf):

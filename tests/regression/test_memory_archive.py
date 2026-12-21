@@ -4,7 +4,7 @@
 max_history_messages 条。装满的那一轮，在后台把**该会话窗口最旧的 archive_overflow_messages 条**
 按 archive_batch_messages 分批提炼写进长期记忆；游标推进后窗口随之减半，剩下的尾巴逐字节不动
 （缓存前缀只在消化那次失效），等新消息再攒满才消化下一轮。默认 1024 / 512 / 64 = 满窗后 8 批 × 64 条。
-长期记忆仍是一本全局台账：各会话提炼的事实写进同一本记忆，检索不按会话隔离。
+长期记忆也按会话隔离：各会话提炼的事实带上来源会话、只在该会话里检索得到，别的群互不可见。
 """
 
 import asyncio
@@ -76,7 +76,7 @@ class StubMemory:
         self.batches = []  # [(facts, session_id)]
         self.fail = False
 
-    def search(self, query, k=3, min_score=None):
+    def search(self, query, k=3, min_score=None, session_id=None):
         return []
 
     def commit(self, facts, session_id=None):

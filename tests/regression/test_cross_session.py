@@ -1,4 +1,4 @@
-"""跨会话统一回归：记忆全局可读/归并、历史按会话隔离、send_to 真跨会话发送。"""
+"""跨会话统一回归：记忆按会话隔离、历史按会话隔离、send_to 真跨会话发送。"""
 
 import asyncio
 import shutil
@@ -90,14 +90,16 @@ class StubMem:
 
 
 async def main():
-    # ---------- 1) 记忆全局可读：A 群记的 B 群搜得到 ----------
+    # ---------- 1) 记忆按会话隔离：A 群记的只有 A 群搜得到，B 群搜不到 ----------
     m = new_store()
     commit_now(m, [fact("小明喜欢喝美式，不加糖")], session_id="group:a")
-    hits = m.search("小明喜欢喝什么", k=3)
-    check("memory_global_read", len(hits) >= 1, True)
-    # ---------- 2) 同 subject 跨群写入即归并（全局去重，不留两条） ----------
+    check("memory_session_read",
+          len(m.search("小明喜欢喝什么", k=3, session_id="group:a")) >= 1, True)
+    check("memory_cross_isolated",
+          m.search("小明喜欢喝什么", k=3, session_id="group:b"), [])
+    # ---------- 2) 同 subject 跨群写入不合并（按会话各留一条） ----------
     commit_now(m, [fact("小明喜欢喝美式，不加糖")], session_id="group:b")
-    check("memory_cross_merge", len(m.storage.get_all_memories()), 1)
+    check("memory_no_cross_merge", len(m.storage.get_all_memories()), 2)
     m.storage.close()
 
     # ---------- 3) send_to 真跨会话发送 ----------

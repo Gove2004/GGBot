@@ -94,7 +94,7 @@ async def main():
                      "sender_name": "小星", "content": "旧消息", "ts": "2026-11-30 00:10:00"}]
 
     class MemStub:
-        def search(self, query, k=5, min_score=None):
+        def search(self, query, k=5, min_score=None, session_id=None):
             return [{"content": "小星喜欢喝美式", "kind": "profile", "subject": "小星#u9",
                      "expires_at": "", "ts": "2026-11-29 00:00:00"}]
 

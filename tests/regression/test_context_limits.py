@@ -53,8 +53,8 @@ class StubMemory:
         ]
         self.queries = []
 
-    def search(self, query, k=3, min_score=None, touch=False):
-        self.queries.append((query, k, min_score, touch))
+    def search(self, query, k=3, min_score=None, session_id=None, touch=False):
+        self.queries.append((query, k, min_score, session_id))
         return self.hits[:k]
 
 
