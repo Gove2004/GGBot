@@ -482,6 +482,7 @@
               <label class="field"><span>上下文 tokens 预算</span><input class="input" data-path="models.chat.context.token_budget" data-kind="int" type="number" step="1000" min="1000"></label>
               <label class="field"><span>满窗一次归档（条）</span><input class="input" data-path="models.chat.context.archive_overflow_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>每批归档条数</span><input class="input" data-path="models.chat.context.archive_batch_messages" data-kind="int" type="number" step="1" min="0"></label>
+              <label class="field"><span>归档批间隔（秒，0=不限速）</span><input class="input" data-path="models.chat.context.archive_interval_sec" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="models.chat.context.archive_enabled" data-kind="bool"><span>自动归档进记忆</span></label>
               <label class="field"><span>离线积压读取上限（0=不限）</span><input class="input" data-path="behavior.backlog.max_scan_messages" data-kind="int" type="number" step="1" min="0"></label>
               <label class="field"><span>在线积压上限（0=不限）</span><input class="input" data-path="behavior.backlog.online_max_messages" data-kind="int" type="number" step="1" min="0"></label>

@@ -43,6 +43,7 @@ ALLOWED_SETTINGS = [
     "models.chat.context.token_budget",
     "models.chat.context.archive_overflow_messages",
     "models.chat.context.archive_batch_messages",
+    "models.chat.context.archive_interval_sec",
     "models.chat.context.archive_enabled",
     "life.enabled",
     "life.role",
@@ -198,7 +199,8 @@ def fill_defaults(data: dict) -> bool:
         context = chat["context"] = {}
         changed = True
     for key, default in (("history_slide_ratio", 0.5),
-                         ("archive_overflow_messages", 512)):
+                         ("archive_overflow_messages", 512),
+                         ("archive_interval_sec", 60)):
         if key not in context:
             context[key] = default
             changed = True

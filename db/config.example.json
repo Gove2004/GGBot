@@ -22,6 +22,7 @@
         "token_budget": 128000,
         "archive_overflow_messages": 512,
         "archive_batch_messages": 64,
+        "archive_interval_sec": 60,
         "archive_enabled": true
       }
     },

@@ -3,7 +3,8 @@
 v4.0 起历史是一条跨会话合并的时间线：一次事件最多消化 archive_overflow_messages 条，
 每批 archive_batch_messages 条；一批一次提炼、一次写入记忆、推一次全局游标。
 游标之后的那段尾巴逐字节不动，所以缓存前缀只在消化这一次整体失效，等新消息再攒满才消化下一轮。
-归档跑在后台任务里，不阻塞本轮回复；全局同时只跑一个。
+归档跑在后台任务里，不阻塞本轮回复；全局同时只跑一个。批与批之间按 archive_interval_sec
+限速（默认 60s，与记忆写入队列同节奏），免得启动追平积压时提炼调用连发把辅助模型打到 429。
 面板「并入记忆」走 `archive_all_global`：同一条提炼/写入路径，但不受 overflow 限制，
 一次把游标之后的全部历史消化完（消息本身保留，面板仍看得到）。
 """
@@ -61,6 +62,18 @@ class HistoryArchiver:
             and self.overflow > 0
         )
 
+    @property
+    def pace_sec(self) -> int:
+        """归档批间隔（秒）：提炼要调辅助模型，启动追平积压时若一批批紧贴连发，
+        会把免费档模型打到 429。批与批之间歇这么久，与记忆写入队列同节奏
+        （生产默认 60s，由配置填充；代码兜底 0 = 不限速，供测试与手工 cfg）。"""
+        return max(0, min(3600, int(self.cfg.context.get("archive_interval_sec", 0))))
+
+    async def _pace(self) -> None:
+        """批间限速：提炼是辅助模型调用，不能比记忆队列写得还快。"""
+        if self.pace_sec > 0:
+            await asyncio.sleep(self.pace_sec)
+
     # ---------- 全局时间线归档 ----------
 
     GLOBAL_KEY = "__global__"
@@ -96,6 +109,7 @@ class HistoryArchiver:
             left -= len(batch)
             if await self._to_memory_global(batch) is None:
                 return
+            await self._pace()
 
     @staticmethod
     def _segments(batch: list[dict]) -> list[list[dict]]:
@@ -184,6 +198,7 @@ class HistoryArchiver:
                 out[key] += res[key]
             if progress is not None:
                 progress.update(out)
+            await self._pace()
         return out
 
     async def archive_all_global(self) -> dict:
