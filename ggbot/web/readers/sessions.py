@@ -31,7 +31,7 @@ def _live_sessions(p, limit: int) -> list[dict]:
         sid = row.get("id")
         row["label"] = session_label(sid)
         row["live"] = live.get(sid) or {
-            "state": "offline", "reason": "idle", "remaining_sec": 0, "idle_sec": None}
+            "pending": 0, "priority": "", "last_served_ago_sec": None}
         return row
 
     return [fill(row) for row in rows]

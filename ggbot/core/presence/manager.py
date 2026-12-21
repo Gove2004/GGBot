@@ -124,7 +124,6 @@ class PresenceManager:
         """聚合在线窗口与现读配置，供 Web 面板展示。"""
         rows = self.inbound.panel_rows()
         online = 1 if self.inbound.window_online else 0
-        head = rows[0] if rows else None
         p = self.cfg.presence
         r = self.cfg.reply
         # 窗口长度/唤醒间隔是分钟键，面板按秒展示
@@ -134,9 +133,10 @@ class PresenceManager:
             "state": "online" if online else "offline",
             "online_sessions": online,
             "sessions": rows,
-            "next_event": head["next_event"] if head else "—",
-            "remaining_sec": head["remaining_sec"] if head else 0,
-            "debounce_count": sum(s["debounce_count"] for s in rows),
+            "reason": self.inbound.window_reason,
+            "next_event": self.inbound.window_next_event,
+            "remaining_sec": self.inbound.window_remaining_sec,
+            "debounce_count": sum(s["pending"] for s in rows),
             "waiting_count": self._waiting_count(),
             "online_duration_sec": online_base,
             "offline_interval_sec": offline_base,

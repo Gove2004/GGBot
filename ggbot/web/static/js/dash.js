@@ -71,12 +71,11 @@ function renderStatus(s) {
   qs("#dash-remain").textContent = s.remaining_sec != null ? big : "—";
   qs("#dash-remain-unit").textContent = unit;
   renderDuty(s, online);
-  const live = (s.sessions && s.sessions[0]) || null;
-  // online_sessions 是「窗口开没开」（0/1），不是在线会话数
+  // online_sessions 是「窗口开没开」（0/1），不是在线会话数；reason 是全局窗口本轮的上线缘由
   const label = qs("#m-online-label");
   if (label) label.textContent = "在场窗口";
   qs("#dash-caption").textContent =
-    `${reasonLabel(live ? live.reason : "idle")} · 窗口模式 · ${waiting} 条积压`;
+    `${reasonLabel(s.reason)} · 窗口模式 · ${waiting} 条积压`;
 
   qs("#m-online").textContent = s.online_sessions != null ? s.online_sessions : "—";
   qs("#m-pending").textContent = s.waiting_count != null ? s.waiting_count : "—";

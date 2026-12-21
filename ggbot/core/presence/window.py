@@ -3,6 +3,10 @@
 消息只入库；@ / 私聊 / 喊名 / 任务到点 / 每 60 分钟才开窗。窗口默认 1 分钟，
 每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5-10 秒挑一个会话处理。
 任务触发与消息批次共用一条队列，由同一个消费者按 P0 优先跑完。
+
+在线窗口是「一个进程一个全局调度时钟」，不是逐会话各自倒计时（那套状态机 v5.6 已删）：
+每批只装被挑中那个会话自己的历史，处理层面本就按会话隔离，不产生跨会话串扰。
+面板逐会话只报真实活动（积压/优先级/上次轮到多久），全局窗口态与倒计时单独在仪表盘显示。
 """
 
 from __future__ import annotations
@@ -102,6 +106,20 @@ class WindowOrchestrator:
     @property
     def window_online(self) -> bool:
         return self._state == "online"
+
+    @property
+    def window_reason(self) -> str:
+        return self._reason
+
+    @property
+    def window_next_event(self) -> str:
+        return "离线倒计时" if self.window_online else "上线倒计时"
+
+    @property
+    def window_remaining_sec(self) -> float:
+        now = time.monotonic()
+        target = self._deadline if self.window_online else self._next_wake
+        return round(max(0.0, target - now), 1)
 
     # ---------- 名字提及 ----------
 
@@ -379,6 +397,11 @@ class WindowOrchestrator:
     # ---------- 面板 ----------
 
     def panel_rows(self) -> list[dict]:
+        """逐会话活动读数，不复制全局窗口状态。
+
+        一个进程只有一个在线时钟（全局调度），会话各自只有积压/优先级/上次轮到多久；
+        全局窗口的在线态与倒计时由仪表盘单独显示，不再往每个会话行里塞同一份假在线态。
+        """
         now = time.monotonic()
         rows = self.storage.list_sessions(60)
         backlog = {r["session_id"]: r for r in self.storage.backlog_sessions()}
@@ -386,16 +409,15 @@ class WindowOrchestrator:
         for r in rows:
             sid = str(r.get("id") or "")
             b = backlog.get(sid) or {}
+            last = self._last_served.get(sid)
+            p0 = (self._priority.get(sid) == "P0" or int(b.get("at_count") or 0) > 0
+                  or sid.startswith("c2c:"))
             out.append({
                 "sid": sid,
                 "label": session_label(sid),
-                "state": self._state,
-                "reason": self._reason,
-                "next_event": "离线倒计时" if self.window_online else "上线倒计时",
-                "remaining_sec": round(max(0.0, (self._deadline if self.window_online
-                                                 else self._next_wake) - now), 1),
-                "idle_sec": 0,
-                "debounce_count": int(b.get("pending") or 0),
+                "pending": int(b.get("pending") or 0),
+                "priority": "P0" if p0 else "",
+                "last_served_ago_sec": round(now - last, 1) if last else None,
             })
-        out.sort(key=lambda s: (s["state"] != "online", -s["debounce_count"], s["sid"]))
+        out.sort(key=lambda s: (-s["pending"], s["sid"]))
         return out
