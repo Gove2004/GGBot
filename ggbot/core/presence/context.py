@@ -442,12 +442,21 @@ class ContextBuilder:
             messages.append({"role": "user", "content": "\n\n".join(tail_parts)})
 
         tokens = 0
+        base_len = len(messages) - (1 if tail_parts else 0)
+        token_parts = {"prompt": 0, "history": 0, "tail": 0}
         estimate = getattr(self.llm, "estimate_messages_tokens", None)
         if callable(estimate):
             try:
                 tokens = int(estimate(messages) or 0)
+                # 分段口径与总量同一把尺：人设 / 历史（缓存前缀去掉首条人设）/ 本轮尾巴
+                token_parts = {
+                    "prompt": int(estimate(messages[:1]) or 0),
+                    "history": int(estimate(messages[1:base_len]) or 0),
+                    "tail": int(estimate(messages[base_len:]) or 0),
+                }
             except Exception:  # noqa: BLE001 - 估算失败只影响读数
                 tokens = 0
+        memory_hits = sum(1 for ln in memory.splitlines() if ln.startswith("- "))
         return {
             "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "session_id": sid,
@@ -456,8 +465,10 @@ class ContextBuilder:
             "messages": messages,
             "tools": _tool_rows(tools),
             "life": life or "",
-            "base_len": len(messages) - (1 if tail_parts else 0),
+            "base_len": base_len,
             "tokens": tokens,
+            "token_parts": token_parts,
+            "memory_hits": memory_hits,
             "history_limit": self.history_limit,
             "history_count": len(display),
             "pending_count": len(pending),

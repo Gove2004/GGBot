@@ -10,6 +10,7 @@ EMPTY_CONTEXT = {
     "ts": "", "session_id": "", "session": "", "system_prompt": "", "messages": [],
     "tools": [], "life": "", "base_len": 0, "tokens": 0, "history_limit": 0,
     "history_count": 0, "pending_count": 0, "waiting_total": 0, "budget_tokens": 0,
+    "token_parts": {"prompt": 0, "history": 0, "tail": 0}, "memory_hits": 0,
 }
 
 

@@ -811,6 +811,15 @@ tr:hover .row-actions { opacity: 1; }
   display: flex; flex-direction: column; gap: var(--s-4);
 }
 .ctx-live-body .modal-section { margin: 0; }
+/* token 分段：贴在统计行底部独占一行，等宽数字，不另起边框 */
+.ctx-token-parts {
+  flex-basis: 100%; padding-top: var(--s-1);
+  font-size: var(--fs-2); color: var(--muted);
+}
+.ctx-token-parts b {
+  font-family: var(--mono); font-variant-numeric: tabular-nums;
+  font-weight: 600; color: var(--ink-strong);
+}
 
 .detail-pane > [data-panel] { flex: 1; min-height: 0; }
 .detail-pane > .detail-inner { overflow: hidden; }

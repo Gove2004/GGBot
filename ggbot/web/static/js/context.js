@@ -28,6 +28,14 @@ function contextHtml(d) {
   const pending = Number(d.pending_count) || 0;
   const waiting = Number(d.waiting_total) || pending;
   const limit = Number(d.history_limit) || 0;
+  const baseLen = Number(d.base_len) || 0;
+  const newCount = Math.max(0, messages.length - baseLen);
+  const tokens = Number(d.tokens) || 0;
+  const budget = Number(d.budget_tokens) || 0;
+  const pct = budget > 0 ? Math.round((tokens / budget) * 100) : 0;
+  const memHits = Number(d.memory_hits) || 0;
+  const tp = d.token_parts || {};
+  const tokenParts = `人设 <b>${Number(tp.prompt) || 0}</b> · 历史 <b>${Number(tp.history) || 0}</b> · 本轮 <b>${Number(tp.tail) || 0}</b> tokens`;
   const toolHtml = tools.length ? tools.map((t) => `<details class="ctx-tool" data-fold-key="tool:${esc(t.name)}">
       <summary><code>${esc(t.name)}</code><span>${esc(String(t.description || "").replace(/\s+/g, " ").trim())}</span></summary>
       <pre class="ctx-pre">${esc(JSON.stringify(t.parameters || {}, null, 2))}</pre>
@@ -53,11 +61,13 @@ function contextHtml(d) {
     </div>
     <div class="ctx-live-body">
       <div class="detail-stats">
-        <span class="stat-chip">消息 <b>${messages.length}</b></span>
+        <span class="stat-chip">消息 <b>${messages.length}</b>（前缀 ${baseLen} · 本轮 ${newCount}）</span>
         <span class="stat-chip">历史 <b>${history}${limit ? `/${limit}` : ""}</b></span>
         <span class="stat-chip">待处理 <b>${pending}${waiting > pending ? ` / 全局 ${waiting}` : ""}</b></span>
         <span class="stat-chip">工具 <b>${tools.length}</b></span>
-        <span class="stat-chip">估算 <b>${Number(d.tokens) || 0}</b> tokens</span>
+        ${memHits > 0 ? `<span class="stat-chip">注入记忆 <b>${memHits}</b></span>` : ""}
+        <span class="stat-chip">估算 <b>${tokens}</b>${budget ? ` / 预算 ${budget}（${pct}%）` : ""} tokens</span>
+        <div class="ctx-token-parts">${tokenParts}</div>
       </div>
       <details class="ctx-fold" data-fold-key="prompt" open>
         <summary><h3>系统提示词 · ${String(d.system_prompt || "").length} 字</h3></summary>
