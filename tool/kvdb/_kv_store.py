@@ -1,10 +1,10 @@
-"""kvdb 的存储层：一个自包含的 SQLite 库（tool/kvdb/kv.db），v3.7 起全局一个命名空间。
+"""kvdb 的存储层：一个自包含的 SQLite 库（tool/kvdb/kv.db），按会话一个命名空间。
 
 单独一个库而不是塞进 db/ggbot.db，是为了守住 toolset 自包含：整目录复制就能把数据一起迁移
 （和表情素材同一口径）。`*.db` 已被 .gitignore 与部署同步清单全局排除，不用为它加条目。
 
 键按字典序排：带日期的键（`网站价格:2026-11-06`）天然就是时间序，取前缀即得一条日序列。
-所有会话共用 GLOBAL_NS 一个命名空间。
+每个会话用自己的 ns（会话 id）；v3.7 旧的全局行留在 ns="global" 作遗留，按会话隔离后不再读写。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 DATA_KEY = "kvdb"
-GLOBAL_NS = "global"
+GLOBAL_NS = "global"  # v3.7 旧全局命名空间：按会话隔离后不再读写，仅遗留数据所在
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS kv(
     ns TEXT NOT NULL,

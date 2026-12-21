@@ -1,7 +1,7 @@
 """键值库工具：把每次汇报的数据留下来，下次能对比、能算增量、能取出一条日序列。
 
 四个动作共用 tool/kvdb/config.json 与 tool/kvdb/kv.db（见 _kv_store.py）。
-v3.7 起全局一个命名空间：群与群、群与私聊共用同一本台账，模型无从指定命名空间。
+按会话隔离：每个会话读写自己的命名空间（ctx.session_id），群与群、群与私聊互不可见，模型无从指定命名空间。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import asyncio
 from ..base import Tool
 from ggbot.util.logging_setup import clip
 from ggbot.util.text import to_str
-from ._kv_store import DATA_KEY, GLOBAL_NS, KVStore
+from ._kv_store import DATA_KEY, KVStore
 
 DEFAULT_CONFIG = {
     "enabled": True,
@@ -33,8 +33,11 @@ class _KVTool(Tool):
         self.store = store
 
     def _ns(self, ctx: dict) -> tuple[str, str]:
-        """v3.7 全局台账：不再按会话隔离，所有会话读写同一个命名空间。"""
-        return GLOBAL_NS, ""
+        """按会话隔离：命名空间就是会话 id，各会话互不可见。"""
+        sid = str(ctx.get("session_id") or "").strip()
+        if not sid:
+            return "", "缺少会话标识，无法读写键值库"
+        return sid, ""
 
     def _key(self, args: dict) -> tuple[str, str]:
         key = str(args.get("key") or "").strip()
@@ -50,7 +53,7 @@ class _KVTool(Tool):
 
 class KVSet(_KVTool):
     name = "kv_set"
-    description = "存一个任务/对比用的值。"
+    description = "存一个任务/对比用的值（只在本会话）。"
     parameters = {
         "type": "object",
         "properties": {
@@ -83,14 +86,14 @@ class KVSet(_KVTool):
         res = await asyncio.to_thread(self.store.put, ns, key, value)
         return {"ok": True, "key": key, "value": value, "old": res["old"],
                 "created": res["created"], "updated_at": res["updated_at"],
-                "note": "已存进全局键值库" + ("（新建）" if res["created"] else "（覆盖了旧值，old 就是被覆盖前的）")}
+                "note": "已存进本会话键值库" + ("（新建）" if res["created"] else "（覆盖了旧值，old 就是被覆盖前的）")}
 
 
 class KVGet(_KVTool):
     name = "kv_get"
     config_owner = False
     toggleable = False
-    description = "取一个存过的值。"
+    description = "取一个本会话存过的值。"
     parameters = {
         "type": "object",
         "properties": {"key": {"type": "string", "description": "键名"}},
@@ -116,7 +119,7 @@ class KVList(_KVTool):
     name = "kv_list"
     config_owner = False
     toggleable = False
-    description = "按前缀列出一组值。"
+    description = "按前缀列出本会话的一组值。"
     parameters = {
         "type": "object",
         "properties": {
@@ -142,14 +145,14 @@ class KVList(_KVTool):
         return {"ok": True, "total": total, "shown": len(rows), "prefix": prefix,
                 "items": [{"key": r["key"], "value": clip(r["value"], width),
                            "updated_at": r["updated_at"]} for r in rows],
-                "note": f"全局共 {total} 条，这次给出 {len(rows)} 条（按键名排序）"}
+                "note": f"本会话共 {total} 条，这次给出 {len(rows)} 条（按键名排序）"}
 
 
 class KVDel(_KVTool):
     name = "kv_del"
     config_owner = False
     toggleable = False
-    description = "删掉一个值。"
+    description = "删掉本会话的一个值。"
     parameters = {
         "type": "object",
         "properties": {"key": {"type": "string", "description": "键名"}},
