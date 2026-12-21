@@ -86,10 +86,10 @@ async def main():
 
     # ---------- 相关记忆自动注入恢复；新消息不注入时间前缀 ----------
     class StoreStub:
-        def get_global_cursor(self):
+        def get_archive_cursor(self, sid):
             return 0
 
-        def get_recent_messages_global(self, limit=1024, after_id=0):
+        def get_recent_messages_after(self, sid, limit=1024, after_id=0):
             return [{"id": 1, "session_id": "group:C", "role": "user", "sender": "u9",
                      "sender_name": "小星", "content": "旧消息", "ts": "2026-11-30 00:10:00"}]
 

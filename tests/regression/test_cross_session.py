@@ -1,4 +1,4 @@
-"""v3.7 跨会话统一回归：记忆全局可读/归并、其它会话动态注入、send_to 真跨会话发送。"""
+"""跨会话统一回归：记忆全局可读/归并、历史按会话隔离、send_to 真跨会话发送。"""
 
 import asyncio
 import shutil
@@ -147,7 +147,7 @@ async def main():
         check(label + "_target", bot.calls[-1]["target"], want_target)
         check(label + "_scene", bot.calls[-1]["scene"], want_scene)
 
-    # ---------- 4) 其它会话动态注入 ----------
+    # ---------- 4) 按会话隔离：别群消息不进本会话上下文 ----------
     storage.add_message(G, "user", "oid-jia", "群裡最近聊装修", msg_id="m2",
                         read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="甲")
     C = storage.get_or_create_session("c2c:oid-jia", "c2c")
@@ -173,7 +173,9 @@ async def main():
                                   {"session_id": C})
     aware = [x for x in captured["messages"]
              if x["role"] != "system" and "群聊#61AA|" in x["content"]]
-    check("global_history_cross_session", len(aware) >= 1, True)
+    check("session_history_isolated", len(aware), 0)
+    own = [x for x in captured["messages"] if "私聊问进度" in x["content"]]
+    check("own_session_history_kept", len(own) >= 1, True)
     check("no_digest_block", any(x["content"].startswith("其它会话最近动态")
                                  for x in captured["messages"]), False)
     # ---------- 5) 模型照抄上下文标签进回话：出站剥掉 ----------

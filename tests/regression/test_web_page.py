@@ -162,6 +162,8 @@ storage.add_message(SID_A, "user", "u1", "apple 你好", sender_name="小明",
                                   "url": "https://example.com/demo.png", "size": 1234,
                                   "local_path": str(img), "asr_text": ""}])
 storage.add_message(SID_A, "assistant", "bot", "banana reply")
+storage.add_message(SID_B, "user", "u2", "berry history", sender_name="小红",
+                    read_state="read", reply_state="answered")
 storage.add_message(SID_B, "user", "u2", "cherry private", sender_name="小红")
 
 presence.executor = SimpleNamespace(schemas=lambda: [{"type": "function", "function": {
@@ -181,7 +183,8 @@ assert set(ctx["token_parts"]) == {"prompt", "history", "tail"}, ctx["token_part
 assert sum(ctx["token_parts"].values()) == ctx["tokens"], (ctx["token_parts"], ctx["tokens"])
 assert ctx["memory_hits"] == 0, ctx["memory_hits"]
 assert ctx["system_prompt"] and ctx["messages"][0] == {"role": "system", "content": ctx["system_prompt"]}
-assert "apple 你好" in ctx["messages"][1]["content"], ctx["messages"][:2]
+assert "berry history" in ctx["messages"][1]["content"], ctx["messages"][:2]
+assert "apple 你好" not in json.dumps(ctx["messages"], ensure_ascii=False), "按会话隔离：别群历史不进"
 assert "cherry private" in ctx["messages"][-1]["content"] and "你收到了一条新消息" in ctx["messages"][-1]["content"]
 assert ctx["tools"][0]["name"] == "send_text" and ctx["tools"][0]["description"] == "发送正文", ctx["tools"]
 assert ctx["tokens"] > 0 and "requests" not in ctx and "selected" not in ctx, ctx

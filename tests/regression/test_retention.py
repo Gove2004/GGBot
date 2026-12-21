@@ -1,4 +1,4 @@
-"""消息保留策略：默认关闭；只清全局游标之前、已归档且非待处理的旧消息。
+"""消息保留策略：默认关闭；只清各会话归档游标之前、已归档且非待处理的旧消息。
 
 两条底线必须在测试里钉住：游标之后（还没进记忆）不删，待处理积压不删。
 统计里的数据规模读数（最老消息 / DB 体积）也在这里一并验。
@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as td:
     tail = [st.add_message(SID, "user", "u1", f"t{i}", reply_state="answered")
             for i in range(3)]  # 7,8,9
     cursor = tail[1]                    # 游标停在 8：7/8 已归档，9 未归档
-    st.set_global_cursor(cursor)
+    st.set_archive_cursor(SID, cursor)
     removed = st.trim_messages(max_messages=5)
     left = ids_of(st)
     assert removed == 2, f"应只清掉最旧两条，实际 {removed}"
@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as td:
     old = st.add_message(SID, "user", "u1", "old", reply_state="answered", ts=old_ts)
     old_waiting = st.add_message(SID, "user", "u1", "old-waiting",
                                  reply_state="waiting", ts=old_ts)
-    st.set_global_cursor(old_waiting)
+    st.set_archive_cursor(SID, old_waiting)
     removed = st.trim_messages(keep_days=30)
     left = ids_of(st)
     assert removed == 1 and old not in left, f"老消息没清掉: {removed}"
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as td:
     print("[PASS] keep_days 不碰待处理与未归档")
 
     # ---- 4) 游标为 0：整库都还没归档，什么都不能删 ----
-    st.set_global_cursor(0)
+    st.set_archive_cursor(SID, 0)
     assert st.trim_messages(keep_days=1, max_messages=1) == 0
     print("[PASS] cursor=0 不清理")
 

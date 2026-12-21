@@ -1,4 +1,4 @@
-"""短期上下文分层：时间顺序保留，别的会话只留用户消息；当前会话不在尾部时重复最近一段。"""
+"""上下文按会话隔离：assemble 只装本会话的历史，别群消息一条都不进；时间顺序保留。"""
 
 import asyncio
 import shutil
@@ -39,7 +39,7 @@ def make_storage(name):
 async def main():
     WORK.mkdir(parents=True, exist_ok=True)
 
-    # ---------- 场景一：最后一条历史就在当前会话 → 不重复 ----------
+    # ---------- 场景一：两个群交错发消息，assemble A 群只看到 A 群 ----------
     st = make_storage("ctx1.db")
     sid_a = st.get_or_create_session("group:LAYA", "group")
     sid_b = st.get_or_create_session("group:LAYB", "group")
@@ -64,22 +64,19 @@ async def main():
     contents = [m["content"] for m in asm.messages]
     check("first_system", asm.messages[0]["role"], "system")
     check("last_is_tail", asm.messages[-1]["content"].startswith("你收到了一条新消息"), True)
-    check("other_session_user_kept",
-          any(c.startswith("群聊#LAYB|小红#u2|B-1") for c in contents), True)
-    check("other_session_assistant_dropped",
-          any("B-答" in c for c in contents), False)
-    check("current_session_assistant_kept",
-          any(c == "A-答" for c in contents), True)
-    # 时间顺序不重排：A-1 → B-1 → A-答 → B-2 → A-2
-    order = [i for i, c in enumerate(contents)
-             if "A-1" in c or "A-答" in c or "A-2" in c or "B-1" in c or "B-2" in c]
-    check("timeline_order", order, list(range(order[0], order[0] + 5)))
+    check("other_session_absent",
+          any("B-1" in c or "B-2" in c or "B-答" in c for c in contents), False)
+    check("current_session_assistant_kept", any(c == "A-答" for c in contents), True)
+    check("current_session_user_kept",
+          any("A-1" in c for c in contents) and any("A-2" in c for c in contents), True)
+    # 本会话时间顺序不重排：A-1 → A-答 → A-2
+    order = [i for i, c in enumerate(contents) if "A-1" in c or "A-答" in c or "A-2" in c]
+    check("timeline_order", order, list(range(order[0], order[0] + 3)))
     check("tail_is_current_session", "A-2" in contents[-2], True)
-    check("no_repeat_when_tail_current", sum("A-2" in c for c in contents), 1)
     check("no_repeat_hint", any("【便于衔接】下面是当前会话" in c for c in contents), False)
     st.close()
 
-    # ---------- 场景二：别群消息排在当前会话之后 → 尾部重复当前会话最近一段 ----------
+    # ---------- 场景二：别群消息排在后面也不进上下文，不需要尾部衔接 ----------
     st2 = make_storage("ctx2.db")
     sid_x = st2.get_or_create_session("group:TAIL", "group")
     sid_y = st2.get_or_create_session("group:TAI2", "group")
@@ -99,13 +96,11 @@ async def main():
             "content": "新消息", "ts": "2026-11-30 00:14:00", "msg_id": "cur2"}
     asm2 = await ctx2.assemble(sid_x, [cur2], overflow=0)
     contents2 = [m["content"] for m in asm2.messages]
-    hint_at = next(i for i, c in enumerate(contents2) if "【便于衔接】下面是当前会话" in c)
-    check("tail_scene_last_history_is_other", "Y-2" in contents2[hint_at - 1], True)
-    check("tail_repeat_has_hint", True, True)
-    check("tail_repeat_current_repeated",
-          any(c == "X-答" for c in contents2), True)
-    check("tail_repeat_count", sum("X-答" in c for c in contents2), 2)
-    check("tail_repeat_other_assistant_dropped", any("Y-答" in c for c in contents2), False)
+    check("other_session_absent_2",
+          any("Y-1" in c or "Y-2" in c or "Y-答" in c for c in contents2), False)
+    check("current_assistant_kept_2", any(c == "X-答" for c in contents2), True)
+    check("current_assistant_once", sum("X-答" in c for c in contents2), 1)
+    check("no_bridge_hint", any("【便于衔接】下面是当前会话" in c for c in contents2), False)
     st2.close()
 
     shutil.rmtree(WORK, ignore_errors=True)

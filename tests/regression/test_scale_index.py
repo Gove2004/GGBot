@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as td:
     print(f"[PASS] stats 十万行 · {cost * 1000:.1f}ms · {stats['db_bytes'] // 1024}KB")
 
     # 清理候选查询也要走主键，不能因为 OFFSET 变成全表扫
-    st.set_global_cursor(ROWS)
+    st.set_archive_cursor(sid, ROWS)
     trim = st.trim_messages(max_messages=1000)
     assert trim == ROWS - 1000, trim
     print(f"[PASS] trim max_messages 删除 {trim} 条")

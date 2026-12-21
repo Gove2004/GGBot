@@ -176,7 +176,7 @@ async def main():
     assert "【相关记忆】" in captured["messages"][-1]["content"]
     print("[PASS] memory_injected", "记忆命中自动拼进本轮尾巴")
 
-    # 前缀稳定性 + 全局合并时间线：人设段跨会话逐字节一致，历史里两个会话的标签都在
+    # 前缀稳定性 + 按会话隔离：人设段跨会话逐字节一致，历史只装本会话、别群标签不进
     sid2 = storage.get_or_create_session("c2c:U2", "c2c")
     storage.add_message(sid2, "user", "u2", "私聊历史", msg_id="pv1",
                         read_state=READ_READ, reply_state=REPLY_ANSWERED, sender_name="小红")
@@ -188,9 +188,9 @@ async def main():
     assert other[0]["content"] == SYSTEM_TEMPLATE, "人设段不含任何每轮变量"
     assert "你收到了一条新消息" in other[-1]["content"]
     joined = json_dumps(other[1:-1])
-    assert "群聊#TEST|" in joined and "私聊#U2|" in joined, "全局时间线应带两个会话的标签"
-    assert "其它会话最近动态" not in joined, "摘要注入已去掉（改靠合并时间线）"
-    print("[PASS] cache_prefix_stable", "人设段跨会话逐字节一致 + 全局合并历史")
+    assert "私聊#U2|" in joined and "群聊#TEST|" not in joined, "历史按会话隔离，别群标签不进"
+    assert "其它会话最近动态" not in joined, "摘要注入已去掉"
+    print("[PASS] cache_prefix_stable", "人设段跨会话逐字节一致 + 历史按会话隔离")
 
     # 离线积压：300 条待处理，扫描上限 256 条进上下文，置已读却是全部 300 条
     for i in range(300):

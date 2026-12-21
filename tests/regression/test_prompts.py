@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from ggbot.core.config import Config
-from ggbot.prompts.context import LIFE_STATE_PREFIX, NEW_MESSAGE_PREFIX, tail_bridge
+from ggbot.prompts.context import LIFE_STATE_PREFIX, NEW_MESSAGE_PREFIX
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
 from ggbot.prompts.memory import EXTRACT_SYSTEM, RECONCILE_SYSTEM, extract_prompt, reconcile_prompt
 from ggbot.prompts.schedule import SCHEDULE_BLOCK
@@ -25,7 +25,6 @@ check("identity", "童心然" in SYSTEM_TEMPLATE)
 check("schedule", "【日程到点】" in SCHEDULE_BLOCK)
 check("new_message_prefix", NEW_MESSAGE_PREFIX.startswith("你收到了一条新消息"))
 check("life_state_prefix", LIFE_STATE_PREFIX.startswith("【当前状态】"))
-check("tail_bridge", "当前会话（群聊A）" in tail_bridge("群聊A"))
 
 prompt = extract_prompt("小明#123 说周五交稿", 3)
 check("extract_prompt", "小明#123 说周五交稿" in prompt and "最多 3 条" in prompt
