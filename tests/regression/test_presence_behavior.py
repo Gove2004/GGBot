@@ -5,7 +5,7 @@
 - 喊名唤醒保留：离线喊名字（不@）开窗；开关/空列表可关；
 - 空闲主动开口已回退：决策层/入站不再有主动回合入口，配置白名单不再含相关键；
 - legacy 双模式已移除：mode/start_online/renew_* 等键不在白名单；
-- 记忆不再自动注入（只用 memory_search 工具查）；历史与实时消息为 `会话|用户|消息`，不注入时间前缀。
+- 相关记忆按本轮内容自动注入几条（弱模型不主动调 memory_search）；历史与实时消息为 `会话|用户|消息`，不注入时间前缀。
 """
 import asyncio
 import atexit
@@ -84,7 +84,7 @@ async def main():
     assert [m["msg_id"] for m in batch] == ["b1", "b2", "b3"], batch
     print("OK 积压整批读取：普通消息只入库，开窗后消费者整批拿")
 
-    # ---------- 记忆不再自动注入，只在工具里查；新消息不注入时间前缀 ----------
+    # ---------- 相关记忆自动注入恢复；新消息不注入时间前缀 ----------
     class StoreStub:
         def get_global_cursor(self):
             return 0
@@ -93,17 +93,28 @@ async def main():
             return [{"id": 1, "session_id": "group:C", "role": "user", "sender": "u9",
                      "sender_name": "小星", "content": "旧消息", "ts": "2026-11-30 00:10:00"}]
 
-    ctx = ContextBuilder(make_cfg({}), StoreStub(), StubLLM())
-    assert not hasattr(ctx, "memory_block"), "固定注入的入口应已删除"
-    asm = await ctx.assemble("group:C", [{"sender": "u9", "sender_name": "小星",
-                                          "content": "在吗", "session_id": "group:C",
-                                          "ts": "2026-11-30 00:14:00"}], overflow=0)
-    assert asm.messages[-1]["content"].startswith("你收到了一条新消息")
-    assert "群聊#C|小星#u9|在吗" in asm.messages[-1]["content"], asm.messages[-1]
+    class MemStub:
+        def search(self, query, k=5, min_score=None):
+            return [{"content": "小星喜欢喝美式", "kind": "profile", "subject": "小星#u9",
+                     "expires_at": "", "ts": "2026-11-29 00:00:00"}]
+
+    cur = [{"sender": "u9", "sender_name": "小星", "content": "在吗",
+            "session_id": "group:C", "ts": "2026-11-30 00:14:00"}]
+    ctx = ContextBuilder(make_cfg({}), StoreStub(), StubLLM(), memory=MemStub())
+    assert hasattr(ctx, "memory_block"), "相关记忆自动注入入口应已恢复"
+    asm = await ctx.assemble("group:C", cur, overflow=0)
+    tail = asm.messages[-1]["content"]
+    assert "【相关记忆】" in tail, tail
+    assert tail.index("【相关记忆】") < tail.index("你收到了一条新消息"), tail
+    assert "小星喜欢喝美式" in tail and "群聊#C|小星#u9|在吗" in tail, tail
     assert asm.messages[1]["content"] == "群聊#C|小星#u9|旧消息", asm.messages[1]
-    assert "00:14|" not in asm.messages[-1]["content"] and "11-30" not in asm.messages[1]["content"]
-    assert all(m["role"] != "system" for m in asm.messages[1:]), "上下文里不再有记忆段"
-    print("OK 记忆不再固定注入：上下文只有历史与本轮消息，且不注入时间前缀")
+    assert "00:14|" not in tail and "11-30" not in asm.messages[1]["content"]
+    # 没有 memory 门面时不注入，上下文只有历史与本轮消息
+    ctx_none = ContextBuilder(make_cfg({}), StoreStub(), StubLLM())
+    asm_none = await ctx_none.assemble("group:C", cur, overflow=0)
+    assert "【相关记忆】" not in asm_none.messages[-1]["content"]
+    assert asm_none.messages[-1]["content"].startswith("你收到了一条新消息")
+    print("OK 相关记忆自动注入恢复：有命中拼进尾巴、无门面不注入，且不注入时间前缀")
 
     # ---------- 空闲主动开口已回退 + legacy 双模式已移除 ----------
     _, p = make_pm({}, db=_DB)

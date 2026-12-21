@@ -55,7 +55,7 @@ cfg = Cfg(
     db_path=WORK / "ggbot.db", temp_dir=WORK, tool_dir=WORK / "tool",
     reply={}, model="stub", log_file=WORK / "ggbot.log",
     embedding={"enabled": False, "model": "", "base_url": "", "api_key": "", "batch_size": 8},
-    memory={"reconcile": False},
+    memory={"reconcile": False, "merge": True, "inject": True},
     data={"web": {"token": "tok", "log_level": "DEBUG"}},
 )
 storage = Storage(cfg.db_path)

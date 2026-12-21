@@ -45,7 +45,7 @@ def fresh_store(llm=None, enabled=False):
     storage = Storage(WORK)
     _OPEN.append(storage)
     m = object.__new__(MemoryStore)
-    m.cfg = SimpleNamespace(memory={"reconcile": False})
+    m.cfg = SimpleNamespace(memory={"reconcile": False, "merge": True})
     m.storage = storage
     m.llm = llm
     m.enabled = enabled
@@ -95,7 +95,7 @@ check("threshold_1000_min", _tidy_threshold(1000), TIDY_MIN)
 # ---------- 2) profile 也吃动态阈值：50 条时 0.94 就能入簇（旧实现被 0.95 夹住） ----------
 probe = object.__new__(MemoryStore)
 probe.enabled = True
-probe.cfg = SimpleNamespace(memory={"reconcile": False})
+probe.cfg = SimpleNamespace(memory={"reconcile": False, "merge": True})
 probe.storage = SimpleNamespace()
 pair = [
     mk("A", "小明喜欢喝奶茶", subject="小明", subject_id="MING", vec=unit(1.0)),
@@ -210,6 +210,17 @@ check("no_sweep_api", hasattr(MemoryStore, "sweep"), False)
 check("no_usage_api", hasattr(MemoryStore, "usage"), False)
 row = st.add_memory(None, "字段检查", "profile")
 check("memory_row_no_hit_columns", ("hit_count" in st.get_memory(row) or "last_hit_at" in st.get_memory(row)), False)
+
+# ---------- 9b) merge 默认关：不登记合并任务，只追加+去重（弱模型口径） ----------
+s_off, st_off = fresh_store(llm=FakeMergeLLM("合并正文"))
+s_off.cfg = SimpleNamespace(memory={"reconcile": False, "merge": False})
+st_off.add_memory(None, "小明喜欢喝奶茶", "profile", None, "小明", subject_id="MING")
+st_off.add_memory(None, "小明喜欢喝奶茶，尤其冰的", "profile", None, "小明", subject_id="MING")
+out_off = s_off.merge_similar()
+check("merge_disabled_no_queue", (out_off["queued"], out_off["disabled"], s_off.queue_stats()["pending"]), (0, True, 0))
+check("merge_disabled_rows_keep", st_off.count_memories(), 2)
+# 预览仍可读（只识别不改库），但自动登记被门控挡住
+check("merge_disabled_preview_readable", len(s_off.similar_groups()["groups"]), 1)
 
 # ---------- 10) 后台 worker 线程：启动后自动处理队首任务，stop 能收尾 ----------
 s, st = fresh_store(llm=None)

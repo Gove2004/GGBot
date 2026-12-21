@@ -1,7 +1,7 @@
 """上下文组装 / 积压上限 / token 口径回归测试（本地临时）。
 
 新口径：请求 = 静态人设 + 历史窗口（按条数截断，默认 1024，每条为 `会话|用户|消息`，不注入时间前缀）
-+ 本轮消息；相关记忆不再自动注入（只用 memory_search 工具查）；会话摘要与 system 里的工具提示词都已去掉。
++ 本轮消息；相关记忆按本轮内容自动检索几条注入（弱模型不主动调 memory_search）；会话摘要与 system 里的工具提示词都已去掉。
 """
 import asyncio
 import sys
@@ -139,7 +139,8 @@ async def main():
 
     messages = captured["messages"]
     assert messages[0] == {"role": "system", "content": SYSTEM_TEMPLATE}, "首段必须是原样静态人设"
-    assert messages[-1]["content"].startswith("你收到了一条新消息"), messages[-1]
+    assert "你收到了一条新消息" in messages[-1]["content"], messages[-1]
+    assert "【相关记忆】" in messages[-1]["content"], "有记忆命中应自动注入尾巴"
     assert "群聊#TEST|小明#u1|现在几点了 @你" in messages[-1]["content"], messages[-1]
     assert all("{memory_digest}" not in m["content"] and "{tool_hints}" not in m["content"]
                for m in messages), "人设不再带占位符"
@@ -150,8 +151,8 @@ async def main():
     assert body[0]["role"] == "user" and body[0]["content"].startswith(
         "群聊#TEST|小明#u1|第16轮问题"), body[0]
     assert "更早的对话摘要" not in json_dumps(messages), "请求里不再有摘要段"
-    assert all(m["role"] != "system" for m in messages[1:]), "记忆段已彻底退出上下文"
-    assert mem.queries == [], "固定注入已删除：组装上下文不再自己检索记忆"
+    assert all(m["role"] != "system" for m in messages[1:]), "记忆拼进本轮 user，不另起 system 段"
+    assert len(mem.queries) == 1 and mem.queries[0][0] == "现在几点了", "组装上下文按本轮内容检索一次"
     assert captured["base_len"] == 1 + 128, captured["base_len"]
     # 日程驱动请求仍按完整上下文组装（面板实时上下文只在请求时现算，不保存请求快照）
     captured.clear()
@@ -165,14 +166,15 @@ async def main():
     print("[PASS] context_assembly",
           f"system=静态 历史={len(body)}/128 本轮=1 无记忆段 total={total}")
 
-    # 即便记忆库里能搜到东西，也不自动注入；检索只由模型调 memory_search 触发
-    pm_nomem = make_pm(storage, {"max_history_messages": 128, "archive_enabled": False},
-                       StubMemory(hits=[{"content": "不该出现在上下文里"}]))
+    # 记忆库里能搜到东西就自动注入尾巴；检索由组装上下文触发，不必等模型调 memory_search
+    pm_mem = make_pm(storage, {"max_history_messages": 128, "archive_enabled": False},
+                     StubMemory(hits=[{"content": "这条相关记忆应进上下文"}]))
     captured.clear()
-    await pm_nomem.decision._agent_loop(sid, msgs, {"session_id": sid})
+    await pm_mem.decision._agent_loop(sid, msgs, {"session_id": sid})
     assert len(captured["messages"]) == 1 + 128 + 1, len(captured["messages"])
-    assert "不该出现在上下文里" not in json_dumps(captured["messages"])
-    print("[PASS] memory_not_injected", "记忆命中也不自动进上下文")
+    assert "这条相关记忆应进上下文" in json_dumps(captured["messages"])
+    assert "【相关记忆】" in captured["messages"][-1]["content"]
+    print("[PASS] memory_injected", "记忆命中自动拼进本轮尾巴")
 
     # 前缀稳定性 + 全局合并时间线：人设段跨会话逐字节一致，历史里两个会话的标签都在
     sid2 = storage.get_or_create_session("c2c:U2", "c2c")
@@ -184,7 +186,7 @@ async def main():
         {"session_id": sid2})
     other = captured["messages"]
     assert other[0]["content"] == SYSTEM_TEMPLATE, "人设段不含任何每轮变量"
-    assert other[-1]["content"].startswith("你收到了一条新消息")
+    assert "你收到了一条新消息" in other[-1]["content"]
     joined = json_dumps(other[1:-1])
     assert "群聊#TEST|" in joined and "私聊#U2|" in joined, "全局时间线应带两个会话的标签"
     assert "其它会话最近动态" not in joined, "摘要注入已去掉（改靠合并时间线）"

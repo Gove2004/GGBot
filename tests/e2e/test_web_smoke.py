@@ -226,15 +226,15 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("context system prompt", "你是测试人设" in detail_text)
             check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
 
-            # 提示词页：人设编辑器 + 只读内置提示词库（三组九条，原生 details 折叠）
+            # 提示词页：人设编辑器 + 只读内置提示词库（三组十条，原生 details 折叠）
             page.click('.nav-item[data-page="persona"]')
-            wait_for(lambda: page.locator("#prompt-lib .prompt-item").count() >= 9, 10)
+            wait_for(lambda: page.locator("#prompt-lib .prompt-item").count() >= 10, 10)
             check("prompt nav label",
                   "提示词" in page.locator('.nav-item[data-page="persona"]').inner_text())
             check("prompt lib groups",
                   page.locator("#prompt-lib .prompt-group").count() == 3)
             check("prompt lib items",
-                  page.locator("#prompt-lib .prompt-item").count() == 9)
+                  page.locator("#prompt-lib .prompt-item").count() == 10)
             first = page.locator("#prompt-lib .prompt-item").first
             first.locator("summary").click()
             check("prompt lib expand",
