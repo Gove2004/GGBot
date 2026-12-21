@@ -226,6 +226,22 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("context system prompt", "你是测试人设" in detail_text)
             check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
 
+            # 提示词页：人设编辑器 + 只读内置提示词库（三组九条，原生 details 折叠）
+            page.click('.nav-item[data-page="persona"]')
+            wait_for(lambda: page.locator("#prompt-lib .prompt-item").count() >= 9, 10)
+            check("prompt nav label",
+                  "提示词" in page.locator('.nav-item[data-page="persona"]').inner_text())
+            check("prompt lib groups",
+                  page.locator("#prompt-lib .prompt-group").count() == 3)
+            check("prompt lib items",
+                  page.locator("#prompt-lib .prompt-item").count() == 9)
+            first = page.locator("#prompt-lib .prompt-item").first
+            first.locator("summary").click()
+            check("prompt lib expand",
+                  "你收到了一条新消息" in first.locator(".prompt-text").inner_text())
+            check("persona editor intact",
+                  page.input_value("#persona-text") == "你是测试人设")
+
             # 日程页只喂会话下拉、不重画隐藏的会话列表；这里确认这条新路径能正常出页
             page.click('.nav-item[data-page="schedule"]')
             wait_for(lambda: "加载中" not in page.locator("#schedule-body").inner_text(), 10)

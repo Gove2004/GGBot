@@ -93,7 +93,7 @@
         </button>
         <button class="nav-item" data-page="persona">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5Z"/><circle cx="12" cy="9.5" r="2"/><path d="M9 13.6a3.2 3.2 0 0 1 6 0"/></svg>
-          <span>人设</span>
+          <span>提示词</span>
         </button>
       </div>
 
@@ -513,12 +513,12 @@
         </div>
       </section>
 
-      <!-- 人设（系统提示词）：整页一块编辑器，不再拆左右栏 -->
+      <!-- 提示词：人设编辑器 + 内置提示词库（只读），单页铺开 -->
       <section id="page-persona" class="page hidden">
         <div class="card persona-card">
           <div class="detail-head">
             <div>
-              <div class="detail-title">系统提示词 <span id="persona-scope" class="badge gray">加载中…</span></div>
+              <div class="detail-title">人设 <span id="persona-scope" class="badge gray">加载中…</span></div>
             </div>
             <div class="row-actions">
               <button class="btn ghost small" data-action="persona-show-default">查看默认</button>
@@ -529,6 +529,10 @@
           </div>
           <textarea id="persona-text" class="persona-text" spellcheck="false" placeholder="加载中…"></textarea>
           <p class="card-sub persona-foot" id="persona-meta">加载中…</p>
+        </div>
+        <div class="card prompt-lib-card">
+          <div class="card-head"><div><h2>内置提示词</h2></div></div>
+          <div id="prompt-lib" class="prompt-lib">加载中…</div>
         </div>
       </section>
 

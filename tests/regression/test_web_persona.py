@@ -1,6 +1,6 @@
-"""面板「人设」页回归：系统提示词可读、可存、可回默认，且常驻对象立刻生效。
+"""面板「提示词」页回归：人设可读、可存、可回默认，且常驻对象立刻生效；内置提示词库只读展示。
 
-读走人设页的快照（GET /api/page/persona 里的 system_prompt），写走 POST /api/system-prompt；
+读走提示词页的快照（GET /api/page/persona 里的 system_prompt 与 prompts），写走 POST /api/system-prompt；
 两边都断言 ContextBuilder.system_prompt 现读到同一份，最后检查前端接线。
 """
 import atexit
@@ -123,15 +123,38 @@ check("generic_route_rejects_it", client.post(
     == ["models.chat.system_prompt"])
 check("builtin_untouched", cfg.llm.get("system_prompt") == "")
 
-# 8. 前端接线：导航项、页面、脚本、路由表都在，且编辑框不吃通用配置的 data-path
+# 8. 内置提示词库：人设之外的功能提示词全文都在快照里，文案与 prompts 层同源
+from ggbot.prompts import (  # noqa: E402
+    DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, LIFE_STATE_PREFIX, MERGE_SYSTEM,
+    NEW_MESSAGE_PREFIX, PLACEHOLDER_HINT, RECONCILE_SYSTEM, SCHEDULE_BLOCK,
+)
+page = client.get("/api/page/persona", headers=hdr).json()
+lib = page["prompts"]
+texts = "\n".join(it["text"] for g in lib for it in g["items"])
+for name, frag in (("extract", EXTRACT_SYSTEM), ("reconcile", RECONCILE_SYSTEM),
+                   ("merge", MERGE_SYSTEM), ("schedule", SCHEDULE_BLOCK.strip()),
+                   ("new_message", NEW_MESSAGE_PREFIX.strip()),
+                   ("life_state", LIFE_STATE_PREFIX.strip()),
+                   ("placeholder", PLACEHOLDER_HINT),
+                   ("vision", DEFAULT_VISION_PROMPT)):
+    check(f"lib_has_{name}", frag in texts)
+check("lib_groups", [g["group"] for g in lib] == ["对话上下文", "记忆后台", "识图"], lib)
+vision_item = lib[-1]["items"][0]
+check("lib_vision_default", vision_item["is_custom"] is False
+      and vision_item["default"] == DEFAULT_VISION_PROMPT)
+check("lib_no_write_route", client.post("/api/prompts", headers=hdr, json={}).status_code
+      in (404, 405))
+
+# 9. 前端接线：导航项、页面、脚本、路由表都在，且编辑框不吃通用配置的 data-path
 STATIC = Path(__file__).resolve().parents[2] / "ggbot" / "web" / "static"
 html = (STATIC / "index.html").read_text(encoding="utf-8")
-check("nav_item", 'data-page="persona"' in html and "<span>人设</span>" in html)
+check("nav_item", 'data-page="persona"' in html and "<span>提示词</span>" in html)
 check("page_section", 'id="page-persona"' in html and 'id="persona-text"' in html)
+check("prompt_lib_section", 'id="prompt-lib"' in html)
 check("script_tag", '/static/js/persona.js' in html)
 textarea = [ln for ln in html.splitlines() if 'id="persona-text"' in ln][0]
 check("textarea_no_data_path", "data-path" not in textarea, textarea.strip())
-check("page_meta", 'persona: "人设"' in (STATIC / "js" / "util.js").read_text(encoding="utf-8"))
+check("page_meta", 'persona: "提示词"' in (STATIC / "js" / "util.js").read_text(encoding="utf-8"))
 nav = (STATIC / "js" / "nav.js").read_text(encoding="utf-8")
 check("nav_reads_page_snapshot", "reloadPage(name)" in nav and "refreshPersona" not in nav)
 events = (STATIC / "js" / "events.js").read_text(encoding="utf-8")
@@ -146,9 +169,11 @@ poll = (STATIC / "js" / "poll.js").read_text(encoding="utf-8")
 page_live = re.search(r"const PAGE_LIVE = \{[^}]*\}", refresh_all).group(0)
 check("not_polled", "persona" not in poll and "persona" not in page_live, page_live)
 check("held_while_dirty", "persona: () => personaDirty()" in refresh_all)
-check("rendered_from_snapshot", "applyPersona(d.system_prompt)" in refresh_all)
+check("rendered_from_snapshot", "applyPersona(d.system_prompt)" in refresh_all
+      and "renderPromptLib(d.prompts)" in refresh_all)
 persona_js = (STATIC / "js" / "persona.js").read_text(encoding="utf-8")
 check("dirty_fn", "function personaDirty()" in persona_js)
+check("prompt_lib_fn", "function renderPromptLib(" in persona_js)
 
 CFG_PATH.unlink(missing_ok=True)
 print("ALL PASS")

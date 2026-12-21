@@ -200,3 +200,49 @@ async def update_system_prompt(body: SystemPromptIn, request: Request):
     logger.info("Web 系统提示词: %s（%d 字）",
                 "自定义" if text.strip() else "回到内置默认", len(text))
     return system_prompt_payload(p)
+
+
+# ---------- 内置提示词库（只读展示） ----------
+
+
+def prompts_payload(p) -> list[dict]:
+    """人设之外的内置提示词，按用途分组给面板展示。
+
+    文案唯一来源仍是 ggbot/prompts/；这里只做展示编排，不落库、不开写入口。
+    识图提示词在设置页可改（models.vision.prompt），这里给生效值并标注是否与内置默认不同。
+    """
+    from ggbot.prompts import (
+        DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, LIFE_STATE_PREFIX, MERGE_SYSTEM,
+        NEW_MESSAGE_PREFIX, PLACEHOLDER_HINT, RECONCILE_SYSTEM, SCHEDULE_BLOCK,
+        tail_bridge,
+    )
+
+    vision_cfg = getattr(p.cfg, "vision", None) or {}
+    vision_text = str(vision_cfg.get("prompt") or DEFAULT_VISION_PROMPT)
+    return [
+        {"group": "对话上下文", "items": [
+            {"title": "新消息头", "where": "拼在本轮待回应消息之前",
+             "text": NEW_MESSAGE_PREFIX.rstrip("\n")},
+            {"title": "日程状态头", "where": "当前日程块注入时的前缀",
+             "text": LIFE_STATE_PREFIX.rstrip("\n")},
+            {"title": "尾部衔接", "where": "当前会话被别群消息挤到中间时，重复尾部前的说明（会话标签为示例）",
+             "text": tail_bridge("群聊#xxxx")},
+            {"title": "日程到点", "where": "日程触发时的本轮输入",
+             "text": SCHEDULE_BLOCK.rstrip("\n")},
+            {"title": "占位纠正", "where": "正文写了媒体占位词时，工具回合回传的提醒",
+             "text": PLACEHOLDER_HINT},
+        ]},
+        {"group": "记忆后台", "items": [
+            {"title": "归档提炼", "where": "从聊天记录提炼长期记忆的 system 段",
+             "text": EXTRACT_SYSTEM},
+            {"title": "取代判定", "where": "记忆写入时对照新旧条目的 system 段",
+             "text": RECONCILE_SYSTEM},
+            {"title": "相似合并", "where": "把相似条目综合成一条的 system 段",
+             "text": MERGE_SYSTEM},
+        ]},
+        {"group": "识图", "items": [
+            {"title": "识图描述", "where": "入站图片识图请求；设置页 models.vision.prompt 可覆盖",
+             "text": vision_text, "is_custom": vision_text != DEFAULT_VISION_PROMPT,
+             "default": DEFAULT_VISION_PROMPT},
+        ]},
+    ]

@@ -16,7 +16,7 @@ const PAGE_META = {
   context: "上下文",
   memory: "记忆",
   emojis: "表情包",
-  persona: "人设",
+  persona: "提示词",
   settings: "设置",
   permissions: "用户",
   tools: "工具",

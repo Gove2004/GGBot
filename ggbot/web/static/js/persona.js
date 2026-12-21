@@ -66,3 +66,26 @@ function showPersonaDefault() {
      <button class="btn primary" data-action="persona-default">填入编辑框</button>`
   );
 }
+
+/* ================= 内置提示词库（只读） ================= */
+/* 人设之外的功能提示词：后端按用途分组给全文，这里只负责折叠展示，不提供编辑 */
+function renderPromptLib(groups) {
+  const box = qs("#prompt-lib");
+  if (!Array.isArray(groups) || !groups.length) {
+    box.textContent = "没有内置提示词";
+    return;
+  }
+  box.innerHTML = groups.map((g) => `
+    <div class="prompt-group">
+      <div class="prompt-group-title">${esc(g.group)}</div>
+      ${(g.items || []).map((it) => `
+        <details class="prompt-item">
+          <summary>
+            <span class="prompt-name">${esc(it.title)}</span>
+            <span class="prompt-where">${esc(it.where || "")}</span>
+            ${it.is_custom ? '<span class="badge ok">自定义</span>' : ""}
+          </summary>
+          <pre class="prompt-text">${esc(it.text || "")}</pre>
+        </details>`).join("")}
+    </div>`).join("");
+}

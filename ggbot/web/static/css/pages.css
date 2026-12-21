@@ -474,22 +474,40 @@ tr:hover .row-actions { opacity: 1; }
 .save-bar.dirty #cfg-msg { color: var(--amber); }
 .save-bar.dirty #models-msg { color: var(--amber); }
 
-/* ================= 人设（系统提示词） ================= */
-/* 整页一块编辑器，高度按视口给足；默认人设与历史一样走弹窗查看 */
+/* ================= 提示词（人设编辑器 + 内置提示词库） ================= */
+/* 人设编辑器给足一屏的一半，下面接着只读的内置提示词库，整页纵向铺开 */
 .persona-card {
-  padding: 0; display: flex; flex-direction: column;
-  height: calc(100vh - 132px); min-height: 480px; overflow: hidden;
+  padding: 0; display: flex; flex-direction: column; overflow: hidden;
 }
 .persona-card .detail-head { padding: var(--s-4) var(--s-5); }
 .persona-text {
-  width: auto; flex: 1; min-height: 0; margin: var(--s-4) var(--s-5) 0;
+  width: auto; min-height: 280px; height: 46vh; margin: var(--s-4) var(--s-5) 0;
   font-family: var(--mono); font-size: var(--fs-3); line-height: 1.75;
-  white-space: pre-wrap; resize: none; tab-size: 2;
+  white-space: pre-wrap; resize: vertical; tab-size: 2;
 }
 .persona-foot { margin-top: var(--s-2); font-family: var(--mono); font-size: var(--fs-2); }
 .persona-card .persona-foot { margin: 0; padding: var(--s-2) var(--s-5) var(--s-3); }
 .persona-foot.warn { color: var(--rose); }
 .card-head h2 .badge { margin-left: var(--s-2); vertical-align: 2px; }
+
+/* 内置提示词库：按用途分组，每条原生 details 折叠，正文等宽预格式 */
+.prompt-lib-card { margin-top: var(--s-4); padding: 0; }
+.prompt-lib-card .card-head { padding: var(--s-4) var(--s-5) 0; }
+.prompt-lib { padding: var(--s-3) var(--s-5) var(--s-4); display: grid; gap: var(--s-4); }
+.prompt-group-title { font-weight: 600; margin-bottom: var(--s-2); }
+.prompt-item { border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.prompt-item + .prompt-item { margin-top: var(--s-2); }
+.prompt-item summary {
+  cursor: pointer; padding: var(--s-2) var(--s-3);
+  display: flex; gap: var(--s-3); align-items: baseline; flex-wrap: wrap;
+}
+.prompt-name { font-weight: 600; white-space: nowrap; }
+.prompt-where { color: var(--muted); font-size: var(--fs-2); }
+.prompt-text {
+  margin: 0; padding: var(--s-3); border-top: 1px solid var(--line);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: var(--fs-2); line-height: 1.7;
+}
 
 /* ================= 日志控制台 ================= */
 .logs-page { padding: 0; display: flex; flex-direction: column; height: calc(100vh - 132px); min-height: 440px; overflow: hidden; }

@@ -12,7 +12,7 @@ from ggbot.core.config import (
 )
 from ggbot.llm.memory import KIND_LABELS
 from ggbot.web.guards import mask_secrets
-from ggbot.web.settings import system_prompt_payload
+from ggbot.web.settings import prompts_payload, system_prompt_payload
 
 from .query import _Q, _day_start_ts, level_contract
 
@@ -149,7 +149,7 @@ async def _ds_dash(p, q: _Q) -> dict:
 
 
 async def _ds_system_prompt(p, q: _Q) -> dict:
-    return {"system_prompt": system_prompt_payload(p)}
+    return {"system_prompt": system_prompt_payload(p), "prompts": prompts_payload(p)}
 
 
 async def _ds_settings(p, q: _Q) -> dict:

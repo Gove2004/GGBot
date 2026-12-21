@@ -59,7 +59,7 @@ const PAGE_RENDER = {
   schedule: (d) => { setSessionOptions(d.sessions); renderSchedulePage(d.schedules); },
   memory: (d) => renderMemories(d.memories),
   emojis: (d) => renderEmojis(d.emojis),
-  persona: (d) => applyPersona(d.system_prompt),
+  persona: (d) => { applyPersona(d.system_prompt); renderPromptLib(d.prompts); },
   settings: (d) => renderSettings(d.settings),
   // 用户与工具各占一页：用户页吃成员表 + 等级契约，工具页吃工具清单 + 同一份等级契约
   permissions: (d) => renderPermissions(d.permissions, d.levels),
