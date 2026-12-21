@@ -1,16 +1,12 @@
-"""日程工具（schema 层）：只负责把四个工具调用转给 _engine.Schedules。
+"""日程工具（schema 层）：只负责把四个工具调用转给 core 的日程引擎。
 
-引擎（增删查/巡检/清理）在 _engine.py；本文件保留旧导入面，DEFAULT_CONFIG 与 Schedules 可继续从这里取。
+引擎（增删查/巡检/清理）与时间规则在 `ggbot/core/schedule/`；本文件只留工具 schema。
 """
 
 from __future__ import annotations
 
+from ggbot.core.schedule import DATA_KEY, DEFAULT_CONFIG, REPEAT_HELP, WHEN_HELP, Schedules
 from tool.base import Tool
-from tool.schedule._engine import (  # noqa: F401
-    DATA_KEY, DEFAULT_CONFIG, Schedules,
-    _now_text,
-)
-from tool.schedule._rule import REPEAT_HELP, WHEN_HELP
 
 
 class _ScheduleTool(Tool):

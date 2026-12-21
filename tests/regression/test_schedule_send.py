@@ -23,7 +23,7 @@ from ggbot.core.presence import PresenceManager
 from ggbot.core.storage import Storage
 from test_startup_online import FakeBot, StubLLM, make_cfg
 from tool import ToolExecutor
-from tool.schedule.schedule import Schedules
+from ggbot.core.schedule import Schedules
 
 ROOT = Path(__file__).resolve().parent / "_schedule_send_test"
 shutil.rmtree(ROOT, ignore_errors=True)

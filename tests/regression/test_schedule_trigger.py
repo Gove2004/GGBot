@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.core.storage_dao.schedules import schedule_msg_id  # noqa: E402
 from ggbot.util.session import SYSTEM_SESSION_ID  # noqa: E402
-from tool.schedule.schedule import Schedules  # noqa: E402
+from ggbot.core.schedule import Schedules  # noqa: E402
 
 ROOT = Path(tempfile.mkdtemp())
 atexit.register(lambda: shutil.rmtree(ROOT, ignore_errors=True))

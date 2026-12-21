@@ -234,7 +234,7 @@ class Panel:
         rt = getattr(self.executor, "rt", None)
         if rt is None:
             return None
-        from tool.schedule.schedule import Schedules
+        from ggbot.core.schedule import Schedules
 
         return Schedules(rt)
 

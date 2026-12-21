@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from ggbot.core.storage import Storage  # noqa: E402
-from tool.schedule.schedule import DEFAULT_CONFIG, Schedules  # noqa: E402
+from ggbot.core.schedule import DEFAULT_CONFIG, Schedules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent / "_schedule_lease_test"
 shutil.rmtree(ROOT, ignore_errors=True)

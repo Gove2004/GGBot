@@ -1,5 +1,8 @@
 """日程表的操作面与巡检引擎（无工具 schema，独立可测）。
 
+领域行为归 core：增删查、到点巡检（claim + lease）、结算重排、历史清理都在这里；
+tool/schedule 只留四个工具的 schema，把调用转给本引擎。
+
 - 增删查：`add` / `self_add` / `list_rows` / `cancel`
 - 巡检：`tick` 事务领取（claim_due + lease）→ 记录 → 按 wake/action 决定开回合 → 结算重排
 - 历史清理：`sweep`
@@ -17,7 +20,7 @@ from ggbot.core.storage_dao.schedules import schedule_msg_id
 from ggbot.core.storage_meta import READ_READ, REPLY_NONE
 from ggbot.util.logging_setup import clip
 from ggbot.util.session import SYSTEM_SESSION_ID, session_label
-from tool.schedule._rule import (
+from ggbot.core.schedule.rules import (
     advance, fmt_due, parse_rule, parse_when, rule_label, rule_seconds, span_text,
 )
 

@@ -266,7 +266,7 @@ async def main(cfg: Config | None = None) -> None:
     # 开机启动记忆限速队列：先扫一遍相似合并入队，此后每 60 秒最多处理一条（写入或合并）
     memory.start_worker()
 
-    from tool.schedule.schedule import Schedules
+    from ggbot.core.schedule import Schedules
 
     # 日程的真相在 schedules 表里，这里只是把巡检循环跑起来：重启后错过的按宽限处置
     schedules = Schedules(executor.rt, presence.run_schedule)

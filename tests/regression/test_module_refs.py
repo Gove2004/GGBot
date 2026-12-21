@@ -16,7 +16,8 @@ CATEGORIES = {"core", "memory", "media", "emoji", "life", "schedule", "kvdb", "w
               "admin", "base", "__init__", "_engine"}
 RETIRED = ("tool.remind", "tool.remind.remind", "tool.mail", "tool.fs", "tool.media.emoji", "tool.media.sticker",
            "tool.memory.context", "tool.chat", "tool.knowledge", "tool.send_text",
-           "tool.task", "tool.task.task", "tool.task._rule")
+           "tool.task", "tool.task.task", "tool.task._rule",
+           "tool.schedule._engine", "tool.schedule._rule")
 IMPORT_RE = re.compile(r"^\s*(?:from\s+(tool(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s+import|"
                        r"import\s+(tool(?:\.[A-Za-z_][A-Za-z0-9_]*)*))", re.MULTILINE)
 

@@ -13,15 +13,15 @@ from .common import _clip, _confirm
 
 def _schedules_for_cli(cfg: Config, storage: Storage):
     """日程的操作面：配置读的是 tool/schedule/config.json，状态全在 schedules 表里。"""
+    from ggbot.core.schedule import Schedules
     from tool.base import ToolRuntime
-    from tool.schedule.schedule import Schedules
 
     return Schedules(ToolRuntime(cfg, storage, None, None))
 
 
 def cmd_schedule_list(storage: Storage, sid: str | None, status: str | None,
                       limit: int, q: str | None) -> None:
-    from tool.schedule._rule import fmt_due, rule_label, span_text
+    from ggbot.core.schedule import fmt_due, rule_label, span_text
 
     rows = storage.list_schedules(sid, status, None, q, None, None, limit, 0)
     if not rows:
@@ -44,7 +44,7 @@ def cmd_schedule_list(storage: Storage, sid: str | None, status: str | None,
 
 
 def cmd_schedule_show(storage: Storage, rid: int) -> None:
-    from tool.schedule._rule import fmt_due, rule_label
+    from ggbot.core.schedule import fmt_due, rule_label
 
     row = storage.get_schedule(rid)
     if not row:
@@ -70,7 +70,7 @@ def cmd_schedule_cancel(storage: Storage, rid: int, yes: bool) -> None:
         raise SystemExit(f"日程不存在: {rid}")
     if row["status"] != "pending":
         raise SystemExit(f"#{rid} 已经结束了（{row['status']}），取消不了")
-    from tool.schedule._rule import fmt_due, rule_label
+    from ggbot.core.schedule import fmt_due, rule_label
 
     tail = f"（整条{rule_label(row['repeat'])}日程，已触发 {int(row.get('fired_count') or 0)} 场）" if row["repeat"] else ""
     if not yes and not _confirm(f"取消 #{rid} {fmt_due(row['due_ts'])} {row['content']}{tail}？"):

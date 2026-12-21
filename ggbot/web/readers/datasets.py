@@ -19,7 +19,7 @@ from .query import _Q, _day_start_ts, level_contract
 
 async def _ds_schedules(p, q: _Q) -> dict:
     from ggbot.core.presence import day_script
-    from tool.schedule._rule import rule_label as _rule_label
+    from ggbot.core.schedule import rule_label as _rule_label
 
     st = q.text("status") or "all"
     st = None if st == "all" else st

@@ -19,7 +19,7 @@ from ggbot.core.presence import day_script  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.util.session import SYSTEM_SESSION_ID  # noqa: E402
 from ggbot.web import server  # noqa: E402
-from tool.schedule.schedule import DEFAULT_CONFIG, Schedules  # noqa: E402
+from ggbot.core.schedule import DEFAULT_CONFIG, Schedules  # noqa: E402
 
 WORK = Path(tempfile.mkdtemp())
 atexit.register(lambda: (gc.collect(), shutil.rmtree(WORK, ignore_errors=True)))

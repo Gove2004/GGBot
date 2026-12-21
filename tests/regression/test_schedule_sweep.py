@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from ggbot.core.storage import Storage
-from tool.schedule.schedule import DEFAULT_CONFIG, Schedules
+from ggbot.core.schedule import DEFAULT_CONFIG, Schedules
 
 ROOT = Path(__file__).resolve().parent / "_schedule_sweep_test"
 shutil.rmtree(ROOT, ignore_errors=True)

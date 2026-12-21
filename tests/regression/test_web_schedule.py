@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from ggbot.web import server  # noqa: E402
-from tool.schedule.schedule import DEFAULT_CONFIG  # noqa: E402
+from ggbot.core.schedule import DEFAULT_CONFIG  # noqa: E402
 
 WORK = ROOT / "temp" / "_web_schedule_test"
 shutil.rmtree(WORK, ignore_errors=True)
@@ -337,7 +337,7 @@ for action in ("schedule-delete", "schedule-purge", "schedule-purge-run", "sched
 for action in ("schedule-edit", "schedule-save", "schedule-cancel"):
     assert f'data-action="{action}"' not in (sc + html), f"日程页还留着 {action} 按钮"
     assert f'"{action}"' not in evs, f"events.js 还在处理 {action}"
-# 面板刻意不给新建：排日程的 when 解析只有 tool/schedule/_rule.py 那一份实现
+# 面板刻意不给新建：排日程的 when 解析只有 ggbot/core/schedule/rules.py 那一份实现
 assert "schedule-add" not in (sc + html + evs), "面板不该有新建日程的入口"
 print("[PASS] page_registered")
 
