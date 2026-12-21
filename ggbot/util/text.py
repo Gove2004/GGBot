@@ -51,15 +51,19 @@ _SILENCE_CALL_CORE = (
     rf"(?:调用|使用|执行|call|invoke)\s*(?:工具\s*)?[:：]?\s*"
     rf"(?:{_SILENCE_WORDS})\s*(?:工具|tool)?"
 )
-_SILENCE_CALL_BRACKETED = rf"[\[【(（]\s*{_SILENCE_CALL_CORE}\s*[\]】)）]"
+# 弱模型常在括号里再补一句理由（`[调用 silence 工具：没话接]`）：连理由一起吞，
+# 否则只匹配到「工具」就收尾，剩下「：没话接]」半截脏括号照样发给用户。
+_SILENCE_REASON = r"(?:\s*[:：][^\]】)）\n]{0,60})?"
+_SILENCE_CALL_BRACKETED = rf"[\[【(（]\s*{_SILENCE_CALL_CORE}{_SILENCE_REASON}\s*[\]】)）]"
 _SILENCE_CALL_BARE = _SILENCE_CALL_CORE
-# 整条正文只是沉默标志或沉默调用字样（可夹标点）——意图是这一轮不接话，按 silence 同等处理
+# 整条正文只是沉默标志或沉默调用字样（可夹标点、可带一句理由）——意图是这一轮不接话，按 silence 同等处理
 SILENCE_RE = re.compile(
-    rf"^(?:\s*(?:{_token(_SILENCE_WORDS)}|{_SILENCE_CALL_BRACKETED}|{_SILENCE_CALL_BARE})"
+    rf"^(?:\s*(?:{_token(_SILENCE_WORDS)}|{_SILENCE_CALL_BRACKETED}"
+    rf"|{_SILENCE_CALL_CORE}{_SILENCE_REASON})"
     rf"\s*[。.!！?？~～…]*\s*)+$",
     re.IGNORECASE,
 )
-# 夹在正常正文里的沉默调用文字同样剔除，绝不发给用户
+# 夹在正常正文里的沉默调用文字同样剔除，绝不发给用户（括号形连理由一起剥；裸形只剥调用字样，不贪吃正文）
 SILENCE_CALL_INLINE_RE = re.compile(
     rf"{_SILENCE_CALL_BRACKETED}|{_SILENCE_CALL_BARE}", re.IGNORECASE
 )
