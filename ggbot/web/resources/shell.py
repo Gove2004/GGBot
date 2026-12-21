@@ -39,7 +39,7 @@ async def shell(request: Request):
 
 def _session_payload(p, sid: str, before: int, limit: int) -> dict | None:
     """会话详情整段读库都放线程里跑，避免大库上卡住收发事件循环。"""
-    # 全局时间线归「上下文」页，系统会话只作内部记录，都不作为会话详情暴露
+    # 系统会话只作内部记录；退役的全局时间线遗留行也挡在外面，都不作为会话详情暴露
     if sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
         return None
 

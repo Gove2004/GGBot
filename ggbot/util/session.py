@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 SYSTEM_LABEL = "系统#0000"
-# 面板里的两个固定会话：全局会话是跨会话时间线，系统会话记录日程注入等系统消息。
+# 系统会话记录日程注入等系统消息，只作内部记录。GLOBAL_SESSION_ID 是退役的全局时间线会话 id，
+# 早已不再创建/写入，仅留作把旧库里的遗留行挡在面板会话列表外的防御过滤。
 GLOBAL_SESSION_ID = "global:timeline"
-GLOBAL_LABEL = "全局会话"
 SYSTEM_SESSION_ID = "system:0000"
 SYSTEM_SESSION_LABEL = "系统会话"
 

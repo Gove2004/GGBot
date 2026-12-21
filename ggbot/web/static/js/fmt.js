@@ -54,7 +54,6 @@ function fmtBytes(v) {
 }
 function labelFromKey(key) {
   const s = String(key || "");
-  if (s === "global:timeline") return "全局会话";
   if (s === "system:0000") return "系统会话";
   const i = s.indexOf(":");
   const prefix = i < 0 ? "" : s.slice(0, i);

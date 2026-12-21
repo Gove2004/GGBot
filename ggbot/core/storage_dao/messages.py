@@ -126,7 +126,7 @@ class MessageDAO:
 
     def count_messages_global(self, after_id: int = 0, session_id: str | None = None,
                               role: str | None = None, q: str | None = None) -> int:
-        """全局时间线里的消息条数：给面板算「游标之后还有多少条」/筛选后的总数。"""
+        """面板跨会话消息浏览的条数：给面板算「游标之后还有多少条」/筛选后的总数。"""
         where, params = self._global_where(session_id, role, q)
         clauses = ["m.id>?"] + ([f"({where})"] if where else [])
         sql = f"SELECT COUNT(*) FROM messages m WHERE {' AND '.join(clauses)}"
@@ -355,7 +355,7 @@ class MessageDAO:
                                       session_id: str | None = None,
                                       role: str | None = None,
                                       q: str | None = None) -> list[dict]:
-        """全局时间线向上翻：id < before_id 的最近 limit 条（按 id 升序返回）。
+        """面板跨会话消息浏览向上翻：id < before_id 的最近 limit 条（按 id 升序返回）。
 
         筛选条件跟着翻页一起收窄：翻出来的每一页都属于同一个口径。
         """
