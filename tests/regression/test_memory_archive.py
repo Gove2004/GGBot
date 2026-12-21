@@ -324,6 +324,27 @@ async def main():
     assert he == [], "清空后窗口空着重新开始"
     print("[PASS] clear_resets_cursor", "清上下文连同游标一起回到 0")
 
+    # ---------- 批间限速：提炼按 archive_interval_sec 歇，不连发轰炸辅助模型 ----------
+    storage = fresh()
+    sid_pace = storage.get_or_create_session("group:PACE", "group")
+    seed(storage, sid_pace, 128)
+    ctx_pace = dict(CTX)
+    ctx_pace["archive_interval_sec"] = 7
+    pm_pace = make_pm(storage, ctx_pace, StubMemory(), StubLLM())
+    assert pm_pace.archiver.pace_sec == 7
+    paced: list = []
+
+    async def _spy_pace():
+        paced.append(pm_pace.archiver.pace_sec)
+
+    pm_pace.archiver._pace = _spy_pace   # 只数次数，不真睡 7 秒
+    await run_round(pm_pace, sid_pace)
+    await settle(pm_pace, sid_pace)
+    assert len(paced) == 4 and set(paced) == {7}, f"消化 64 条 = 4 批，每批歇一次，实际 {paced}"
+    pm_fast = make_pm(storage, dict(CTX), StubMemory(), StubLLM())
+    assert pm_fast.archiver.pace_sec == 0, "代码兜底 0 = 不限速（测试/手工 cfg）"
+    print("[PASS] archive_pace", "批间按 archive_interval_sec 限速，0 不限速")
+
     storage.close()
     for st in _fresh_stores:   # 连接是每线程常驻的：不关就删不掉临时库（Windows 会报占用）
         st.close()
