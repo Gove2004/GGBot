@@ -120,6 +120,8 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   `merge._merge_scope` 的 profile 分支按 scope 细分会话；`context` 把 sid 穿过 `memory_block`/`_memory_submit`/`_memory_job`，assemble 与 live_snapshot 都传本会话 sid；
   `memory_search`/`memory_add` 工具按 `ctx.session_id` 检索/写入、文案改本会话；新增迁移 `0006_memory_session_scope` 把存量带来源会话的 global 记忆重归属为 session（无来源的留 global）。
   CLI/面板记忆页仍浏览整本台账（管理视图，不传 sid）。守卫：`test_cross_session`（A 群记的 B 群搜不到、同 subject 跨群不合并）、`test_memory_inject`（注入传本会话 sid）、`test_migrations`（0006 注册/重归属）。
+  ⑤ **在线窗口/在场按会话（评估后不重做状态机）**：在线窗口是「一个进程一个全局调度时钟 + 会话排队轮流处理」，每批只装被挑中会话自己的历史，处理层面本就按会话隔离、不产生跨会话串扰；逐会话各自倒计时的状态机 v5.6 已删（曾导致混乱），不重新引入。真正的残留是 `panel_rows` 把全局 `state/reason/remaining_sec` 复制进每个会话行——改成只报本会话真实活动（`pending/priority/last_served_ago_sec`）；全局窗口态收进编排器属性 `window_reason/window_next_event/window_remaining_sec`，`status()` 顶层带 `reason`，仪表盘 `dash.js` 改用 `s.reason`（不再读 `sessions[0].reason`），`_live_sessions` 的 `live` 默认值同步改活动字段。守卫：`test_presence_behavior`（panel_rows 不含全局态、status 顶层带全局窗口读数）。
+  ⑥ **清全局残留与旧文案**：删死常量 `GLOBAL_LABEL` 与 `fmt.js` 的 `global:timeline→全局会话` 死映射；`GLOBAL_SESSION_ID` 保留作把旧库遗留行挡在面板外的防御过滤（测试钉住），注释改「退役的全局时间线 id」；`server.py`/`shell.py`/`util/session.py`/`messages.py` 的「全局时间线/跨会话」过时注释改口径（面板跨会话消息浏览 `recent_messages_global*` 是保留的独立监控，不是会话）；`schedule-module-design.md` 旧「全局会话」描述同步。
   守卫同步：`test_web_page`（?session_id= 隔离 + 选择器接线）、`test_session_admin`（context 回 `{sessions,context}`）、`test_web_dom_contract`（放行 `.ctx-picker`、禁旧请求列表）、e2e（`#context-session` 存在）。全量 PASS=78 SKIP=1 FAIL=0，E2E ALL PASS。
 - **提炼出的是结构化事实，不是一句话**：`extract_memories` 每条返回 `{content, kind, subject, expires_in_days}`，
   模型退回旧形状（纯字符串数组）也收。→ 只有一句正文的记忆没法分组、没法取代、没法到期，"谁"和"什么时候作废"必须在写的时候问出来，
