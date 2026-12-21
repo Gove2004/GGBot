@@ -1,7 +1,8 @@
-"""上线驱动：全局在线窗口 + 会话队列。
+"""在场编排：全局在线窗口 + 会话队列（唯一的入站调度模型）。
 
-消息只入库；@ / 私聊 / 任务到点 / 每 60 分钟才开窗。窗口默认 1 分钟，
+消息只入库；@ / 私聊 / 喊名 / 任务到点 / 每 60 分钟才开窗。窗口默认 1 分钟，
 每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5-10 秒挑一个会话处理。
+任务触发与消息批次共用一条队列，由同一个消费者按 P0 优先跑完。
 """
 
 from __future__ import annotations
@@ -258,7 +259,7 @@ class WindowOrchestrator:
             return
         self._last_sid = sid
         self._last_served[sid] = time.monotonic()
-        sent = await self.decision.process_batch(batch, None)
+        sent = await self.decision.process_batch(batch)
         if sent:
             self._extend()
         if not await asyncio.to_thread(self.storage.count_backlog, sid):
@@ -276,7 +277,7 @@ class WindowOrchestrator:
         self._last_sid = sid
         self._last_served[sid] = time.monotonic()
         try:
-            status = await self.decision.run(trigger, None)
+            status = await self.decision.run(trigger)
         except Exception as e:  # noqa: BLE001 - 单场任务炸了不能让队列卡死
             logger.warning("任务回合执行失败: %s", e, extra={"session": session_label(sid)})
             status = TurnStatus.ERROR
@@ -328,13 +329,7 @@ class WindowOrchestrator:
                 pass
         return False
 
-    # ---------- 兼容旧调用 ----------
-
-    def window(self, sid: str) -> list[dict]:
-        return []
-
-    async def cancel_window(self, sid: str) -> None:
-        return None
+    # ---------- 会话清理与任务队列 ----------
 
     async def forget_session(self, sid: str) -> None:
         self._priority.pop(sid, None)
@@ -358,10 +353,8 @@ class WindowOrchestrator:
                 fut.set_result(str(status))
         self._task_queue = kept
 
-    async def go_online_with_backlog(self, st=None) -> None:
-        await self.open("scheduled")
-
     def read_backlog(self, sid: str, exclude_msg_id: str | None = None) -> int:
+        """把某会话的积压标成已读（面板/运维手动清积压用）。"""
         ids = self.storage.list_backlog_ids(sid, exclude_msg_id)
         return self.storage.mark_backlog_read(ids)
 

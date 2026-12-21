@@ -72,14 +72,11 @@ function renderStatus(s) {
   qs("#dash-remain-unit").textContent = unit;
   renderDuty(s, online);
   const live = (s.sessions && s.sessions[0]) || null;
-  const windowMode = s.mode === "window";
-  // 窗口模式下 online_sessions 是「窗口开没开」（0/1），不是在线会话数，
-  // 指标名跟着换；会话数只在旧模式里才有意义。
+  // online_sessions 是「窗口开没开」（0/1），不是在线会话数
   const label = qs("#m-online-label");
-  if (label) label.textContent = windowMode ? "在场窗口" : "在线会话";
-  qs("#dash-caption").textContent = windowMode
-    ? `${reasonLabel(live ? live.reason : "idle")} · 窗口模式 · ${waiting} 条积压`
-    : `${reasonLabel(live ? live.reason : "idle")} · ${s.online_sessions || 0} 个会话在线 · ${waiting} 条积压`;
+  if (label) label.textContent = "在场窗口";
+  qs("#dash-caption").textContent =
+    `${reasonLabel(live ? live.reason : "idle")} · 窗口模式 · ${waiting} 条积压`;
 
   qs("#m-online").textContent = s.online_sessions != null ? s.online_sessions : "—";
   qs("#m-pending").textContent = s.waiting_count != null ? s.waiting_count : "—";
@@ -169,9 +166,8 @@ function renderEnv(env) {
   const memNote = env.memory_model || "未配置向量服务，记忆改用关键词检索";
   set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索", memNote);
   set("#env-memory-model", memNote);
-  const windowMode = env.presence_mode === "window";
-  set("#env-mode", windowMode ? "窗口模式" : "逐会话模式", "behavior.presence.mode");
-  set("#env-mode-note", `${windowMode ? "上线驱动 · 平时只收消息" : "旧版按会话倒计时"} · 预写生活${env.life_enabled ? "已启用" : "未启用"}`);
+  set("#env-mode", "窗口模式", "全局在线窗口 · 会话队列");
+  set("#env-mode-note", `上线驱动 · 平时只收消息 · 预写生活${env.life_enabled ? "已启用" : "未启用"}`);
   set("#env-os", `${env.os_name || "—"} ${env.os_release || ""}`.trim(), env.machine);
   set("#env-os-note", `${env.machine || "—"} · ${fmtNum(env.cpu_count)} 核${env.load_avg && env.load_avg.length ? ` · 负载 ${env.load_avg.map((x) => Number(x).toFixed(2)).join(" / ")}` : ""}`);
   set("#env-python", `${env.python_impl || "Python"} ${env.python_version || ""}`.trim(), env.python_version);

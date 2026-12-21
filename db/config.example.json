@@ -63,8 +63,6 @@
   },
   "behavior": {
     "presence": {
-      "mode": "window",
-      "start_online": true,
       "wake_interval_min": 60,
       "online_window_min": 1,
       "online_extend_per_turn_min": 1,
@@ -72,21 +70,15 @@
       "session_turn_gap_min_sec": 5,
       "session_turn_gap_max_sec": 10,
       "max_unread_per_turn": 30,
+      "wake_on_at_message": true,
       "wake_on_private": true,
+      "wake_on_name": true,
       "reply_gate_enabled": true,
       "stale_min": 120,
-      "online_duration_sec": 60,
-      "offline_interval_sec": 600,
-      "wake_on_at_message": true,
-      "wake_on_c2c": true,
-      "renew_on_reply": true,
-      "renew_per_reply_sec": 30,
-      "renew_max_sec": 600,
       "proactive_enabled": true,
       "proactive_per_minute": 20,
       "proactive_per_day": 0,
-      "self_names": "童心然",
-      "wake_on_name": true
+      "self_names": "童心然"
     },
     "backlog": {
       "max_scan_messages": 256,

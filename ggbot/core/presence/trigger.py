@@ -4,7 +4,7 @@
 算权限、落账；任务（日程到点）还绕开了在线窗口的队列直接抢一轮。现在收成一处：
 
 - 触发来源只决定「trigger 长什么样」：一批消息、一条日程，或者以后加别的；
-- 调度层（window 的会话队列 / legacy 的 per-session 状态机）只负责决定「什么时候提交」；
+- 调度层（window 的全局在线窗口 + 会话队列）只负责决定「什么时候提交」；
 - 回合执行（加锁 → outbox.open_turn → 组上下文 → agent_loop → 落账）只有
   TurnDecider.run 一条路径，返回同一个 TurnStatus。
 

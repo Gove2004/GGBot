@@ -2,15 +2,13 @@
 
 触发源（谁来开口）：
 - 在线窗口聚合好的一批消息（process_batch）；
-- 被@/喊名/私聊唤醒的单条消息（reply_now，legacy 模式用）；
-- 日程到点，没有本轮消息也要能跑（run_schedule，window 模式进窗口队列，legacy 直接提交）。
+- 日程到点，没有本轮消息也要能跑（run_schedule，进窗口队列由同一个消费者处理）。
 
 不管哪种，执行都只有 run(trigger) 这一条：
 会话锁 → outbox.open_turn（有锚点走被动回复，没锚点先过主动频控闸门）→ 权限主体解析 →
 上下文组装 + agent 循环（模型自己决定说还是调 silence）→ 落账（messages.reply_state /
 outbox.commit_turn 锚点序号与频控计数）→ 返回 TurnStatus。
-作息的记账挂在出站 ctx 上，当场发生：真发出去一条就续一次期（本轮累计封顶），
-向模型发一次请求只保命不续期，见 _open_turn。
+在线窗口的续期由编排层在 SENT 后统一处理（window._extend），决策层不碰作息计时。
 """
 
 from __future__ import annotations
@@ -22,7 +20,6 @@ from ggbot.core.outbox import Outbox
 from ggbot.core.storage import REPLY_ANSWERED, REPLY_FAILED, REPLY_SKIPPED
 from ggbot.util.session import session_label
 
-from ggbot.core.presence.state import SessionState
 from ggbot.core.presence.trigger import TurnKind, TurnStatus, TurnTrigger
 
 logger = logging.getLogger("ggbot.presence")
@@ -40,7 +37,7 @@ class TurnDecider:
         self.archiver = archiver  # 满窗时交给它的归档
         self.executor = executor  # 工具执行器：agent 循环与正文通道都在这里
         self.outbox = outbox
-        # 同一会话同时只允许一个回合：窗口批次、@唤醒、日程三路可能并发，
+        # 同一会话同时只允许一个回合：窗口批次与日程两路可能并发，
         # 交错会让锚点 msg_seq 被抢、回复乱序。锁只按会话隔离，不阻塞别的群。
         self._session_locks: dict[str, asyncio.Lock] = {}
 
@@ -53,8 +50,8 @@ class TurnDecider:
 
     # ---------- 统一回合 ----------
 
-    async def run(self, trigger: TurnTrigger, st: SessionState | None = None) -> TurnStatus:
-        """执行一场回合。三条触发入口最终都落到这里，记账口径只此一份。"""
+    async def run(self, trigger: TurnTrigger) -> TurnStatus:
+        """执行一场回合。两条触发入口最终都落到这里，记账口径只此一份。"""
         sid = trigger.sid
         label = session_label(sid)
         rid = 0
@@ -70,7 +67,7 @@ class TurnDecider:
         elif not trigger.msgs:
             return TurnStatus.SILENCE
         async with self._lock_for(sid):
-            ctx, blocked = self._open_turn(sid, trigger.msgs, st)
+            ctx, blocked = self._open_turn(sid, trigger.msgs)
             if ctx is None:
                 if trigger.kind is TurnKind.SCHEDULE:
                     logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
@@ -85,7 +82,7 @@ class TurnDecider:
 
         结果只看两件事：回合里有没有真的发出去（ctx.sent_any，正文或媒体都算），
         以及有没有工具报错。没发出去也没报错 = 模型选择沉默/没话可说。
-        续期不在这里补记——发出去那一下由 ctx 上的钩子当场记。
+        在线窗口的续期由编排层在收到 SENT 后统一处理，决策层不碰作息计时。
         """
         sid = trigger.sid
         label = session_label(sid)
@@ -126,23 +123,18 @@ class TurnDecider:
             await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_SKIPPED)
         return TurnStatus.SILENCE
 
-    # ---------- 三条触发入口（薄封装，保留原签名） ----------
+    # ---------- 两条触发入口（薄封装） ----------
 
-    async def process_batch(self, msgs: list[dict], st: SessionState | None = None) -> bool:
+    async def process_batch(self, msgs: list[dict]) -> bool:
         """在线批次：聚合成一轮决策，先试被动回复，回不去才看主动闸门。
 
         普通群消息（全量事件）的 msg_id 同样能被动回复，这样不占主动消息额度；
         主动发送受平台 20 条/分钟、1000 条/天（群主需开启「机器人主动在群聊内发言」）
         与本地 proactive_per_minute/proactive_per_day 约束，被闸门拦下则本轮不回复。
         """
-        return await self.run(TurnTrigger.for_messages(msgs), st) == TurnStatus.SENT
+        return await self.run(TurnTrigger.for_messages(msgs)) == TurnStatus.SENT
 
-    async def reply_now(self, inbound: dict, st: SessionState | None = None) -> bool:
-        """唤醒即时回复：单条消息直接走一个回合。"""
-        return await self.run(TurnTrigger.for_messages([inbound], reason="wake"), st) == TurnStatus.SENT
-
-    async def run_schedule(self, sid: str, schedule: dict,
-                           st: SessionState | None = None) -> str:
+    async def run_schedule(self, sid: str, schedule: dict) -> str:
         """日程到点：跑一个完整回合，返回 sent / silence / blocked / error / denied。
 
         - sent：真发出去了（正文或媒体都算）；
@@ -151,21 +143,12 @@ class TurnDecider:
         - error：生成失败或工具报错，由调用方记失败次数；
         - denied：创建者权限已降为禁止，这条日程再也跑不了。
         """
-        return str(await self.run(TurnTrigger.for_schedule(sid, schedule), st))
+        return str(await self.run(TurnTrigger.for_schedule(sid, schedule)))
 
     # ---------- 出站与回合 ----------
-    def _open_turn(self, sid: str, msgs: list[dict],
-                   st: SessionState | None = None) -> tuple[dict | None, str | None]:
+    def _open_turn(self, sid: str, msgs: list[dict]) -> tuple[dict | None, str | None]:
         target, scene = self._target_scene(sid, msgs)
-        ctx, blocked = self.outbox.open_turn(sid, target=target, scene=scene, msgs=msgs)
-        if ctx is not None and st is not None:
-            # 作息的两个记账点挂在 ctx 上，发送与请求那两侧各自只叫一声：
-            # on_sent = 真发出去一条（正式续期，本轮累计封顶），
-            # on_request = 又要问一次模型（只保命，免得一轮跑到一半被判离线）
-            st.begin_round()
-            ctx["on_sent"] = st.renew
-            ctx["on_request"] = st.keep_alive
-        return ctx, blocked
+        return self.outbox.open_turn(sid, target=target, scene=scene, msgs=msgs)
 
     def _target_scene(self, sid: str, msgs: list[dict]) -> tuple[str, str]:
         """这一轮往哪儿发：本轮消息自带就用它，只有会话（回合外发言）就从库里反查。"""

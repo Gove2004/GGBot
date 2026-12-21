@@ -449,11 +449,6 @@
           <div class="card" data-panel="presence">
             <div class="card-head"><div><h2>在场与窗口</h2></div></div>
             <div class="form-grid">
-              <label class="field"><span>调度模式</span>
-                <select class="sel" data-path="behavior.presence.mode" data-kind="str">
-                  <option value="window">窗口模式（推荐）</option><option value="legacy">逐会话旧模式</option>
-                </select>
-              </label>
               <label class="field"><span>唤醒间隔 (分钟)</span><input class="input" data-path="behavior.presence.wake_interval_min" data-kind="float" type="number" step="1" min="0"></label>
               <label class="field"><span>默认在线 (分钟)</span><input class="input" data-path="behavior.presence.online_window_min" data-kind="float" type="number" step="1" min="1"></label>
               <label class="field"><span>每轮续期 (分钟)</span><input class="input" data-path="behavior.presence.online_extend_per_turn_min" data-kind="float" type="number" step="0.5" min="0"></label>

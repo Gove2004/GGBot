@@ -1,8 +1,7 @@
-"""Presence 管理器：把四段职责接成一条链，并对外给出面板看得懂的那份状态。
+"""Presence 管理器：把各段职责接成一条链，并对外给出面板看得懂的那份状态。
 
 装配关系（各段只依赖自己那一份知识，单独可测）：
-    网关 ──handle_message──▶ InboundOrchestrator（入站分流 + 在线窗口聚合）
-                                  │  ── 用 ──▶ SessionState（作息：什么时候上线、在线多久）
+    网关 ──handle_message──▶ WindowOrchestrator（入站分流 + 全局在线窗口 + 会话队列）
                                   ▼
                               TurnDecider（说不说、怎么说、说完记什么账）
                                   │  ── 拼上下文 ──▶ ContextBuilder
@@ -10,7 +9,7 @@
                                   ▼
                                   Outbox（被动锚点 / 主动频控 / 发送回执）
 
-这里只留生命周期与聚合展示：2 秒一次的 tick 翻作息，start/stop 收线程，
+这里只留生命周期与聚合展示：2 秒一次的 tick 翻窗口，start/stop 收线程，
 status() 是 Web 面板要的那份快照（每秒一次的 GET /api/shell）。
 """
 
@@ -26,7 +25,6 @@ from ggbot.core.outbox import Outbox
 from ggbot.core.presence.archiver import HistoryArchiver
 from ggbot.core.presence.context import ContextBuilder
 from ggbot.core.presence.decision import TurnDecider
-from ggbot.core.presence.inbound import InboundOrchestrator
 from ggbot.core.presence.window import WindowOrchestrator
 
 TICK_SEC = 2.0
@@ -54,11 +52,7 @@ class PresenceManager:
         self.archiver = HistoryArchiver(cfg, storage, llm, memory)
         self.decision = TurnDecider(storage, llm, self.perms, self.context,
                                     self.archiver, executor, self.outbox)
-        mode = str((cfg.presence or {}).get("mode") or "legacy").lower()
-        if mode == "window":
-            self.inbound = WindowOrchestrator(cfg, storage, self.perms, self.decision)
-        else:
-            self.inbound = InboundOrchestrator(cfg, storage, self.perms, self.decision)
+        self.inbound = WindowOrchestrator(cfg, storage, self.perms, self.decision)
 
         self._loop_task: asyncio.Task | None = None
         # 面板每秒都会读一次 status，待回数每次全表 COUNT 没必要：缓存 2 秒，
@@ -127,25 +121,17 @@ class PresenceManager:
         return count
 
     def status(self) -> dict:
-        """聚合各会话作息与现读配置，供 Web 面板展示。"""
+        """聚合在线窗口与现读配置，供 Web 面板展示。"""
         rows = self.inbound.panel_rows()
-        window_online = bool(getattr(self.inbound, "window_online", False))
-        online = 1 if window_online else sum(1 for s in rows if s["state"] == "online")
-        # 顶层聚合字段：优先第一个在线会话的倒计时，否则第一个会话
-        head = next((s for s in rows if s["state"] == "online"), rows[0] if rows else None)
+        online = 1 if self.inbound.window_online else 0
+        head = rows[0] if rows else None
         p = self.cfg.presence
         r = self.cfg.reply
-        mode = str(p.get("mode") or "legacy").lower()
-        if mode == "window":
-            # 窗口模式的窗口长度/唤醒间隔是分钟键；旧版的秒键留在配置里只给 legacy 用，
-            # 别让 online_duration_sec=60 把面板的「本轮在线窗口」画成 1 分钟。
-            online_base = float(p.get("online_window_min", 1) or 1) * 60
-            offline_base = float(p.get("wake_interval_min", 60) or 60) * 60
-        else:
-            online_base = p.get("online_duration_sec", 60)
-            offline_base = p.get("offline_interval_sec", 600)
+        # 窗口长度/唤醒间隔是分钟键，面板按秒展示
+        online_base = float(p.get("online_window_min", 1) or 1) * 60
+        offline_base = float(p.get("wake_interval_min", 60) or 60) * 60
         return {
-            "state": "online" if online else "offline",  # 任一在线即 online
+            "state": "online" if online else "offline",
             "online_sessions": online,
             "sessions": rows,
             "next_event": head["next_event"] if head else "—",
@@ -154,10 +140,6 @@ class PresenceManager:
             "waiting_count": self._waiting_count(),
             "online_duration_sec": online_base,
             "offline_interval_sec": offline_base,
-            "mode": p.get("mode", "legacy"),
-            "renew_on_reply": p.get("renew_on_reply"),
-            "renew_per_reply_sec": p.get("renew_per_reply_sec", 30),
-            "renew_max_sec": p.get("renew_max_sec", 600),
             "debounce_sec": r.get("debounce_sec"),
             "backlog_max_scan": self.inbound.backlog_limit,
             "online_backlog_max": self.inbound.online_limit,
