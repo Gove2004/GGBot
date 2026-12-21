@@ -48,7 +48,7 @@ class PresenceManager:
 
         self.perms = Permissions(cfg, storage)
         self.outbox: Outbox = executor.outbox
-        self.context = ContextBuilder(cfg, storage, llm)
+        self.context = ContextBuilder(cfg, storage, llm, memory)
         self.archiver = HistoryArchiver(cfg, storage, llm, memory)
         self.decision = TurnDecider(storage, llm, self.perms, self.context,
                                     self.archiver, executor, self.outbox)

@@ -3,8 +3,9 @@
 请求顺序就是缓存顺序（参考 Prompt 缓存：稳定在前、变化在后）：
 - 工具列表与首条 system（人设）所有会话逐字节相同，是跨请求复用的前缀；
 - 历史是一条跨会话追加式时间线，不重写旧消息；
-- 当前状态（预写日记）、日程到点、新消息、本轮时间都只落在最后一条 user 里，每轮只换尾巴。
-长期记忆不在这里自动注入——模型要回忆时自己调 `memory_search`，上下文里只留对话本身。
+- 当前状态（预写日记）、相关记忆、日程到点、新消息、本轮时间都只落在最后一条 user 里，每轮只换尾巴。
+长期记忆按本轮内容自动检索几条注入（弱模型不会主动调 `memory_search`，固定注入补上）；
+模型仍可调 `memory_search` 做更针对性的回忆。注入只读，不改命中计数。
 这里只负责"拼出发给模型的 messages"，不决定发不发消息、也不动数据库里的状态。
 """
 
@@ -13,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -21,7 +23,7 @@ from ggbot.util.media import media_kind_label
 from ggbot.util.session import SYSTEM_SESSION_ID, oid4, session_label
 
 from ggbot.core.presence import day_script
-from ggbot.prompts.context import LIFE_STATE_PREFIX, NEW_MESSAGE_PREFIX, tail_bridge
+from ggbot.prompts.context import LIFE_STATE_PREFIX, MEMORY_BLOCK, NEW_MESSAGE_PREFIX, tail_bridge
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
 from ggbot.prompts.schedule import SCHEDULE_BLOCK
 
@@ -29,6 +31,13 @@ logger = logging.getLogger("ggbot.presence")
 
 # 当前会话被别群消息挤到时间线中间时，尾部重复最近多少条做衔接
 TAIL_REPEAT_LIMIT = 12
+
+# 一轮里检索几条相关记忆：再多就喧宾夺主，模型该看的是眼下这段对话
+MEMORY_HITS = 3
+MEMORY_MIN_SCORE = 0.35
+MEMORY_TIMEOUT_SEC = 5.0
+# 单条记忆正文截断：太短会把事实拦腰切断，模型拿到半句没法用
+MEMORY_LINE_CHARS = 160
 
 
 def sender_label(m: dict) -> str:
@@ -134,13 +143,18 @@ class Assembled:
 
 
 class ContextBuilder:
-    def __init__(self, cfg, storage, llm):
+    def __init__(self, cfg, storage, llm, memory=None):
         self.cfg = cfg
         self.storage = storage
         self.llm = llm
+        self.memory = memory
         # 日程块只在第一次注入时落一条系统会话记录，之后的请求直接跳过。
         self._life_seen: set[str] = set()
         self._life_lock = threading.Lock()
+        # 记忆检索可能被嵌入接口的网络拖住：给一条独立且限流的通道（最多 2 条并发），
+        # 占满就跳过本次注入，别把默认线程池（LLM 请求也在用）耗光。
+        self._memory_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory")
+        self._memory_slots = threading.BoundedSemaphore(2)
 
     # ---------- 配置现读 ----------
 
@@ -193,6 +207,92 @@ class ContextBuilder:
                     read_state=READ_READ, reply_state=REPLY_NONE)
             self._life_seen.add(key)
 
+    # ---------- 相关记忆注入 ----------
+
+    @property
+    def inject_enabled(self) -> bool:
+        """每轮自动注入相关记忆：默认开；memory.inject 显式关掉才不注入。"""
+        return bool((getattr(self.cfg, "memory", {}) or {}).get("inject", True))
+
+    def _memory_job(self, query: str) -> list[dict]:
+        # 槽位在 worker 真正退出时释放：超时只是不等了，线程还在跑
+        try:
+            return self.memory.search(query, MEMORY_HITS, MEMORY_MIN_SCORE)
+        finally:
+            self._memory_slots.release()
+
+    def _memory_submit(self, text: str):
+        """占一个检索槽并把搜索丢进独立线程池；没内容/没记忆/槽满都返回 None。"""
+        query = (text or "").strip()
+        if not query or self.memory is None or not self.inject_enabled:
+            return None
+        if not self._memory_slots.acquire(blocking=False):
+            logger.debug("记忆检索并发已满，跳过本次注入")
+            return None
+        try:
+            return self._memory_pool.submit(self._memory_job, query)
+        except Exception:  # noqa: BLE001 - 提交失败要把槽还回去
+            self._memory_slots.release()
+            raise
+
+    @staticmethod
+    def _memory_lines(hits: list[dict]) -> list[str]:
+        """记忆条目 → 注入行：带归属/类别/时间或到期，正文放宽截断。
+
+        方括号元信息让模型知道是谁的、什么时候的、有没有过期，能自然用上
+        （叫谁、跟进哪件事、哪条已过期别信），而不是拿到半句没头没尾的事实。
+        """
+        lines = []
+        for h in hits:
+            content = (h.get("content") or "").strip()
+            if not content:
+                continue
+            meta = []
+            who = (h.get("subject") or "").strip()
+            if who:
+                meta.append(who)
+            kind = h.get("kind") or h.get("type") or ""
+            if kind:
+                meta.append("档案" if kind == "profile" else "事件")
+            exp = (h.get("expires_at") or "").strip()
+            ts = (h.get("ts") or "").strip()
+            if exp:
+                meta.append(f"到期{exp[:10]}")
+            elif ts:
+                meta.append(ts[:10])
+            head = f"[{'·'.join(meta)}] " if meta else ""
+            lines.append(f"- {head}{content[:MEMORY_LINE_CHARS]}")
+        return lines
+
+    def _memory_text(self, hits: list[dict]) -> str:
+        lines = self._memory_lines(hits)
+        return (MEMORY_BLOCK + "\n".join(lines)) if lines else ""
+
+    async def memory_block(self, text: str) -> str:
+        """按本轮内容检索相关记忆，拼成注入段；没命中/超时/槽满都返回空串。"""
+        future = self._memory_submit(text)
+        if future is None:
+            return ""
+        try:
+            hits = await asyncio.wait_for(asyncio.wrap_future(future),
+                                          timeout=MEMORY_TIMEOUT_SEC)
+        except Exception as e:  # noqa: BLE001 - 检索坏了只跳过注入，不拖垮本轮回复
+            logger.debug("记忆检索失败/超时，跳过注入: %s: %s", type(e).__name__, e)
+            return ""
+        return self._memory_text(hits)
+
+    def memory_block_sync(self, text: str) -> str:
+        """面板实时上下文用的同步版：同一份检索/格式口径，超时即跳过。"""
+        future = self._memory_submit(text)
+        if future is None:
+            return ""
+        try:
+            hits = future.result(timeout=MEMORY_TIMEOUT_SEC)
+        except Exception as e:  # noqa: BLE001
+            logger.debug("记忆检索失败/超时，跳过注入: %s: %s", type(e).__name__, e)
+            return ""
+        return self._memory_text(hits)
+
     # ---------- 各段 ----------
 
     def history_window(self, sid: str, turn_count: int, overflow: int) -> tuple[list[dict], int | None]:
@@ -221,7 +321,7 @@ class ContextBuilder:
         每轮只换尾巴，前缀才命中得了；窗口装满时把要消化的最旧一段一并报给调用方
         （这里不碰归档，只负责"该消化了"这个判断）。
         schedule 给了就是日程到点：本轮没有群友消息，尾巴换成那条日程的指令。
-        长期记忆不注入：需要回忆时由模型自己调 `memory_search`。
+        相关记忆按本轮内容（群友的话或日程指令）自动检索几条注入，弱模型不必主动调 memory_search。
         """
         # SQLite 读放线程里：历史窗口每次都要查消息表和全局游标，别卡住事件循环的收发。
         # v3.7：一条跨会话合并、锚在全局游标上的时间线（每条带群/用户标签）。
@@ -262,6 +362,13 @@ class ContextBuilder:
         tail_parts: list[str] = []
         if life:
             tail_parts.append(LIFE_STATE_PREFIX + life)
+        if schedule:
+            query = (schedule.get("action") or schedule.get("content") or "")
+        else:
+            query = " ".join(str(m.get("content") or "") for m in msgs)
+        memory = await self.memory_block(query)
+        if memory:
+            tail_parts.append(memory)
         if schedule:
             tail_parts.append(SCHEDULE_BLOCK + fmt_schedule(schedule))
         else:
@@ -324,6 +431,10 @@ class ContextBuilder:
         tail_parts: list[str] = []
         if life:
             tail_parts.append(LIFE_STATE_PREFIX + life)
+        memory = self.memory_block_sync(
+            " ".join(str(m.get("content") or "") for m in pending))
+        if memory:
+            tail_parts.append(memory)
         if pending:
             body = fmt_user_messages(pending)
             tail_parts.append(NEW_MESSAGE_PREFIX + body)

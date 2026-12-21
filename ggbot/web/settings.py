@@ -212,9 +212,9 @@ def prompts_payload(p) -> list[dict]:
     识图提示词在设置页可改（models.vision.prompt），这里给生效值并标注是否与内置默认不同。
     """
     from ggbot.prompts import (
-        DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, LIFE_STATE_PREFIX, MERGE_SYSTEM,
-        NEW_MESSAGE_PREFIX, PLACEHOLDER_HINT, RECONCILE_SYSTEM, SCHEDULE_BLOCK,
-        tail_bridge,
+        DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, LIFE_STATE_PREFIX, MEMORY_BLOCK,
+        MERGE_SYSTEM, NEW_MESSAGE_PREFIX, PLACEHOLDER_HINT, RECONCILE_SYSTEM,
+        SCHEDULE_BLOCK, tail_bridge,
     )
 
     vision_cfg = getattr(p.cfg, "vision", None) or {}
@@ -225,6 +225,8 @@ def prompts_payload(p) -> list[dict]:
              "text": NEW_MESSAGE_PREFIX.rstrip("\n")},
             {"title": "日程状态头", "where": "当前日程块注入时的前缀",
              "text": LIFE_STATE_PREFIX.rstrip("\n")},
+            {"title": "相关记忆头", "where": "每轮按本轮内容检索出的记忆注入时的前缀",
+             "text": MEMORY_BLOCK.rstrip("\n")},
             {"title": "尾部衔接", "where": "当前会话被别群消息挤到中间时，重复尾部前的说明（会话标签为示例）",
              "text": tail_bridge("群聊#xxxx")},
             {"title": "日程到点", "where": "日程触发时的本轮输入",
