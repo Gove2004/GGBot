@@ -1,8 +1,8 @@
 """统一触发回归：
 
-1. 三条旧入口（process_batch / reply_now / run_schedule）都只是 TurnTrigger 的薄封装，
+1. 两条入口（process_batch / run_schedule）都只是 TurnTrigger 的薄封装，
    真正执行只有 TurnDecider.run 一条路；
-2. window 模式下任务到点不再绕过窗口抢一轮，而是排进与消息批次共用的队列，
+2. 任务到点不绕过窗口抢一轮，而是排进与消息批次共用的队列，
    同一时刻仍只有一个回合在跑（串行），sent 才续期；
 3. 停机时还没轮到的任务触发以 blocked 交回调用方（巡检释放租约、重启重试）。
 """
@@ -54,11 +54,11 @@ def test_trigger_shape():
 
 
 def test_thin_wrappers_go_through_run():
-    """三条入口只决定 trigger 长什么样，执行全交给 run。"""
+    """两条入口只决定 trigger 长什么样，执行全交给 run。"""
     seen = []
 
     class Stub:
-        async def run(self, trigger, st=None):
+        async def run(self, trigger):
             seen.append(trigger)
             return TurnStatus.SENT
 
@@ -67,22 +67,20 @@ def test_thin_wrappers_go_through_run():
     # 直接借用真实方法，只把 run 换成桩
     dec.run = stub.run
     ok_batch = asyncio.run(dec.process_batch([{"session_id": SID, "msg_id": "m1"}]))
-    ok_wake = asyncio.run(dec.reply_now({"session_id": SID, "msg_id": "m2"}))
     state = asyncio.run(dec.run_schedule(SID, {"id": 3, "content": "c"}))
-    assert ok_batch is True and ok_wake is True and state == "sent"
+    assert ok_batch is True and state == "sent"
     kinds = [(t.kind, t.reason, t.sid) for t in seen]
     assert kinds == [(TurnKind.MESSAGES, "batch", SID),
-                     (TurnKind.MESSAGES, "wake", SID),
                      (TurnKind.SCHEDULE, "task", SID)], kinds
 
     class Silent(Stub):
-        async def run(self, trigger, st=None):
+        async def run(self, trigger):
             return TurnStatus.BLOCKED
 
     dec.run = Silent().run
     assert asyncio.run(dec.process_batch([{"session_id": SID, "msg_id": "m3"}])) is False
     assert asyncio.run(dec.run_schedule(SID, {"id": 4})) == "blocked"
-    print("OK: 三条入口 → 同一个 run(trigger)，返回值映射不变")
+    print("OK: 两条入口 → 同一个 run(trigger)，返回值映射不变")
 
 
 def test_window_serializes_task_behind_message_turn():
@@ -93,7 +91,7 @@ def test_window_serializes_task_behind_message_turn():
         state = {"now": 0, "max": 0, "batch_started": asyncio.Event(), "release": asyncio.Event()}
 
         class Decision:
-            async def process_batch(self, batch, st_=None):
+            async def process_batch(self, batch):
                 state["now"] += 1
                 state["max"] = max(state["max"], state["now"])
                 events.append("batch:start")
@@ -103,7 +101,7 @@ def test_window_serializes_task_behind_message_turn():
                 state["now"] -= 1
                 return True
 
-            async def run(self, trigger, st_=None):
+            async def run(self, trigger):
                 state["now"] += 1
                 state["max"] = max(state["max"], state["now"])
                 events.append(f"{trigger.kind}:start")
@@ -141,10 +139,10 @@ def test_window_task_extend_and_stop_blocked():
         entered = asyncio.Event()
 
         class Decision:
-            async def process_batch(self, batch, st_=None):
+            async def process_batch(self, batch):
                 return True
 
-            async def run(self, trigger, st_=None):
+            async def run(self, trigger):
                 if trigger.schedule.get("id") == 2:
                     entered.set()
                     await release.wait()
@@ -180,7 +178,7 @@ def main():
     test_window_serializes_task_behind_message_turn()
     test_window_task_extend_and_stop_blocked()
     shutil.rmtree(ROOT, ignore_errors=True)
-    print("[PASS] trigger_unify  三类触发统一为 TurnTrigger → TurnDecider.run")
+    print("[PASS] trigger_unify  两类触发统一为 TurnTrigger → TurnDecider.run")
 
 
 main()

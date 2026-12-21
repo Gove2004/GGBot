@@ -1,8 +1,8 @@
-"""启动默认在线回归：进程重启后第一条消息直接接话，不再先压一个离线周期。
+"""启动在场回归：进程重启后按全局在线窗口接话，普通消息只入库等开窗。
 
-- start_online 默认开启：会话状态机的第一条消息即上线（日志「启动上线」）；
-- 显式配 False 时保持旧的离线积压语义（消息只入库，等定时窗口或 @ 唤醒）；
-- 上线后 reason 不再是 initial，后续消息不会重复触发。
+- 普通群消息（不@、不喊名）只入库进积压，窗口保持离线，等定时上线或唤醒；
+- @ / 私聊 / 喊名立即开窗（reason=wake-on-*），窗口内由消费者挑会话回一轮；
+- 定时上线 reason=scheduled，窗口开没开只看 window_online，不再逐会话倒计时。
 
 本文件同时是链路测试的公共桩件（Cap / StubLLM / StubExecutor / inbound / make_pm），
 其余 presence 回归都从这里复用，避免每个测试各造一套假件。
@@ -98,7 +98,10 @@ def _Outbound(cfg, storage, bot, outbox):  # noqa: N802 - 只在这里用一次
 
 
 def make_cfg(presence=None, **over):
-    p = {"online_duration_sec": 60, "offline_interval_sec": 600, **(presence or {})}
+    p = {"wake_interval_min": 60, "online_window_min": 1,
+         "online_extend_per_turn_min": 1, "online_max_min": 60,
+         "session_turn_gap_min_sec": 0, "session_turn_gap_max_sec": 0,
+         "max_unread_per_turn": 30, **(presence or {})}
     cfg = SimpleNamespace(
         presence=p,
         reply={"debounce_sec": 600, "debounce_max_sec": 601, **over.get("reply", {})},
@@ -106,6 +109,7 @@ def make_cfg(presence=None, **over):
         context=over.get("context", {"max_history_messages": 128, "token_budget": 128000,
                                      "archive_batch_messages": 0, "archive_enabled": False}),
         llm=over.get("llm", {}),
+        life=over.get("life", {"enabled": False}),
         temp_dir=Path("temp"),
         tool_dir=Path("tool"),
     )
@@ -152,22 +156,21 @@ def inbound(msg_id, is_at=False, content=None, key="group:STARTUPT"):
             "msg_seq": 1, "event_id": None, "is_at": is_at, "passive_ok": is_at}
 
 
-def run(presence):
+def run(presence, *, at=False):
     async def inner():
         storage, pm = make_pm(presence)
-        sid = storage.get_or_create_session("group:STARTUPT", "group")
+        storage.get_or_create_session("group:STARTUPT", "group")
         cap = Cap()
         logger = logging.getLogger("ggbot.presence")
         saved = logger.level
         logger.setLevel(logging.DEBUG)
         logger.addHandler(cap)
         try:
-            await pm.handle_message(inbound("a1"))
-            st = pm.inbound.state_of(sid)
-            await pm.handle_message(inbound("a2"))
-            await pm.inbound.cancel_window(sid)
-            return (st.state, st.reason, [m["msg_id"] for m in pm.inbound.window(sid)],
-                    list(cap.lines), storage.count_backlog(sid))
+            await pm.handle_message(inbound("a1", is_at=at))
+            await pm.handle_message(inbound("a2", is_at=at))
+            win = pm.inbound
+            return (win.window_online, win._reason, list(cap.lines),
+                    storage.count_backlog("group:STARTUPT"))
         finally:
             logger.removeHandler(cap)
             logger.setLevel(saved)
@@ -176,19 +179,18 @@ def run(presence):
 
 
 def main():
-    # 默认：上线接话，两条消息都进在线窗口等待聚合；reason 已被 go_online 改写，
-    # 第二条不会重复触发启动上线
-    state, reason, queued, lines, waiting = run({})
-    assert (state, reason) == ("online", "startup"), (state, reason)
-    assert any("启动上线" in t for t in lines), lines
-    assert queued == ["a1", "a2"], queued
+    # 普通群消息：只入库进积压，窗口保持离线，等定时上线或唤醒
+    online, reason, lines, waiting = run({})
+    assert online is False and reason == "initial", (online, reason)
+    assert not any("上线" in t for t in lines), lines
+    assert waiting == 2, waiting
 
-    # 关闭开关：保持离线积压，消息只入库等定时窗口或 @ 唤醒
-    state2, reason2, queued2, lines2, waiting2 = run({"start_online": False})
-    assert (state2, reason2) == ("offline", "initial"), (state2, reason2)
-    assert not any("上线" in t for t in lines2), lines2
-    assert not queued2 and waiting2 == 2, (queued2, waiting2)
-    print("[PASS] start_online", "default=online/startup off=offline/initial")
+    # @ 消息：立即开窗，reason=wake-on-at；两条都还在积压里等消费者挑会话
+    online2, reason2, lines2, waiting2 = run({}, at=True)
+    assert online2 is True and reason2 == "wake-on-at", (online2, reason2)
+    assert any("被@唤醒" in t for t in lines2), lines2
+    assert waiting2 == 2, waiting2
+    print("[PASS] startup_online", "普通消息只入库；@ 立即开窗")
     print("ALL PASS")
 
 

@@ -193,27 +193,23 @@ async def main():
     # 离线积压：300 条待处理，扫描上限 256 条进上下文，置已读却是全部 300 条
     for i in range(300):
         storage.add_message(sid, "user", "u2", f"积压{i}", msg_id=f"p{i}", sender_name="小红")
-    assert len(pm.inbound.backlog_of(sid)) == 256, len(pm.inbound.backlog_of(sid))
+    assert len(storage.get_backlog_messages(sid, pm.inbound.backlog_limit)) == 256
     read = pm.inbound.read_backlog(sid)
     assert read == 300, read
     assert storage.count_backlog(sid) == 0, storage.count_backlog(sid)
     print("[PASS] backlog_limit", f"scan=256/256 read={read} waiting_left=0")
 
-    # 在线窗口：最多留 16 条，更早的只读不回
-    st = pm.inbound.state_of(sid)
-    st.go_online("manual")
+    # 每轮读取上限：消费者一次最多拿 max_unread_per_turn 条（0=不限，落到扫描上限）
+    pm_cap = make_pm(storage, {})
+    pm_cap.cfg.presence["max_unread_per_turn"] = 16
     for i in range(20):
-        await pm.handle_message({
-            "key": "group:TESTGROUP", "scene": "group", "sender": "u3",
-            "sender_name": "小刚", "content": f"在线{i}", "msg_id": f"o{i}",
-            "msg_seq": i, "event_id": None, "is_at": True, "passive_ok": True,
-        })
-    queued = [m["msg_id"] for m in pm.inbound.window(sid)]
-    assert len(queued) == 16, queued
-    assert storage.count_backlog(sid) == 16, storage.count_backlog(sid)
-    assert queued[0] == "o4", queued
-    await pm.inbound.cancel_window(sid)
-    print("[PASS] online_limit", f"queued={len(queued)}/16 waiting=16")
+        storage.add_message(sid, "user", "u3", f"在线{i}", msg_id=f"o{i}", sender_name="小刚")
+    cap = int(pm_cap.inbound.p.get("max_unread_per_turn") or 0)
+    picked = storage.get_backlog_messages(sid, cap if cap > 0 else pm_cap.inbound.backlog_limit)
+    assert len(picked) == 16, len(picked)
+    assert storage.count_backlog(sid) == 20, storage.count_backlog(sid)  # 还没消费，只是拿起上限
+    assert pm_cap.inbound.online_limit == 16, pm_cap.inbound.online_limit  # 面板展示用的在线积压上限
+    print("[PASS] unread_cap", f"per_turn={len(picked)}/16 waiting=20")
 
     # 静态人设：模板里不留任何运行时占位符；整段是缓存前缀，所以只能全是常量
     assert "{" not in SYSTEM_TEMPLATE and "}" not in SYSTEM_TEMPLATE, "人设已无占位符"

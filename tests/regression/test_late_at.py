@@ -113,10 +113,10 @@ def test_storage_flags_only():
 
 
 def test_offline_wake():
-    """离线：全量先入库不回，晚到的 @ 补标记 + 唤醒 + 只回一轮、库里仍只有一行。"""
+    """离线：全量先入库不回，晚到的 @ 补标记 + 开窗，消费者只回一轮、库里仍只有一行。"""
 
     async def inner():
-        storage, pm = make_pm({"start_online": False}, db=ROOT / "wake.db")
+        storage, pm = make_pm({"wake_on_at_message": True}, db=ROOT / "wake.db")
         bot = probe_bot(storage, pm)
         sid = storage.get_or_create_session(f"group:{GROUP}", "group")
         cap, turns = capture(), []
@@ -126,54 +126,57 @@ def test_offline_wake():
             assert len(rows_of(storage, sid, "w1")) == 1
             assert rows_of(storage, sid, "w1")[0]["is_at"] == 0
             assert storage.count_backlog(sid) == 1 and pm.bot.sent == [], "全量事件只入库，不回复"
+            assert not pm.inbound.window_online
 
             await at_event(bot, "w1")
             row = rows_of(storage, sid, "w1")[0]
             assert len(rows_of(storage, sid, "w1")) == 1, "晚到的 @ 不再插第二条"
             assert (row["is_at"], row["passive_ok"], row["event_id"]) == (1, 1, "evt-w1"), row
+            assert pm.inbound.window_online and pm.inbound._reason == "wake-on-at"
+            assert pm.bot.sent == [], "开窗本身不回，等消费者挑会话"
+
+            await pm.inbound._serve_one()  # 消费者回一轮
             assert [s["display"] for s in pm.bot.sent] == ["来了"], pm.bot.sent
             assert pm.bot.sent[0]["msg_id"] == "w1" and pm.bot.sent[0]["event_id"] == "evt-w1"
             assert turns[0]["passive"] is True and turns[0]["msg_id"] == "w1", turns
             assert turns[0]["event_id"] == "evt-w1", turns
-            out = (list(cap.lines), pm.inbound.state_of(sid).state)
-            return out
+            return list(cap.lines), pm.inbound.window_online
         finally:
             decision_mod.agent_loop = orig
             logging.getLogger("ggbot").removeHandler(cap)
             storage.close()
 
-    lines, state = asyncio.run(inner())
+    lines, online = asyncio.run(inner())
     assert [t for t in lines if t.startswith("收到 [")] == [f"收到 [小明/5401] @=0: @机器人 在吗"], lines
     assert any("补 @ 标记 id=w1" in t for t in lines), lines
-    assert any("强制上线" in t for t in lines), lines
-    assert state == "online", state
+    assert any("被@唤醒" in t for t in lines), lines
+    assert online is True, online
     print("[PASS] offline_wake")
 
 
 def test_online_no_double_reply():
-    """在线：那条已在抖动窗口里，晚到的 @ 只补标记，不重复入窗、不回第二遍。"""
+    """在线：那条已在积压里，晚到的 @ 只补标记 + 抬优先级，不重复入库、不回第二遍。"""
 
     async def inner():
-        storage, pm = make_pm({}, db=ROOT / "online.db")
+        storage, pm = make_pm({"wake_on_at_message": True}, db=ROOT / "online.db")
         bot = probe_bot(storage, pm)
         sid = storage.get_or_create_session(f"group:{GROUP}", "group")
         cap, turns = capture(), []
         orig = fake_turn(turns)
         try:
-            # 第一条把会话带上线（启动上线），第二条落在在线抖动窗口
+            # 第一条 @ 把窗口开起来，第二条全量落在积压里
             await pm.handle_message({"key": f"group:{GROUP}", "scene": "group", "target": GROUP,
                                      "sender": SENDER, "sender_name": "小明", "content": "先说一句",
                                      "msg_id": "o0", "msg_seq": 1, "event_id": None,
-                                     "is_at": False, "passive_ok": False})
+                                     "is_at": True, "passive_ok": True})
+            assert pm.inbound.window_online
             await full_event(bot, "o1")
-            queued = [m["msg_id"] for m in pm.inbound.window(sid)]
+            queued = [m["msg_id"] for m in storage.get_backlog_messages(sid, 30)]
             assert queued == ["o0", "o1"], queued
             await at_event(bot, "o1")
-            queued2 = [m["msg_id"] for m in pm.inbound.window(sid)]
+            queued2 = [m["msg_id"] for m in storage.get_backlog_messages(sid, 30)]
             row = rows_of(storage, sid, "o1")[0]
-            batch = list(pm.inbound.window(sid))
-            await pm.inbound.cancel_window(sid)
-            await pm.decision.process_batch(batch, pm.inbound.state_of(sid))
+            await pm.inbound._serve_one()  # 整批只回一轮
             return (queued2, len(rows_of(storage, sid, "o1")), row["is_at"],
                     list(turns), list(cap.lines))
         finally:
@@ -182,7 +185,7 @@ def test_online_no_double_reply():
             storage.close()
 
     queued2, n_rows, is_at, turns, lines = asyncio.run(inner())
-    assert queued2 == ["o0", "o1"], "晚到的 @ 不再进一次窗口"
+    assert queued2 == ["o0", "o1"], "晚到的 @ 不再插一条"
     assert n_rows == 1 and is_at == 1, (n_rows, is_at)
     assert len(turns) == 1, turns  # o1 只在那一批里回一次，没被单独再回一轮
     assert turns[0]["msg_id"] == "o1" and turns[0]["event_id"] == "evt-o1", turns

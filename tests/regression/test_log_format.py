@@ -21,8 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
-from ggbot.core.presence.inbound import InboundOrchestrator
-from ggbot.core.presence.state import SessionState
+from ggbot.core.presence.window import WindowOrchestrator
 from ggbot.llm.vision import VisionClient
 from ggbot.qq.bot import QQBot, attachment_summary, _RichGroupMessage
 from ggbot.util.logging_setup import clip
@@ -452,32 +451,22 @@ def check_at_send(cap, ex, bot, store):
 
 
 def check_presence_levels(cap):
-    """上下线只由入站编排记一行：空转（无积压的定时上线、没收到过消息的下线）降 DEBUG。"""
-    cfg = SimpleNamespace(presence={}, reply={},
-                          backlog={"max_scan_messages": 16, "online_max_messages": 8})
-    orch = InboundOrchestrator(cfg, FakeStorage(), None, None)
-
-    def fresh():
-        return SessionState(SID, LABEL, lambda: cfg.presence)
+    """在线窗口上下线各记一行 INFO：自然上线 / 被@唤醒 / 下线，唤醒带会话标签。"""
+    cfg = SimpleNamespace(presence={"wake_interval_min": 60, "online_window_min": 1},
+                          reply={}, backlog={}, life={"enabled": False})
+    win = WindowOrchestrator(cfg, FakeStorage(), None, None)
 
     cap.clear()
-    idle = fresh()
-    asyncio.run(orch.go_online(idle, "scheduled", seen=0))
-    assert cap.levels("上线")[-1][0] == "DEBUG", cap.levels("上线")
-    asyncio.run(orch.go_offline(idle, "timeout"))
-    assert cap.levels("下线")[-1][0] == "DEBUG", cap.levels("下线")
+    asyncio.run(win.open("scheduled"))
+    lvl, line = cap.levels("预计在线")[-1]
+    assert lvl == "INFO" and "自然上线" in line, (lvl, line)
+    asyncio.run(win.close("timeout"))
+    assert cap.levels("下线")[-1][0] == "INFO", cap.levels("下线")
 
     cap.clear()
-    busy = fresh()
-    asyncio.run(orch.go_online(busy, "wake-on-at", seen=0))
-    assert cap.levels("上线")[-1][0] == "INFO", cap.levels("上线")
-    busy2 = fresh()
-    asyncio.run(orch.go_online(busy2, "scheduled", seen=5))
-    assert cap.levels("上线")[-1][0] == "INFO", cap.levels("上线")
-    busy.activity = 3
-    asyncio.run(orch.go_offline(busy, "timeout"))
-    lvl, line = cap.levels("下线")[-1]
-    assert lvl == "INFO" and line.endswith("（本周期收 3 条）"), (lvl, line)
+    asyncio.run(win.open("wake-on-at", SID))
+    lvl, line = cap.levels("预计在线")[-1]
+    assert lvl == "INFO" and "被@唤醒" in line, (lvl, line)
     assert all(s in (LABEL, None) for s in cap.sessions()), cap.rows
     print("[PASS] presence_levels")
 

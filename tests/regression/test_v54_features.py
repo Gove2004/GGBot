@@ -131,7 +131,7 @@ def test_diary_write_and_query() -> None:
 async def _window() -> None:
     root = Path(tempfile.mkdtemp())
     storage, pm = make_pm({
-        "mode": "window", "wake_interval_min": 60, "online_window_min": 1,
+        "wake_interval_min": 60, "online_window_min": 1,
         "online_extend_per_turn_min": 1, "online_max_min": 60,
         "wake_on_at_message": True, "wake_on_name": False, "wake_on_private": True,
         "session_turn_gap_min_sec": 0, "session_turn_gap_max_sec": 0,
@@ -146,7 +146,7 @@ async def _window() -> None:
     assert pm.inbound.window_online
     seen = []
 
-    async def fake(batch, st=None):
+    async def fake(batch):
         seen.append([m["msg_id"] for m in batch])
         return True
 
@@ -173,7 +173,7 @@ async def _window() -> None:
                                              "ts": "2026-12-01 10:00:00"}])
     # 日程到点也开窗并续期（window 模式走统一队列：run_schedule 排队 → 同一个消费者跑 decision.run）
     pm.inbound._state = "offline"
-    pm.decision.run = lambda trigger, st=None: asyncio.sleep(0, result="sent")
+    pm.decision.run = lambda trigger: asyncio.sleep(0, result="sent")
     await pm.run_schedule("group:G", {"id": 1, "content": "到点看看"})
     assert pm.inbound.window_online
     assert pm.inbound._reason == "task"
