@@ -188,6 +188,15 @@ assert "apple 你好" not in json.dumps(ctx["messages"], ensure_ascii=False), "�
 assert "cherry private" in ctx["messages"][-1]["content"] and "你收到了一条新消息" in ctx["messages"][-1]["content"]
 assert ctx["tools"][0]["name"] == "send_text" and ctx["tools"][0]["description"] == "发送正文", ctx["tools"]
 assert ctx["tokens"] > 0 and "requests" not in ctx and "selected" not in ctx, ctx
+# 按会话检视器：?session_id= 看指定会话的上下文，别群历史与别群本轮都不进
+ctx_a = client.get(f"/api/page/context?session_id={SID_A}").json()["context"]
+assert ctx_a["session_id"] == SID_A, ctx_a
+assert "apple 你好" in json.dumps(ctx_a["messages"], ensure_ascii=False), ctx_a["messages"]
+assert "cherry private" not in json.dumps(ctx_a["messages"], ensure_ascii=False), "选 A 不该混入 B 的本轮"
+# 上下文页同时给会话下拉数据（真实会话，不含系统/全局）
+ctx_page = client.get("/api/page/context").json()
+assert "sessions" in ctx_page and {SID_A, SID_B} <= {s["id"] for s in ctx_page["sessions"]}, ctx_page.keys()
+assert all(s["id"] not in ("global:timeline", "system:0000") for s in ctx_page["sessions"])
 presence.context.life_snapshot = lambda: (None, "【当前状态】今天下午写代码")
 ctx_life = client.get("/api/page/context").json()["context"]
 assert ctx_life["life"] == "【当前状态】今天下午写代码" and "今天下午写代码" in ctx_life["messages"][-1]["content"]
@@ -216,6 +225,13 @@ events_js = read_js("events.js")
 assert 'case "context-archive"' in events_js and "context-more" not in events_js, \
     "事件表应接上「并入记忆」且不残留旧上下文动作"
 assert "context-view" not in events_js, "上下文页不再有请求选择动作"
+# 按会话检视器接线：静态会话选择器 + 参数带 session_id + 下拉填充 + change 重拉
+assert 'id="context-session"' in html, "上下文页应有会话选择器"
+assert "衔接段" not in context_js, "tail_bridge 已删，不该再有衔接段徽章"
+refresh_js = read_js("refresh.js")
+assert "context:" in refresh_js and "session_id" in refresh_js, "上下文页参数应带 session_id"
+assert "#context-session" in read_js("sessions.js"), "会话下拉应填充上下文选择器"
+assert "#context-session" in events_js, "上下文会话选择器应接 change 事件"
 print("[PASS] context live snapshot (system/tools/life/messages) + hidden sessions")
 
 # ---- 3) 未知页 404：拼错的页名要响，不能静默给一张空页 ----

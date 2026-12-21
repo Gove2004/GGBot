@@ -108,8 +108,10 @@ for page in FLAT_PAGES:
     assert m, f"找不到 #page-{page}"
     assert "master-detail" not in m.group(0), f"{page} 仍是分栏工作区，应该单页铺开"
 assert 'data-ws="context"' not in html, "上下文不该走 master-detail 三栏"
-assert "ctx-picker" not in html and "ctx-pick" not in html and 'id="context-list"' not in html, \
+assert 'id="context-list"' not in html and 'data-action="context-view"' not in html, \
     "上下文页不再保留请求列表选择器"
+assert 'id="context-session"' in html and 'class="ctx-picker"' in html, \
+    "上下文页应有按会话选择器"
 for page in SPLIT_PAGES:
     m = _re.search(rf'<section id="page-{page}".*?</section>', html, _re.S)
     assert f'data-ws="{page}"' in m.group(0), f"{page} 应保留列表 + 详情分栏"

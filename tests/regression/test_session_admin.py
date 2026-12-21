@@ -227,7 +227,7 @@ for hidden_sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
     assert client.delete(f"/api/sessions/{hidden_sid}").status_code == 404
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404
 ctx = client.get("/api/page/context").json()
-assert set(ctx) == {"context"}, ctx.keys()
+assert set(ctx) == {"sessions", "context"}, ctx.keys()
 assert ctx["context"]["messages"] == [] and ctx["context"]["pending_count"] == 0, ctx
 assert "requests" not in ctx["context"] and "selected" not in ctx["context"], ctx
 print("[PASS] context_page", "无 context 时返回空实时结构，会话页不含系统/全局")

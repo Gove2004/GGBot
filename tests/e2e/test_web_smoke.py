@@ -216,7 +216,8 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             check("context sidebar page", page.is_visible("#page-context")
                   and not page.is_visible("#page-memory")
                   and page.locator("#page-context .master-detail").count() == 0
-                  and page.locator(".ctx-pick, .ctx-picker").count() == 0)
+                  and page.locator(".ctx-pick").count() == 0
+                  and page.locator("#context-session").count() == 1)
             detail_text = page.locator("#page-context [data-context-live]").inner_text()
             check("context archive button", page.is_visible('[data-action="context-archive"]'))
             check("context live tag", "实时" in detail_text and "上下文" in detail_text)
