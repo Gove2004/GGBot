@@ -85,7 +85,7 @@ web.token 为空，但 web.host=0.0.0.0 不是本机回环地址：面板拒绝�
 
 - 未订阅 @ 事件时，只能靠全量消息里的 `<@openid>` 与 `bot_openid` 精确比对。检查 `db/config.json → bot_openid` 是否为空；空且没订阅 @ 事件就认不出。
 - 已订阅 @ 事件时，第一条 @ 事件会学习 `bot_openid`；@ 事件晚到会把库里那行的 `is_at` 补上，不会丢。
-- 私聊不唤醒：看 `behavior.presence.wake_on_private`（窗口模式）或 `wake_on_c2c`（legacy）。
+- 私聊不唤醒：看 `behavior.presence.wake_on_private`。
 
 ### 重复回复同一条消息
 
@@ -183,7 +183,7 @@ web.token 为空，但 web.host=0.0.0.0 不是本机回环地址：面板拒绝�
 
 ### 面板里不能新建日程
 
-设计如此：`when` / `repeat` 的解析只在 `tool/schedule/_rule.py`，面板与 CLI 只能查看、改时间与正文、取消与清理历史。新建在对话里让模型调 `schedule_add`。
+设计如此：`when` / `repeat` 的解析只在 `ggbot/core/schedule/rules.py`，面板与 CLI 只能查看、改时间与正文、取消与清理历史。新建在对话里让模型调 `schedule_add`。
 
 ### 预写日记没生成 / 睡觉时被吵
 

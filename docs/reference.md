@@ -35,19 +35,16 @@
   "memory": { "reconcile": true },
   "life": { "enabled": true, "role": "neutral" },
   "behavior": {
-    "presence": { "mode": "window", "start_online": true,
-                  "wake_interval_min": 60,
+    "presence": { "wake_interval_min": 60,
                   "online_window_min": 1, "online_extend_per_turn_min": 1,
                   "online_max_min": 60,
                   "session_turn_gap_min_sec": 5, "session_turn_gap_max_sec": 10,
-                  "max_unread_per_turn": 30, "wake_on_private": true,
+                  "max_unread_per_turn": 30,
+                  "wake_on_at_message": true, "wake_on_private": true, "wake_on_name": true,
                   "reply_gate_enabled": true, "stale_min": 120,
-                  "wake_on_at_message": true, "wake_on_c2c": true,
-                  "renew_on_reply": true, "renew_per_reply_sec": 30,
-                  "renew_max_sec": 600,
                   "proactive_enabled": true, "proactive_per_minute": 20,
                   "proactive_per_day": 0,
-                  "self_names": "童心然", "wake_on_name": true },
+                  "self_names": "童心然" },
     "backlog": { "max_scan_messages": 256, "online_max_messages": 50 },
     "reply": { "segment_gap_sec": 2, "debounce_sec": 5, "debounce_max_sec": 10 }
   },
@@ -61,7 +58,7 @@
 ```
 
 > 这份就是 `db/config.example.json` 加上注释；两处说法不一致时以模板和代码里的默认值为准。
-> `behavior.presence` 里以 `mode` 分两套语义：`window`（默认）使用分钟键 `wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min`、轮转键 `session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` 与闸门键 `reply_gate_enabled` / `stale_min` / `wake_on_private`；`legacy` 才使用 `online_duration_sec` / `offline_interval_sec` / `renew_*`。两套键都留在模板里，切换模式不需要删字段。
+> `behavior.presence` 只有一套语义（全局在线窗口）：分钟键 `wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min`、轮转键 `session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` 与闸门键 `reply_gate_enabled` / `stale_min` / `wake_on_private` / `wake_on_at_message` / `wake_on_name`。旧版逐会话作息（`mode` / `start_online` / `online_duration_sec` / `offline_interval_sec` / `renew_*` / `wake_on_c2c`）已整体移除，存量配置里残留的这些键不再被读。
 >
 > `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板都已带；旧配置缺这些键时启动自动回填默认值。
 >
@@ -87,7 +84,6 @@
 
 | 机制 | 配置 | 说明 |
 |---|---|---|
-| 调度模式 | `presence.mode`（默认 `window`） | `window`：一个进程只有一个全局在线窗口，会话排队；`legacy`：回到逐会话上下线倒计时 |
 | 立即开窗 | `presence.wake_on_at_message` / `wake_on_private` / `wake_on_name` + `self_names` / 任务到点 | @ 本机器人、私聊消息、正文喊名字（默认「童心然」）、日程到点都会立即开窗；名字列表留空 = 不认名字，只认 @。日程到点不直接抢一轮，而是把任务触发排进窗口队列，优先于积压批次、与消息批次串行 |
 | 窗口时长 | `presence.online_window_min`（默认 1）/ `online_extend_per_turn_min`（默认 1）/ `online_max_min`（默认 60） | 开窗初始 1 分钟；每完成一次**会话回复**（真发出去一条）延长 1 分钟；单次开窗最长 60 分钟。不是每条消息都续，也不是每次模型请求都续 |
 | 自然唤醒 | `presence.wake_interval_min`（默认 60） | 离线时普通消息只入库；每隔 60 分钟尝试开一次窗。生成/读取预写日记后若处于睡眠时段，这次跳过 |
@@ -96,13 +92,10 @@
 | 回复闸门 | `presence.reply_gate_enabled`（默认 true）/ `stale_min`（默认 120） | 纯表情、纯收尾语（「嗯」「好的」「哈哈」等）整批跳过；最新一条已超过 120 分钟的积压也跳过，不白调模型。@ 与私聊不受闸门限制 |
 | 积压上限 | `backlog.max_scan_messages`（默认 256，0 = 不限）/ `online_max_messages`（默认 50，0 = 取 `max_scan_messages`） | 离线积压读取与在线批次的上限；超出时更旧的消息置已读但不读入，不会永远挂在待处理 |
 | 分段发送 | `reply.segment_gap_sec` | 正文通道遇到换行自动拆成多条，按间隔逐条发送（msg_seq 递增） |
-| legacy 作息 | `presence.online_duration_sec`（默认 60）/ `offline_interval_sec`（默认 600）/ `renew_on_reply` + `renew_per_reply_sec` / `renew_max_sec` | 只在 `mode=legacy` 下生效：每会话独立定时上下线，每真发出一条消息续期 `renew_per_reply_sec`，本轮累计封顶 `renew_max_sec`；`start_online` 仍控制重启后首条消息是否直接上线 |
 
-> **一个窗口，多个会话**：window 模式下进程只有一个在线窗口，所有群 / 私聊的待处理消息进同一张队列表。挑会话的顺序是：有 @ 或私聊的会话优先（P0），其次是最近 24 小时有过消息的（P1），最后是更旧的（P2）；同优先级里优先挑最久没被服务的。窗口到期时如果还有 @ / 私聊 / 排队任务没轮到，5 秒后再开，不等下一个整点。日程到点的任务触发排在同一个消费者里、优先于积压批次，同一时刻仍只有一个回合在跑（不会与消息批次并发抢锚点）。所有触发最终都收成一份 `TurnTrigger`（`presence/trigger.py`），经 `TurnDecider.run` 走同一条 `open_turn → 组上下文 → agent_loop → 落账` 路径。
->
-> legacy 模式下每个会话才是独立状态机：私聊被@只唤醒私聊，A 群唤醒不影响 B 群；两套模式共用同一个出站、上下文和记忆层，只是“什么时候处理”的调度不同。
+> **一个窗口，多个会话**：进程只有一个在线窗口，所有群 / 私聊的待处理消息进同一张队列表。挑会话的顺序是：有 @ 或私聊的会话优先（P0），其次是最近 24 小时有过消息的（P1），最后是更旧的（P2）；同优先级里优先挑最久没被服务的。窗口到期时如果还有 @ / 私聊 / 排队任务没轮到，5 秒后再开，不等下一个整点。日程到点的任务触发排在同一个消费者里、优先于积压批次，同一时刻仍只有一个回合在跑（不会与消息批次并发抢锚点）。所有触发最终都收成一份 `TurnTrigger`（`presence/trigger.py`），经 `TurnDecider.run` 走同一条 `open_turn → 组上下文 → agent_loop → 落账` 路径。
 
-**状态机（window 模式，全局）**
+**状态机（全局在线窗口）**
 
 ```mermaid
 stateDiagram-v2
@@ -114,9 +107,7 @@ stateDiagram-v2
     offline --> online: 到期时仍有 @ / 私聊积压 → 5s 后再开
 ```
 
-**消息处理路径（window 模式）**：收到消息 → （有图片则先识图，替换为 `[图片]（描述）`）→ 归属会话 → 用户消息入库挂 `reply_state=waiting` → 判断是否立即开窗：@ 且 `wake_on_at_message`、私聊且 `wake_on_private`、正文提到 `self_names` 且 `wake_on_name`、日程到点。开窗只是把窗口状态置为 online，不直接调模型；窗口内的 `tick`（2 秒一次）每 5–10 秒挑一个会话，取最多 `max_unread_per_turn` 条待处理消息，过回复闸门后交给 LLM。模型写出的正文由正文通道发出，发送成功给本窗口续期 1 分钟。离线期间普通消息不会唤醒窗口，只在每 `wake_interval_min` 分钟的自然唤醒时被读到。
-
-**legacy 模式**：定时上线把该会话积压（读入上限 256）除最后一条外置为已读读入上下文，最后一条投进在线抖动窗口当本轮话头回复；在线消息按 5–10 秒随机抖动窗口聚合（最多 16 条），每真发出一条消息续期 `renew_per_reply_sec`，本轮封顶 `renew_max_sec`。
+**消息处理路径**：收到消息 → （有图片则先识图，替换为 `[图片]（描述）`）→ 归属会话 → 用户消息入库挂 `reply_state=waiting` → 判断是否立即开窗：@ 且 `wake_on_at_message`、私聊且 `wake_on_private`、正文提到 `self_names` 且 `wake_on_name`、日程到点。开窗只是把窗口状态置为 online，不直接调模型；窗口内的 `tick`（2 秒一次）每 5–10 秒挑一个会话，取最多 `max_unread_per_turn` 条待处理消息，过回复闸门后交给 LLM。模型写出的正文由正文通道发出，发送成功给本窗口续期 1 分钟。离线期间普通消息不会唤醒窗口，只在每 `wake_interval_min` 分钟的自然唤醒时被读到。
 
 > **一条消息的两条时间线**（`messages` 表两列，v3 起表结构只有 `SCHEMA` 这一份，不再就地迁移旧库）：
 > - `read_state`：`unread` / `read` —— 有没有被读进上下文。用户消息进来就是未读，助手消息自己说的话直接算已读。
@@ -287,10 +278,10 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - **一场跑完就落一次库**：周期项记一场并把到期推到下一场（状态仍是 `pending`），只有排满 `times` 场（或 `advance` 算不出下一场）才置 `done`；`times=0` 的周期项一直排到被取消为止。一次性项跑完立刻 `done`
 - **过期宽限是给停机用的**：进程关了一小时，重启后不该把「五分钟后记得开会」补跑出来——错过超过 `miss_grace_sec` 的行，一次性项直接置 `expired`（只留一条 `日程过期未跑（错过 3600s，宽限 300s）#4: …` 警告，不跑模型）；周期项是**跳过没赶上的那几场**：从原本那一格一路推到第一场还没到的格子，整条继续挂着，已跑场数不变（`日程跳过 6 场未跑…`）——停一周不该把一年的打卡清零
 - **历史退场分自动和手动两条路，两条都碰不到 `pending`**：自动是启动时清一次 + 巡检每 `sweep_interval_sec` 清一次（`keep_history_days` 天前的 `done`/`cancelled`/`expired`/`failed` 删掉，整表还超 `max_rows` 就再从最旧的终态行腾位置，日志 `日程清理 保留 30 天 · 到期删 2 · 超限删 0（共 8 条）`）；手动是面板的「清理历史」按状态/会话/时间范围批量删，以及 `ggbot.cli schedule purge`。`purge_schedules` 无条件拒绝 `status=pending` 和没有任何筛选条件的删除
-- **`when` 与 `repeat` 的解析只有 `tool/schedule/_rule.py` 一份实现**：`when` 只认固定写法（`+30m` / `+2h` / `+1d` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`；只说 `18:30` 而今天已过就滚到明天，`MM-DD` 滚到下一年），`repeat` 只认 `daily` / `weekdays` / `weekly` / `monthly` / `every:Nm|h|d`（含中文说法），看不懂就把合法写法回给对方。中文自然语言由模型先调 `time` 拿到今天日期再换算——不在工具里养一套中文时间解析，面板与 CLI 也不另写一套
+- **`when` 与 `repeat` 的解析只有 `ggbot/core/schedule/rules.py` 一份实现**：`when` 只认固定写法（`+30m` / `+2h` / `+1d` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`；只说 `18:30` 而今天已过就滚到明天，`MM-DD` 滚到下一年），`repeat` 只认 `daily` / `weekdays` / `weekly` / `monthly` / `every:Nm|h|d`（含中文说法），看不懂就把合法写法回给对方。中文自然语言由模型先调 `time` 拿到今天日期再换算——不在工具里养一套中文时间解析，面板与 CLI 也不另写一套
 - **没有「通知对象」这一栏**：日程到点就在排它的那个会话里说话；要跨会话知会谁，模型在日程回合里调 `send_to`（L3）把话真送到对方单聊或别的群（v3.7）。只在本群点谁则把名字写进 `what`，模型在正文里写 `@昵称` 时由正文通道换成真 @（`storage.find_sender_openid`：先本会话发言者，再别处同名，最后 `actors` 已登记成员，查不到就保持原样）。@ 因此只是「正文里点了谁」的结果，不是日程自带的一栏
 - 取消只能撤自己设的那条（L5 归属者除外），已经跑完的一次性日程取消不了；取消周期项等于整条日程停下（已跑过的场次留在历史里）；关键词对上多条时报候选让模型说清编号
-- **新建只在对话里**：`when` / `repeat` 的解析只有 `_rule.py` 那一份，面板的「改」只改下一次到期（浏览器算出的绝对 unix 秒）和正文，不理解 `when`/`repeat`，所以面板和 CLI 都不给新建入口
+- **新建只在对话里**：`when` / `repeat` 的解析只有 `core/schedule/rules.py` 那一份，面板的「改」只改下一次到期（浏览器算出的绝对 unix 秒）和正文，不理解 `when`/`repeat`，所以面板和 CLI 都不给新建入口
 - 面板「日程」页上半是今天的时间线（`plan` 块，只记录不唤醒；当前时段整行暖色高亮，不挂「此刻」小标签），下半按「已经过点 / 今天触发 / 这周之内 / 以后 / 历史」分组，带全局统计（含 `failed`）、会话与状态与关键词筛选、逐行删除、批量清理历史；**排日程仍然只有对话里那三个工具**（面板那一页的口径见「日志与 Web 运维」）
 
 ### 简单存储（kvdb）
@@ -404,7 +395,7 @@ flowchart LR
     GW -->|"消息流/响应"| WEB
 ```
 
-数据流：QQ 事件 → 网关归一化 → 入站（权限闸门 → 入库）→ window 模式的全局窗口：立即开窗（@/私聊/喊名/任务）或等唤醒间隔 → 窗口内每 5–10 秒挑一个会话、读最多 `behavior.presence.max_unread_per_turn` 条（默认 30，0=不限，交给上下文预算）→ 发言决策（组装上下文 → LLM 自己决定说或调 `silence`）→ 出站（有还能用的锚点就被动回复，没有才问过主动频控闸门）→ 正文/媒体发送 → 结果与回执各自落库；全链路事件同步推送到 Web 面板。legacy 模式把“全局窗口”换回逐会话作息与抖动聚合，其余不变。
+数据流：QQ 事件 → 网关归一化 → 入站（权限闸门 → 入库）→ 全局在线窗口：立即开窗（@/私聊/喊名/任务）或等唤醒间隔 → 窗口内每 5–10 秒挑一个会话、读最多 `behavior.presence.max_unread_per_turn` 条（默认 30，0=不限，交给上下文预算）→ 发言决策（组装上下文 → LLM 自己决定说或调 `silence`）→ 出站（有还能用的锚点就被动回复，没有才问过主动频控闸门）→ 正文/媒体发送 → 结果与回执各自落库；全链路事件同步推送到 Web 面板。
 
 **核心循环**：一次请求 = `tools` 数组 + messages。`tools` 是全部启用的工具（排序固定：门槛 → 分类 → 名称），与首条 system（静态人设）一起构成跨会话逐字节一致的前缀，厂商的 prompt 缓存才命中得了。messages 按「稳定在前、变化在后」的实际顺序是：
 
@@ -442,7 +433,7 @@ GGBot/
 │   ├── media/           #   富媒体（send_voice）
 │   │   └── audio/       #     send_voice：config.json（MiMo key）+ voice_ref.wav（参考音频）
 │   ├── life/            #   diary_at / diary_write（预写日记读取与改写；由 life.* 统一控制，无独立 config.json）
-│   ├── schedule/        #   schedule_add / schedule_self / schedule_list / schedule_del（schedule.py 只放 schema 壳）+ _engine.py（增删查/巡检/清理引擎）+ _rule.py（when 与周期规则的唯一实现）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
+│   ├── schedule/        #   schedule_add / schedule_self / schedule_list / schedule_del（schedule.py 只放 schema 壳，转调 core/schedule 引擎）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
 │   ├── kvdb/            #   kv_set / kv_get / kv_list / kv_del + _kv_store.py + config.json（每会话键数与长度上限、列表截断）+ kv.db（按键值库，gitignored）
 │   ├── web/             #   search / fetch：web.py 只留两个 Tool 壳，实现按域拆 _ssrf / _html / _fetch / _browser / _search / _quota（下划线开头不被工具发现扫到）+ config.json（元宝 api_key / mode / 每日次数 / 抓取上限）+ search_usage.json（当天用了几次，gitignored）
 │   ├── email/           #   send_email + config.json（SMTP 账号 / 收件人白名单）
@@ -486,11 +477,11 @@ GGBot/
 │   │   ├── runtime_stats.py  # 本次启动内存统计（会话/收发/工具/LLM/token/延迟/最近活动，不落库）
 │   │   ├── outbox.py     #   出站：被动回复锚点账本 + 主动频控闸门 + 发送回执 + 富媒体来源判定
 │   │   ├── outbound.py   #   正文发送通道（模型的话由这里发出；不是 Tool，面板/统计里也不叫工具）
+│   │   ├── schedule/     #   日程域（领域行为，不是工具插件）：rules.py when/周期规则唯一实现 + engine.py 增删查/巡检/清理引擎
 │   │   └── presence/     #   消息流主循环，按职责切块，各块只依赖自己那一份知识、可单独测
-│   │       ├── manager.py    #     装配 + 生命周期（2s 一次 tick）+ 按 presence.mode 选 window / legacy + 面板快照
-│   │       ├── window.py     #     window 模式：全局在线窗口、会话排队（P0/P1/P2）、每轮读几条、回复闸门、睡眠判断
-│   │       ├── state.py      #     legacy 模式：单会话上下线倒计时与续期（只有时间，不碰消息）
-│   │       ├── inbound.py    #     legacy 模式：入站分流 → 在线抖动窗口聚合
+│   │       ├── manager.py    #     装配 + 生命周期（2s 一次 tick）+ 面板快照
+│   │       ├── window.py     #     在场编排（唯一调度模型）：全局在线窗口、会话排队（P0/P1/P2）、任务队列、每轮读几条、回复闸门、睡眠判断
+│   │       ├── trigger.py    #     统一触发：一批消息 / 一条日程都先变成一份 TurnTrigger
 │   │       ├── decision.py   #     发言决策：说不说、走哪条通道、结果记回哪几列（回合内与日程共用一条出站）
 │   │       ├── context.py    #     上下文组装：静态人设 + 当前预写日记 + 历史窗口 + 本轮消息；记忆走工具
 │   │       ├── archiver.py   #     满窗归档：把窗口最旧一段后台分批提炼进记忆并推进游标

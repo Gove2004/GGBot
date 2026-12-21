@@ -376,7 +376,7 @@ ggbot/core/presence/window.py
 | `presence/defaults.py` | 人设压缩到约一半；更新历史格式说明 |
 | `tool/base.py` | 工具描述统一一句话 |
 | `presence/context.py` | 历史格式改为三段式；当前日记块拼到最后一条本轮消息 |
-| `presence/inbound.py` | 消息只入库；唤醒交给窗口 |
+| `presence/window.py` | 唯一在场编排：消息只入库挂 waiting，唤醒与轮转都在全局窗口（旧 `inbound.py` 已删） |
 | `presence/manager.py` | tick 改成窗口 tick |
 | `storage.py` | 建 `schedules`（plan/task 同表）；一次性迁移旧 `life_days` / `tasks` 后删表 |
 | `tool/` | 移除生图、bash、admin；保留语音、KVDB |
@@ -415,7 +415,7 @@ ggbot/core/presence/window.py
 }
 ```
 
-`mode=legacy` 可退回逐消息触发。
+日程触发与消息批次共用同一条出站与队列，串行执行；不再有逐消息触发的旧模式。
 
 ---
 

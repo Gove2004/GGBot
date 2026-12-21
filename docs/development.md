@@ -67,11 +67,10 @@ ggbot/
 │   ├── outbox.py         出站账本：被动锚点、主动频控、发送回执
 │   ├── outbound.py       正文发送通道（不是 Tool）
 │   ├── runtime_stats.py  本次启动内存统计
+│   ├── schedule/         日程域：rules.py 时间/周期规则 + engine.py 增删查/巡检/清理
 │   └── presence/         消息流主循环
 │       ├── manager.py      装配 + 生命周期 + 面板快照
-│       ├── window.py       窗口模式：全局在线窗口 + 会话队列
-│       ├── state.py        legacy 模式：逐会话上下线与续期
-│       ├── inbound.py      legacy 入站分流
+│       ├── window.py       在场编排（唯一调度模型）：全局在线窗口 + 会话队列 + 任务队列
 │       ├── decision.py     发言决策与回合执行
 │       ├── context.py      上下文组装
 │       ├── archiver.py     满窗归档进记忆
@@ -167,7 +166,7 @@ deploy/                 服务器部署脚本与 systemd 模板
 | 配置默认值 / 新增字段 | `db/config.example.json`、`ggbot/core/config_schema.py`、`ggbot/core/config_resolve.py` | 面板设置卡、`docs/reference.md`、`test_config_drift.py` |
 | 可热更新字段 | `config_schema.py → ALLOWED_SETTINGS`（`config.py` 再导出） | 面板 `data-path`、`docs/reference.md` |
 | 在场 / 窗口行为 | `presence/window.py` | `presence/manager.py` 的 `status()`、面板「在场与窗口」、`docs/reference.md` |
-| legacy 作息 | `presence/state.py` / `inbound.py` | 只在 `behavior.presence.mode=legacy` 下生效，别和新窗口语义混写 |
+| legacy 作息 | 已移除 | 逐会话上下线（`state.py` / `inbound.py` / `mode` / `renew_*`）整体删除，只保留全局在线窗口 |
 | 上下文顺序 / 历史格式 | `presence/context.py`、`prompts/context.py` | `models.chat.context.*`、归档 `archiver.py`、`docs/reference.md` |
 | 发言决策 / 工具循环 | `presence/decision.py`、`tool/_engine/runner.py` | 出站 `outbox.py`、`docs/reference.md` 的两条时间线 |
 | QQ 扫码绑定 | `ggbot/qq/onboard.py`、`ggbot/web/qq_onboard.py` | `ggbot/web/static/js/qq_onboard.js`、`docs/web-panel.md` |

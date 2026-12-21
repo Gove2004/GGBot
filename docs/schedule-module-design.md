@@ -150,7 +150,7 @@ CREATE INDEX IF NOT EXISTS idx_schedules_origin
 | `start_ts/end_ts` | 日程覆盖的真实时间；task 可以只填 start_ts |
 | `due_ts` | 调度器下一次该处理的时刻；plan 等于 start_ts，周期 task 会推进 |
 | `origin` | 怎么来的：用户、AI 夜间编排、AI 临时自排、系统 |
-| `repeat/times` | 沿用 `_rule.py` 的规则串与场次语义 |
+| `repeat/times` | 沿用 `core/schedule/rules.py` 的规则串与场次语义 |
 | `wake` | 到点是否开回合 |
 | `visibility` | `private` 的记录不主动发聊天 |
 | `status` | `pending` 待触发；`running` 已被巡检领取；终态见下 |
@@ -248,7 +248,7 @@ AND status='pending';
 | `error` / `denied` | `fail_count+1`，到上限 `failed` | 同上；成功则继续 |
 | 错过宽限 | `expired` | 跳到下一场，`pending` |
 
-周期推进继续使用 `_rule.advance(due_ts, repeat)`，从原本那一格往后推，不从 now 推。
+周期推进继续使用 `core/schedule/rules.py` 的 `advance(due_ts, repeat)`，从原本那一格往后推，不从 now 推。
 
 ---
 

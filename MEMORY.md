@@ -380,7 +380,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **连着失败 `max_failures`（默认 5）次才 `failed` 退场**：中间几次仍是 `pending`，由巡检下一轮重试；`failed` 的行重新排一次（对话里重排或后端 PUT）就回到 `pending`
   （`update_task` 顺手把 `fail_count` 清零），跑成一场则由 `reschedule_task`/`complete_task` 归零。失败原因只有 `_FAIL_REASONS` 那两类，面板行上直接显示「失败 2 · 模型请求或工具报错（详情见日志）」。
   → 不封顶就会在深夜为一条永远坏掉的任务反复烧请求；不计数直接退场又会被一次限流误杀。
-- **周期项的下一场从「原本那一格」往后推，不从"现在"推**（`_rule.advance(due_ts, rule)`），跑完一场只 `fired_count +1` 并把到期推到下一格，状态仍是 `pending`，
+- **周期项的下一场从「原本那一格」往后推，不从"现在"推**（`core/schedule/rules.py` 的 `advance(due_ts, rule)`），跑完一场只 `fired_count +1` 并把到期推到下一格，状态仍是 `pending`，
   排满 `times` 场（或算不出下一格）才置 `fired`；`times=0` 是不限场数，靠取消退场。
   `every:30m`/`every:2h`/`every:1d` 是 v3.4 为"每隔一阵看一眼有没有变化"新加的间隔规则，和 daily/weekly 共用 `rule_seconds` 一份算法，间隔下限由 `min_interval_sec` 拦。
   → 从"现在"推的话，8 点的打卡迟到两分钟发出就永久变成 8:02，一路漂下去；`monthly` 在解析时把几号钉进规则串（`monthly:31`），遇到没 31 号的月份 clamp 到当月最后一天、
@@ -391,7 +391,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 - **清理只碰终态行**（`fired`/`cancelled`/`expired`/`failed`）：`purge_tasks`、`delete_terminal_before`、`delete_oldest_terminal` 的 SQL 里都写死 `status<>'pending'`，
   `purge_tasks` 还拒绝"没有任何筛选条件"的删除，面板和 CLI 同样显式挡掉 `status=pending`；`max_rows` 比的是**整表行数**不是待触发的条数。
   → 还在排的任务被一条 `DELETE` 悄悄删掉等于吞掉一次约定，比事故更糟的是没人知道发生过；上限若只看 pending，巡检一删历史就会让"是否超限"跟着抖动，删多删少说不清。
-- **`when` 与 `repeat` 的解析全项目只有 `tool/task/_rule.py` 一份**：`when` 只认固定写法（`+30m` / `+2h` / `+1d` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`），
+- **`when` 与 `repeat` 的解析全项目只有 `ggbot/core/schedule/rules.py` 一份**（日程域已下沉 core，`tool/schedule/schedule.py` 只剩四个工具 schema）：`when` 只认固定写法（`+30m` / `+2h` / `+1d` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`），
   中文自然语言由模型先调 `time` 换算；`repeat` 只认 `daily`/`weekdays`/`weekly`/`monthly`/`every:N{m,h,d}`（含中文说法）。报错文案都带上合法写法（`WHEN_HELP` / `REPEAT_HELP`），模型看一次就能改对。
   → 自己养一套中文时间解析（"下周三下午"、"傍晚"）是无限期的边界修补，而模型本来就会查日期；面板要是再写一套 `when`，两边对"明天 8 点"的理解迟早分叉——所以面板改时间送的是日期选择器算出的**绝对 unix 秒**。
 - **面板「任务」只删不建**：分组视图 + 统计 + 筛选 + 行内删除、批量清理历史与按保留期清理；**没有新建入口，也没有改期/取消按钮**，排任务与调整都回到对话里说。
@@ -459,6 +459,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   这本序号账现在**在库里**（理由见上面「出站两本账落库」），别退回进程内的 dict；也不要把它当"已回复"计数往外暴露。
 - **@ 只在 markdown 消息生效**：wire 走 markdown，被平台拒就退回纯文本原文；库里始终存 `@昵称`。
 - **发送目标反查**：`sessions.key` 里才是完整 openid，内部主键 `session_id` 不等于它。
+- **行为逻辑大改：单一在线窗口 + 日程域下沉 core（2026-12-21）**：① 删除 legacy 双模式——`presence/state.py`（逐会话状态机）与 `inbound.py`（入站抖动聚合）整文件删，`decision.reply_now` 删，`manager` 不再有 mode 分支、恒为 `WindowOrchestrator`；配置白名单移除 `mode`/`start_online`/`online_duration_sec`/`offline_interval_sec`/`wake_on_c2c`/`renew_on_reply`/`renew_per_reply_sec`/`renew_max_sec`（42 键），模板 presence 块只留窗口键，面板「调度模式」下拉删。② 唯一行为模型：普通消息只入库挂 waiting，@/私聊/喊名/任务到点/每 `wake_interval_min`(60) 才开全局窗口；窗口初始 `online_window_min`(1) 分钟、每完成一场会话回复 +`online_extend_per_turn_min`(1) 分钟、封顶 `online_max_min`(60)，续期由 `window._extend` 在 SENT 后处理；窗口内每 `session_turn_gap`(5–10s) 挑一个会话、读 ≤`max_unread_per_turn`(30) 条；任务触发与消息批次共用 `_task_queue` 串行。③ 日程域从 `tool/schedule/_rule.py`/`_engine.py` 下沉到 `ggbot/core/schedule/rules.py`/`engine.py`（core 不依赖 tool），`tool/schedule/schedule.py` 只剩四个工具 schema；main/panel/datasets/cli 导入面同步改 core。④ `online_max_messages` 退为面板展示值，真正每轮上限是 `max_unread_per_turn`。回归 `test_renew`/`test_startup_online`/`test_presence_behavior`/`test_backlog_reply`/`test_late_at`/`test_context_limits`/`test_log_format`/`test_trigger_unify`/`test_v54_features` 全部改到窗口语义，全量 PASS=77 SKIP=1 FAIL=0。
 - **主动闸门三键纳管**（2026-11-28）：`proactive_enabled / proactive_per_minute / proactive_per_day` 一直在 `outbox.py` 被读（带默认 True/6/1000），但模板与白名单曾缺项、面板改不了，只能手改 config.json。
   现已补进 `config.example.json` + `ALLOWED_SETTINGS` + 面板「在线作息」卡，`_migrate` 给存量配置自动补齐；白名单 36→39。模板是唯一真相，功能键不该脱管。
 - **在场感行为批的取舍（2026-11-28，同日回退三项）**：先做了四项行为优化，用户复核后只留两项，其余回退——
@@ -466,13 +467,12 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   **回退**：① 活动续期（`state.on_message` / `activity_extends_online`）——群友说话抬在线倒计时被认为没必要，续期仍只挂「自己发出去」；② 积压多话头（`go_online_with_backlog` 挑@/喊名+最后一条、`read_backlog(exclude_ids)`）——回到只回最后一条、其余只读；③ 空闲主动开口（`decision.run_initiative` / `inbound._maybe_initiative` / `INITIATIVE_BLOCK` / `context.initiative_digest` / `assemble(initiative=)`）——整条删除，她不开无触发者的回合。
   → 取舍理由：行为改动要能看出区别才留；活动续期与主动开口在真实群里体感不明显、还增加失控面，积压多话头会把离线旧问句翻出来重答。记忆元信息当时是纯增益（模型终于知道条目是谁的/过没过期），故保留并整合进唯一注入路径；后来发现"每轮固定注入"本身就是记混与噪声的源头，2026-11-30 连注入一起删掉。
   配置白名单 39→41（只加 `self_names` / `wake_on_name`），`_migrate` 回填、模板与面板「在线作息」卡同步。回归 `test_presence_behavior.py` 钉住「回退后不续期/只回最后一条/无主动入口」与保留的两项。
-- **聚合窗口是固定窗口，不是真·debounce**（2026-11-28 文档对齐）：`inbound._schedule_flush` 只在没有进行中任务时建任务，窗口自批次**首条**起算 5–10s，窗口内新消息并入同批、不重新计时。
-  README 原写「每条新消息重新计时」与代码不符，已改文档对齐代码、不改行为——热闹群里固定窗口比真 debounce 更稳（真 debounce 会被持续刷屏无限推迟回复）。
-- **在线状态机的时长是定值**：上线时长/离线间隔/续期就是配置里那个数，不做随机浮动；续期挂在「真发出去一条」上（一轮发三条就是三次，本轮累计有封顶），只向模型发请求不算续期、只保命；
-  上线积压只读不回（`waiting → none`、置已读），自然上线时把最后一条积压投进窗口（多话头已回退）。
-  → 2026-11-27 砍掉三处 ±抖动（`online_duration_jitter` / `offline_interval_jitter` / `renew_jitter`）与首次上线的随机错开（原 `random.uniform(0.4, 1.0)`），`util/human.py` 整个删掉。
-    → 为什么：抖动是纯装饰，看不出区别，只让倒计时没法跟配置对表；白名单 39→36，面板三个抖动输入框与值班带的 ± 标注一并删。5–10s 聚合窗口（debounce）保留——那是攒批次的功能机制，不是装饰。
-    → 改动时注意：下限仍在 `state.py`（在线 ≥5s、离线 ≥10s，防配置写出 0）；`test_renew` 现在断言固定 30s、保命后剩 60s，别改回区间断言。
+- **聚合窗口是固定窗口，不是真·debounce**（历史口径，legacy `inbound._schedule_flush` 已随 legacy 移除）：旧版窗口自批次**首条**起算 5–10s，窗口内新消息并入同批、不重新计时。
+  现行窗口模型里「会话之间 5–10 秒轮转」由 `window` 的 `session_turn_gap_*` 承担，不再是入站抖动聚合。
+- **在线状态机的时长是定值**（历史口径，legacy 逐会话作息已于 2026-12-21 整体移除）：旧版上线时长/离线间隔/续期是配置定值、续期挂「真发出去一条」、只向模型发请求只保命。
+  现行唯一模型是全局在线窗口：开窗 `online_window_min` 分钟、每完成一场会话回复 +`online_extend_per_turn_min` 分钟、封顶 `online_max_min`，续期由 `window._extend` 在 `SENT` 后处理。
+  → 2026-11-27 曾砍掉三处 ±抖动与首次上线随机错开（`util/human.py` 删）；2026-12-21 进一步删除 `state.py` / `inbound.py` / `reply_now` 与 `mode` / `start_online` / `online_duration_sec` / `offline_interval_sec` / `renew_*` / `wake_on_c2c` 配置键，只留窗口模型。
+    → 改动时注意：`test_renew.py` 已重写为测 `window._extend`（每场 +60s、封顶 `started+online_max_min`、只抬不压）与 outbox `note_sent`/`note_request` 钩子，不再断言旧的固定 30s/保命 60s。
 - **入站去重两级：内存 `_seen` + 查库兜底**（`_route` 里 `_seen` 未命中再 `storage.message_exists(msg_id)`）。
   → 内存那层拦得住@事件与群全量事件的重复推送，但扛不过重启——每次发版都会重启一次进程，`_seen` 清空，
   平台在重启窗口重推同一条就会回第二遍。查库这层补的正是这个缝；`messages.msg_id` 单独建索引，
@@ -706,7 +706,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
   例外是"编辑器页"：「提示词」（persona）不进 `PAGE_LIVE`，编辑中还由 `PAGE_HOLD` 暂缓自动重载，只有带 params 的调用（「重载」按钮 `{ force: "1" }`）绕得过——
   否则轮询会把用户正在敲的字冲掉；`tests/regression/test_web_persona.py` 把"poll.js 与 PAGE_LIVE 里不许出现 persona"钉成了断言。
 - **面板「日程」页能看、能改、能删，但刻意没有新建入口。** 分组视图（已经过点 / 今天要跑 / 这周之内 / 以后 / 历史）+ 全局统计 + 三个筛选 + 逐行改时间或指令、取消、删除、批量清理历史与按保留期清理；排日程仍然只有对话里那三个工具。
-  → 时间语法只在 `_rule.py` 解析一次：面板上真要做"明天 8 点、每个工作日"就得多养一套输入与校验，两边对同一句话的理解迟早分叉。用户要的"看看挂着什么、点掉某条、改个时间"不需要理解规则。
+  → 时间语法只在 `core/schedule/rules.py` 解析一次：面板上真要做"明天 8 点、每个工作日"就得多养一套输入与校验，两边对同一句话的理解迟早分叉。用户要的"看看挂着什么、点掉某条、改个时间"不需要理解规则。
   改动时注意三件事：① 列表是卡片行不是表格，手机端只需放开 `.schedule-body` 的 `max-height`；② `stats` 走**全表口径**、`total` 跟着筛选条件走，别拿其中一个当另一个用；
   ③ 这一页在 5 秒一轮的自动刷新里会整片重画，所以 `paintSchedules` 自己记下并还原 `#schedule-body` 的 `scrollTop`，写完请求统一调 `reloadPage("schedule")`——
   它内部是 `guarded("page:schedule", …)`，会丢掉并发调用，因此"点完没立刻变"是既有 house 行为，下一轮轮询自然追上，不要为它加乐观改本地状态。
@@ -775,7 +775,7 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] web_memories      # 记忆页接口（`test_web_memories.py`）：`GET /api/page/memory` 按 kind/subject 过滤、回执带 `queue`（pending/failed/last_at/interval_sec）不再有 limits/usage/保留分/命中字段；检索只读；`POST /api/memories` 只入队（回 `queued`），drain 后才落库、只填日期 `2026-11-20` 补成当天 23:59:59，空内容/坏日期/坏 kind 400；`PUT` 改 kind 非法 400、未知 id 404、空 body 400、`expires_at` 传空串取消到期；`/api/memories/sweep` 已移除；`DELETE /api/memories` 无条件 400、全局组只删 `session_id IS NULL`；`similar` 预览不写库，`merge-similar` 只登记任务（回 groups/queued/merged=0/pending），drain 后 worker 调一次 LLM 合并成一条；未登录 401
 [PASS] llm_chat          # LLM 真实调用（实测 DeepSeek deepseek-flash，thinking=disabled 生效）
 [PASS] tool_layout       # 根目录 tool/ 按分类包自动发现（core/admin/memory/media/emoji/task/kvdb/web/email 九个分类、共 21 个工具）+ 嵌套数据目录（media/audio、media/generate）+ config-less 工具 toggle 生效 + 正文通道不在 registry 里 + task 三件套与 kvdb 四件套各共享一份 config（附属工具不可单独启停）+ 旧分类不残留目录（chat/knowledge/mail/schedule/remind/fs）
-[PASS] module_refs       # 静态守住「改了名没人跟」：扫全仓每一条 `tool.*` 导入（11 条）要求逐段落得到真实文件、且不含已下线的旧包名（`tool.schedule`/`tool.remind`/`tool.mail`/`tool.fs`/`tool.media.emoji`…），再查注册表 21 个工具的 category 都在九个分类内、声明了 data_name 的都有对应数据目录。加这条是因为 `main.py` 里那句任务导入没人测——本地全绿的同时线上崩循环，`import main` 不在任何测试路径里
+[PASS] module_refs       # 静态守住「改了名没人跟」：扫全仓每一条 `tool.*` 导入要求逐段落得到真实文件、且不含已下线的旧模块名（`tool.schedule._engine`/`tool.schedule._rule`/`tool.remind`/`tool.mail`/`tool.fs`/`tool.media.emoji`…；`tool.schedule` 本身仍在，只放四个 schema），再查注册表工具的 category 都在九个分类内、声明了 data_name 的都有对应数据目录。加这条是因为 `main.py` 里那句导入没人测——本地全绿的同时线上崩循环，`import main` 不在任何测试路径里
 [PASS] architecture     # 分层依赖与模块行数守卫（`test_architecture.py`）：core ↛ tool/web/qq/llm、llm ↛ tool/web/qq/presence、util ↛ 业务层、qq ↛ web/tool、web ↛ qq；生产模块单文件 ≤500 行（见 `docs/architecture.md`）
 [PASS] gen_tools         # Agnes 生图：无 api_key 时不进下发列表（L4 心腹，填上 key 才下发，不按发送者等级裁剪）、参数与比例校验、参考图只允许 temp/ 与 emoji/ 素材（配置/密钥/越界路径拒绝）、纯文生图不带 image 字段与单张参考图写成字符串两种载荷、只给 URL 的形态补一次下载、503 退避重试、产物落 temp/tool/media/generate 并按 file_type=1 发出、`生图 2K/4:3 …（…s）` 日志形状
 [PASS] permissions       # 发送者等级解析（未登记→默认 1、空 id→0）、构造不写成员不发 WARN（owners 引导已整个删掉）、全量下发（每个等级拿到同一份列表、6 级永久锁不进列表、没有工具提示词注入）、门槛覆盖、执行期拒绝/放行/未知工具/永久锁；正文通道不是工具（不在 registry 里）
@@ -821,10 +821,10 @@ README 讲「怎么用、怎么装、字段是什么意思」；这里只记**�
 [PASS] web_live          # 用本地 `tool/web/config.json` 里的元宝 key 真实调用两次（`王者荣耀 新英雄 2026` / `北京 天气 2026年11月4日`），各回 3 条且都对题；实测 `site` 是站点名、`date` 多为空、错误都在 `Response.Error`——解析口径与文档就是这么对不上，改这块前先看代码注释
 [PASS] system_prompt     # 默认提示词六段（真人/感觉/说话/输入长什么样/在场与边界/行动），仅保留感觉与说话方式（无固定名字/经历），工具行动与主动记忆引导生效；输入标记六种集中解释、没描述/没转写不编（上下文行不注入时间前缀）；整段全静态、不含任何运行时占位符，跨会话逐字节一致
 [PASS] presence_proactive # 发送通道一律先试可回：本轮批次有可回消息用它、没有就回看窗口内最近一条，同一个锚点的 msg_seq 接着上次排；锚点这本账落在 `reply_anchors` 表里，**进程重启也从上次接着排**、不会又从 1 开始撞上平台拒绝的重复 msg_id+msg_seq（`tests/regression/test_proactive.py` 的跨重启场景直接查表核对）；锚点回满 5 次（群）/过期 → 无锚点，这一轮改主动发送（不带 msg_id/event_id）并受 `proactive_enabled` 与每分钟/每日闸门约束；每条发送的实际路径（被动/主动/降级）都落在 `sends` 里；回合外发言只剩一条路——任务到点开的那一轮（`pm.run_task`）同样先找锚点、过同一个主动闸门，锚点回满且主动关闭时返回 `blocked`，一场都不发、下一轮再试
-[PASS] task_rule         # 任务时间规则（`tests/regression/test_task_rule.py`，全离线不碰库）：`parse_when` 只认固定写法（+30m/+2h/+1d/18:30/10-30 18:30/2026-10-30 18:30），非法与看不懂的都把合法写法回给用户，只说 `18:30` 而今天已过就滚明天、`MM-DD` 滚下一年；`parse_rule` 认中英两种说法并把 `monthly` 归一成 `monthly:<几号>`、`every:30m`/`every:2h`/`every:1d` 认单位；`rule_seconds` 与 `rule_label` 同一份口径（间隔下限校验、日志、面板都靠它）；`advance` 从**原本那一格**往后推（迟到两分钟发出的 8 点打卡，下一场仍是明天 8:00，钟点不漂）、`weekdays` 跳过周六日、`monthly:31` 在没 31 号的月份 clamp 到当月最后一天而下个月又回到 31 号（不锯齿式漂移）；`fmt_due`/`span_text` 的中文显示
-[PASS] task_tick         # task 三件套与巡检循环（`tests/regression/test_task_tick.py`，全离线）：载荷是 `instruction`（到点交出去跑一个完整回合，不是念台词）；排与校验（空会话/空指令/超长/过去时间/超 `max_days`/超 `max_pending`、`repeat` 看不懂报错、间隔低于 `min_interval_sec` 被拒、`times` 只在填了 `repeat` 时生效且负数与超 `max_repeat_times` 被拒）、周期字段落库（`times=0`=一直排到被取消）、列表口径（待触发按到期从近到远、周期项带规则与「已跑/总场数」）、取消（按编号或唯一关键词，多条命中给候选，别人的除 L5 外撤不掉，**取消周期项一次停整条**）；状态流转：`sent`/`silence` 都算跑完并落定，`blocked` 不计失败、留 `pending` 下一轮重试，`error`/`denied` 各记一次失败、连着到 `max_failures` 才置 `failed`；周期逐场滚动、排满才退场、跑成一场就清零失败计数；错过宽限时一次性直接 `expired`、周期只跳过没赶上的场次（`fired_count` 不变）；统计与筛选/分页口径
-[PASS] task_sweep        # 任务历史退场（`tests/regression/test_task_sweep.py`，真库离线）：各状态与逾期/今天/周期的统计；过了 `keep_history_days` 的终态行退场；整表超 `max_rows` 从最旧的历史行删起、不够删也绝不碰 `pending`；失败行的落定、面板改一次期就是重排（`fail_count` 清零）、再失败到上限才退场；单条删除与批量清理只认 `fired`/`cancelled`/`expired`/`failed`，条件全空（怕一句 `DELETE` 清了全表）拒绝执行；列表与计数共用同一份过滤条件（翻页数对不上就是这里）；面板与 CLI 用的「待跑任务」数同一口径
-[PASS] task_send         # 任务端到端跑完整回合（`tests/regression/test_task_send.py`：真 Storage + 真出站 + 真 ToolExecutor，只把 QQ 网关换成记参数的假 bot、模型循环换成脚本）：到点真的开一个回合并执行指令里要的工具（`fetch`/`kv_get`/`kv_set` 都真调用）；正文走被动优先（带锚点 msg_id、同锚点第二条 seq 递增），回满才转主动；群聊里模型写的 `@昵称` 在 wire 上换成真 @；上一场存的值下一场读得到（「汇报增量」这条线）；`silence` 算跑完且一次出站都不发，`blocked`/`error`/`denied` 按各自失败口径落账；周期项在真链路上跑完一场并把自己的到期推到下一格（从原定格子推，不从"现在"推）
+[PASS] schedule_rule     # 日程时间规则（`tests/regression/test_schedule_rule.py`，全离线不碰库，规则在 `ggbot/core/schedule/rules.py`）：`parse_when` 只认固定写法（+30m/+2h/+1d/18:30/10-30 18:30/2026-10-30 18:30），非法与看不懂的都把合法写法回给用户，只说 `18:30` 而今天已过就滚明天、`MM-DD` 滚下一年；`parse_rule` 认中英两种说法并把 `monthly` 归一成 `monthly:<几号>`、`every:30m`/`every:2h`/`every:1d` 认单位；`rule_seconds` 与 `rule_label` 同一份口径（间隔下限校验、日志、面板都靠它）；`advance` 从**原本那一格**往后推（迟到两分钟发出的 8 点打卡，下一场仍是明天 8:00，钟点不漂）、`weekdays` 跳过周六日、`monthly:31` 在没 31 号的月份 clamp 到当月最后一天而下个月又回到 31 号（不锯齿式漂移）；`fmt_due`/`span_text` 的中文显示
+[PASS] schedule_tick     # 日程三件套与巡检循环（`tests/regression/test_schedule_tick.py`，全离线）：载荷是 `instruction`（到点交出去跑一个完整回合，不是念台词）；排与校验（空会话/空指令/超长/过去时间/超 `max_days`/超 `max_pending`、`repeat` 看不懂报错、间隔低于 `min_interval_sec` 被拒、`times` 只在填了 `repeat` 时生效且负数与超 `max_repeat_times` 被拒）、周期字段落库（`times=0`=一直排到被取消）、列表口径（待触发按到期从近到远、周期项带规则与「已跑/总场数」）、取消（按编号或唯一关键词，多条命中给候选，别人的除 L5 外撤不掉，**取消周期项一次停整条**）；状态流转：`sent`/`silence` 都算跑完并落定，`blocked` 不计失败、留 `pending` 下一轮重试，`error`/`denied` 各记一次失败、连着到 `max_failures` 才置 `failed`；周期逐场滚动、排满才退场、跑成一场就清零失败计数；错过宽限时一次性直接 `expired`、周期只跳过没赶上的场次（`fired_count` 不变）；统计与筛选/分页口径
+[PASS] schedule_sweep    # 日程历史退场（`tests/regression/test_schedule_sweep.py`，真库离线）：各状态与逾期/今天/周期的统计；过了 `keep_history_days` 的终态行退场；整表超 `max_rows` 从最旧的历史行删起、不够删也绝不碰 `pending`；失败行的落定、面板改一次期就是重排（`fail_count` 清零）、再失败到上限才退场；单条删除与批量清理只认 `fired`/`cancelled`/`expired`/`failed`，条件全空（怕一句 `DELETE` 清了全表）拒绝执行；列表与计数共用同一份过滤条件（翻页数对不上就是这里）；面板与 CLI 用的「待跑任务」数同一口径
+[PASS] schedule_send     # 日程端到端跑完整回合（`tests/regression/test_schedule_send.py`：真 Storage + 真出站 + 真 ToolExecutor，只把 QQ 网关换成记参数的假 bot、模型循环换成脚本）：到点真的开一个回合并执行指令里要的工具（`fetch`/`kv_get`/`kv_set` 都真调用）；正文走被动优先（带锚点 msg_id、同锚点第二条 seq 递增），回满才转主动；群聊里模型写的 `@昵称` 在 wire 上换成真 @；上一场存的值下一场读得到（「汇报增量」这条线）；`silence` 算跑完且一次出站都不发，`blocked`/`error`/`denied` 按各自失败口径落账；周期项在真链路上跑完一场并把自己的到期推到下一格（从原定格子推，不从"现在"推）
 [PASS] kvdb              # 简单存储（`tests/regression/test_kvdb.py`，全离线）：存/取/列/删与 `kv_set` 回 `old`（算增量不用多一次 get）；会话之间互不可见（命名空间就是 `session_id`，模型选不了）；键带日期时 `kv_list` 取前缀即一条时间序、前缀里的 `%`/`_` 按字面量不当通配符、列表截断只截显示不改库；超上限明确报错，不静默截断也不挤掉旧数据；重启不丢、close 把 WAL 归并回主库；四件套共用一份 `tool/kvdb/config.json` 与数据目录
 [PASS] bash              # 宿主机命令的边界（`tests/regression/test_bash.py`，离线）：只有归属等级 L5 放行，L2/L4 在执行期被拒（schema 照样全量下发，与 admin_manage 同口径）；退出码、stderr、工作目录、输出空白如实带回；`work_dir` 可配、配错明确报错；超时按时返回不把调用方挂住且不残留程；超 `max_output_chars` 截断并显式补省略号（截断不去空白——缩进与换行本身可能就是要看的东西）；本项目配置里的真实密钥值在输出里变成 `***`，长度 <6 的短值不误伤；机器上没有 bash 时明确报错；schema 与配置目录口径
 [PASS] renew_flat        # 续期时机（`tests/regression/test_renew.py`）：**真发出去一条**才正式续期（`note_sent` → `st.renew()`，固定 30s，本轮累计 ≤ `renew_max_sec`，每轮 `begin_round` 重新计）；只向模型发一次请求算"保命"（`note_request` → `keep_alive()`，把倒计时抬到至少还有一份在线时长，不累加）——请求发出去不代表一会儿会说话；离线时两种调用都不把截止点往前推（`reason` 不能写成一个没发生的续期）

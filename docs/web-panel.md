@@ -104,7 +104,7 @@
 | QQ 绑定 | 官方扫码连接：弹二维码 → 手机 QQ 确认 → 写入 `appid` / `appsecret`、清空旧 `bot_openid` 并热重连；`appsecret` 只写不读 |
 | 模型接入 | chat / aux / vision / embedding 四个角色的服务商、`base_url`、模型、`api_key`（只写不读）；连接参数需重启 |
 | 识图 | `models.vision.enabled` / `thinking` / `max_chars` / `max_tokens` / `timeout_sec` / `prompt`；`timeout_sec` 标“需重启” |
-| 在场与窗口 | `behavior.presence.mode`（window / legacy）、唤醒间隔、默认在线、每轮续期、单次上限、会话间隔、每轮读几条、过期阈值、名字、各类立即开窗开关、回复闸门、允许主动发送 |
+| 在场与窗口 | 唤醒间隔、开窗时长、每轮续期、单次上限、会话间隔、每轮读几条、过期阈值、名字、各类立即开窗开关、回复闸门、允许主动发送 |
 | 回复节奏 | `behavior.reply.segment_gap_sec` / `debounce_sec` / `debounce_max_sec` |
 | 上下文与积压 | `models.chat.context.*`（历史窗口、tokens 预算、归档、消息格式）、`behavior.backlog.*`、`web.log_level` |
 | 生活日记 | `life.enabled` |
