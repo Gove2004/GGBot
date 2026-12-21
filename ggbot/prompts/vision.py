@@ -2,4 +2,7 @@
 
 from __future__ import annotations
 
-DEFAULT_VISION_PROMPT = "简单描述一下图片内容：主体、场景和画面里的关键文字，一两句话，不要客套。"
+DEFAULT_VISION_PROMPT = (
+    "一两句话描述这张图：主体、场景、画面里的关键文字；没有文字就不提。"
+    "不客套，不猜图里没有的东西。"
+)

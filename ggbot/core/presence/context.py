@@ -21,7 +21,7 @@ from ggbot.util.media import media_kind_label
 from ggbot.util.session import SYSTEM_SESSION_ID, oid4, session_label
 
 from ggbot.core.presence import day_script
-from ggbot.prompts.context import NEW_MESSAGE_PREFIX, tail_bridge
+from ggbot.prompts.context import LIFE_STATE_PREFIX, NEW_MESSAGE_PREFIX, tail_bridge
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
 from ggbot.prompts.schedule import SCHEDULE_BLOCK
 
@@ -261,7 +261,7 @@ class ContextBuilder:
                     add_line(h)
         tail_parts: list[str] = []
         if life:
-            tail_parts.append("【当前状态】系统标注，不是群友消息：\n" + life)
+            tail_parts.append(LIFE_STATE_PREFIX + life)
         if schedule:
             tail_parts.append(SCHEDULE_BLOCK + fmt_schedule(schedule))
         else:
@@ -323,7 +323,7 @@ class ContextBuilder:
         _block, life = self.life_snapshot()
         tail_parts: list[str] = []
         if life:
-            tail_parts.append("【当前状态】系统标注，不是群友消息：\n" + life)
+            tail_parts.append(LIFE_STATE_PREFIX + life)
         if pending:
             body = fmt_user_messages(pending)
             tail_parts.append(NEW_MESSAGE_PREFIX + body)
