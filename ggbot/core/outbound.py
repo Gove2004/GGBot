@@ -20,7 +20,6 @@ from ggbot.util.text import (
     QUOTE_RE,
     SILENCE_CALL_INLINE_RE,
     SILENCE_RE,
-    normalize_reply_spacing,
     strip_context_tags,
     to_str,
     tool_placeholder_res,
@@ -91,7 +90,8 @@ class Outbound:
             content = cleaned
             if not content:
                 return {"ok": False, "error": "content 只剩工具名占位，请直接调用工具"}
-        content = normalize_reply_spacing(content)
+        # 剥掉占位/沉默调用/工具名/上下文标签后，原 token 两侧的空格会并成多余空格，收成一个
+        content = re.sub(r"[ \t　]{2,}", " ", content).strip()
         # 入库与回传给模型的都用这份"人看的"文本；发给 QQ 的 wire 只在群聊里把
         # @昵称 换成官方 at 标记（标记只在 markdown 消息生效，见 QQBot.send_text）
         display = content

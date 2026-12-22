@@ -68,44 +68,6 @@ SILENCE_CALL_INLINE_RE = re.compile(
     rf"{_SILENCE_CALL_BRACKETED}|{_SILENCE_CALL_BARE}", re.IGNORECASE
 )
 
-# 模型偶尔用空格分隔中文短句（“行吧 那我认了 你说…”），读起来没有停顿。
-# 只处理「中文字符 + 水平空白 + 中文字符」：不动英文/数字两侧的空格，也不动换行分段。
-_CJK = r"\u3400-\u4dbf\u4e00-\u9fff"
-_CJK_GAP_RE = re.compile(rf"(?<=[{_CJK}])[ \t\u3000]+(?=[{_CJK}])")
-_CJK_PUNCT_GAP_RE = re.compile(
-    rf"(?<=[{_CJK}])[ \t\u3000]+(?=[，。！？；：、])|(?<=[，。！？；：、])[ \t\u3000]+(?=[{_CJK}])"
-)
-_AT_SPAN_RE = re.compile(
-    r"(?<![\w@])@[\w\u4e00-\u9fff·._-]{1,32}(?:#[0-9A-Fa-f]{4,8})?"
-)
-# 引用标记 [引用 关键词] 里的空格是标签语法的一部分，不能被「中文空格→逗号」改掉：
-# 否则 [引用 耳听是谁] 会变成 [引用，耳听是谁]，关键词带上领逗号回查不到、引用失效。
-_QUOTE_SPAN_RE = re.compile(r"[\[【]\s*引用[^\]】\n]*[\]】]")
-_PROTECTED_SPAN_RE = re.compile(f"{_AT_SPAN_RE.pattern}|{_QUOTE_SPAN_RE.pattern}")
-
-
-def _space_to_comma(s: str) -> str:
-    return _CJK_GAP_RE.sub("，", s)
-
-
-def _norm_gap(s: str) -> str:
-    return _CJK_PUNCT_GAP_RE.sub("", _space_to_comma(s))
-
-
-def normalize_reply_spacing(s: str) -> str:
-    """把模型用空格硬隔开的中文短句改成中文标点；@昵称、引用标记、英文和换行保持原样。"""
-    if not s:
-        return s
-    # @昵称 与 [引用 …] 是受保护片段：内部空格是称呼分界/标签语法，两步规整只作用于片段之间的正文，
-    # 避免把「@小明 你好」改成怪标点、把「[引用 耳听是谁]」改成回查不到的逗号标签。
-    out = []
-    last = 0
-    for m in _PROTECTED_SPAN_RE.finditer(s):
-        out.append(_norm_gap(s[last:m.start()]))
-        out.append(m.group(0))
-        last = m.end()
-    out.append(_norm_gap(s[last:]))
-    return "".join(out)
 
 
 @lru_cache(maxsize=8)

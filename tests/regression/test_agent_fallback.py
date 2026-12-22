@@ -179,30 +179,28 @@ async def main():
     # 夹在正文里的“调用 silence 工具”文字也剔除，绝不发给用户
     bot.sent.clear()
     r = await ob.send(ctx, "算了 [调用 silence 工具] 不说了")
-    assert r.get("ok") and bot.sent == ["算了，不说了"], (r, bot.sent)
+    assert r.get("ok") and bot.sent == ["算了 不说了"], (r, bot.sent)
     # 弱模型在括号里补一句理由（[调用 silence 工具：没话接]）：整条拦截、夹带也连理由一起剥
     bot.sent.clear()
     r = await ob.send(ctx, "[调用 silence 工具：没话接]")
     assert not r.get("ok") and bot.sent == [], (r, bot.sent)
     bot.sent.clear()
     r = await ob.send(ctx, "嗯 [调用 silence 工具：没话接] 好吧")
-    assert r.get("ok") and bot.sent == ["嗯，好吧"], (r, bot.sent)
-    # 中文短句之间用空格硬隔 → 改成中文标点；英文/数字两侧空格、@昵称后的空格、换行分段保持
+    assert r.get("ok") and bot.sent == ["嗯 好吧"], (r, bot.sent)
+    # 中文短句之间的空格原样保留（不再用代码把空格改写成逗号，停顿交给提示词约束）
     bot.sent.clear()
     spaced = "行吧 那我认了 你说我哪句惹到你了 我道歉 但你别憋着 我下午还要忙 晚上精神好点再陪你翻"
     r = await ob.send(ctx, spaced)
-    assert r.get("ok") and bot.sent == [
-        "行吧，那我认了，你说我哪句惹到你了，我道歉，但你别憋着，我下午还要忙，晚上精神好点再陪你翻"
-    ], (r, bot.sent)
+    assert r.get("ok") and bot.sent == [spaced], (r, bot.sent)
     bot.sent.clear()
     r = await ob.send(ctx, "用 Python 写代码 hello world")
     assert r.get("ok") and bot.sent == ["用 Python 写代码 hello world"], (r, bot.sent)
     bot.sent.clear()
     r = await ob.send(ctx, "@小明 你好 世界")
-    assert r.get("ok") and bot.sent == ["@小明 你好，世界"], (r, bot.sent)
+    assert r.get("ok") and bot.sent == ["@小明 你好 世界"], (r, bot.sent)
     bot.sent.clear()
     r = await ob.send(ctx, "第一句\n第二句 还是第二句")
-    assert r.get("ok") and bot.sent == ["第一句", "第二句，还是第二句"], (r, bot.sent)
+    assert r.get("ok") and bot.sent == ["第一句", "第二句 还是第二句"], (r, bot.sent)
 
     # 3.7) 工具名写成正文也要硬拦：名字来自注册表真值（这里手动注入一份），不手写第二份名单
     ob.tool_names = ("memory_add", "send_emoji", "schedule_add", "kv_set")
