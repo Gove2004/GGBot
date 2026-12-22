@@ -78,26 +78,34 @@ _CJK_PUNCT_GAP_RE = re.compile(
 _AT_SPAN_RE = re.compile(
     r"(?<![\w@])@[\w\u4e00-\u9fff·._-]{1,32}(?:#[0-9A-Fa-f]{4,8})?"
 )
+# 引用标记 [引用 关键词] 里的空格是标签语法的一部分，不能被「中文空格→逗号」改掉：
+# 否则 [引用 耳听是谁] 会变成 [引用，耳听是谁]，关键词带上领逗号回查不到、引用失效。
+_QUOTE_SPAN_RE = re.compile(r"[\[【]\s*引用[^\]】\n]*[\]】]")
+_PROTECTED_SPAN_RE = re.compile(f"{_AT_SPAN_RE.pattern}|{_QUOTE_SPAN_RE.pattern}")
 
 
 def _space_to_comma(s: str) -> str:
     return _CJK_GAP_RE.sub("，", s)
 
 
+def _norm_gap(s: str) -> str:
+    return _CJK_PUNCT_GAP_RE.sub("", _space_to_comma(s))
+
+
 def normalize_reply_spacing(s: str) -> str:
-    """把模型用空格硬隔开的中文短句改成中文标点；@昵称、英文和换行保持原样。"""
+    """把模型用空格硬隔开的中文短句改成中文标点；@昵称、引用标记、英文和换行保持原样。"""
     if not s:
         return s
-    # @昵称 后面的空格是称呼与正文的分界，先跳过，避免变成“@小明，你好”里的怪标点
+    # @昵称 与 [引用 …] 是受保护片段：内部空格是称呼分界/标签语法，两步规整只作用于片段之间的正文，
+    # 避免把「@小明 你好」改成怪标点、把「[引用 耳听是谁]」改成回查不到的逗号标签。
     out = []
     last = 0
-    for m in _AT_SPAN_RE.finditer(s):
-        out.append(_space_to_comma(s[last:m.start()]))
+    for m in _PROTECTED_SPAN_RE.finditer(s):
+        out.append(_norm_gap(s[last:m.start()]))
         out.append(m.group(0))
         last = m.end()
-    out.append(_space_to_comma(s[last:]))
-    s = "".join(out)
-    return _CJK_PUNCT_GAP_RE.sub("", s)
+    out.append(_norm_gap(s[last:]))
+    return "".join(out)
 
 
 @lru_cache(maxsize=8)
@@ -117,9 +125,10 @@ def tool_placeholder_res(names: tuple[str, ...]) -> tuple[re.Pattern, re.Pattern
     return full, re.compile(token, re.IGNORECASE)
 # 正文开头的引用标记：[引用 关键词] / 【引用】；允许前面先写 @昵称（head 保留，不参与正文剥离）
 # 昵称后面可跟 `#4位短 id`：同名的人不止一个时，这个短 id 才是能被准确还原的依据。
+# 分隔符兼容空格/冒号/逗号：弱模型受「不用空格隔句」影响会写成 [引用，关键词]，照样接住。
 QUOTE_RE = re.compile(
     r"^\s*(?P<head>(?:@[\w\u4e00-\u9fff·._-]{1,32}(?:#[0-9A-Fa-f]{4,8})?\s*)*)"
-    r"[\[【]\s*引用(?:\s*[:：]?\s*([^\]】\n]*?))?\s*[\]】]\s*"
+    r"[\[【]\s*引用(?:\s*[:：，,]?\s*([^\]】\n]*?))?\s*[\]】]\s*"
 )
 # @昵称：允许中文、字母数字、下划线与常见连接符，避免把邮箱/代码里的 @ 当成人。
 # 上下文里的昵称带 `#4位短 id`（`@小明#5401`），出站还原时按它精确定位，不被同名误导。

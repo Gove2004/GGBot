@@ -189,7 +189,9 @@ class Outbound:
         if not m:
             return content, None
         head = (m.group("head") or "").strip()
-        needle = (m.group(2) or "").strip()
+        # 剥掉关键词领头的分隔标点（逗号/顿号/冒号）：弱模型写 [引用，耳听是谁] 时
+        # 别让领逗号跟着进回查，否则 instr 匹配不到、引用落到错误消息上。
+        needle = (m.group(2) or "").strip().lstrip("，,、：:").strip()
         sid = ctx.get("session_id")
         target = None
         if needle and self.storage is not None and sid:

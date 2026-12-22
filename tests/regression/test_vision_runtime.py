@@ -14,6 +14,7 @@ from ggbot.core.storage import READ_READ, REPLY_ANSWERED, Storage
 from ggbot.llm.vision import VisionClient
 from ggbot.qq.bot import QQBot, attach_marker
 from ggbot.core.outbound import Outbound
+from ggbot.util.text import normalize_reply_spacing
 
 
 def check(name, cond, detail=""):
@@ -171,6 +172,19 @@ with tempfile.TemporaryDirectory() as td:
     check("send_receipts_ledger",
           receipts == [("passive", 1, True), ("passive", 3, True), ("passive", 5, True)],
           receipts)
+
+    # 逗号引用标签（弱模型受「不用空格隔句」影响把空格写成逗号）：照样解析到正确消息，
+    # 且正文空格规整不再把 [引用 关键词] 改成回查不到的逗号标签
+    bot.sent.clear()
+    ctx_q = {"target": "G1", "scene": "group", "session_id": sid, "msg_id": "m-current",
+             "msg_seq": 7}
+    asyncio.run(ob.send(ctx_q, "[引用，天气] 耳听怒啊 群里的 你问啥"))
+    out = bot.sent[0]
+    check("send_comma_quote_ref", out["ref"]["message_id"] == "m-weather", out["ref"])
+    check("send_comma_quote_body", out["text"] == "耳听怒啊，群里的，你问啥", out["text"])
+    check("normalize_keeps_quote_tag",
+          normalize_reply_spacing("[引用 天气] 你看 这个") == "[引用 天气] 你看，这个",
+          normalize_reply_spacing("[引用 天气] 你看 这个"))
     st.close()
 
 # 4. 启动统计：inbound/outbound/tool 累加，snapshot 结构完整
