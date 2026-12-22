@@ -42,12 +42,12 @@ Copy-Item db\config.example.json db\config.json
 | `models.embedding.base_url` / `.api_key` / `.model` | 否 | 任意 OpenAI 兼容 `/embeddings`；缺任一项或 `enabled=false` 时记忆自动改用关键词检索，不影响启动 |
 | `memory.inject` | 否 | 每轮按本轮内容自动注入几条相关记忆（默认 true）；弱模型不主动调 `memory_search`，靠固定注入补上 |
 | `memory.reconcile` | 否 | worker 写入前的 LLM 取代判定开关（默认 false，弱模型只追加+去重）；开着才判 new/update/drop/retire。记忆无上限/无遗忘扫描，不再有 `max_memories` / `forget_after_days` / `sweep_every_writes` |
-| `memory.merge` | 否 | 后台 LLM 相似合并开关（默认 true）；worker 启动扫一次、每次写入后再扫，把相似簇不断综合成一条（记忆写入即永久，靠合并模糊化） |
+| `memory.merge` | 否 | 后台 LLM 相似合并开关（默认 true）；worker 启动扫一次，之后写入/改写/作废成功时按 10 分钟限频扫描（启动即扫不受限），把相似簇不断综合成一条（记忆写入即永久，靠合并模糊化） |
 | `models.vision.base_url` / `.api_key` / `.model` | 否 | 任意支持图片输入的 OpenAI 兼容多模态模型；留空沿用 `models.chat` 三项（同厂商直接可用），`enabled=false` 时图片只保留 `[图片]` 占位 |
 | `web.token` | 建议 | 面板登录令牌；公网部署请改成强随机字符串。留空时面板只允许监听 `127.0.0.1`，绑定 `0.0.0.0` 等对外地址会直接拒绝启动 |
 | `permissions.default_level` | 否 | 未登记发送者的默认等级（默认 1：陌生人只能聊天，L2 工具要显式提级）；成员等级只在面板「用户」页手动设置，没有配置侧引导 |
 | `storage.public_base_url` | 否 | 仅超过 10MB 的本地媒体回退签名链接时需要 |
-| `storage.message_retention_days` | 否 | 消息保留天数（默认 0=关闭）；只清理**各会话归档游标之前、已归档且非待处理**的消息，未归档与积压永不删除 |
+| `storage.message_retention_days` | 否 | 消息保留天数（默认 0=关闭）；只清理**各会话归档游标之前、已归档且非待处理**的消息，未归档与积压永不删除。保留清理由主循环独立的每小时周期任务执行，不受 `archive_enabled=false` 影响 |
 | `storage.max_messages` | 否 | 消息条数上限（默认 0=关闭）；与天数同时配置时取并集，同样只动已归档、非待处理的消息 |
 | `behavior.presence.wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min` | 否 | 离线时最多每 60 分钟尝试开窗；初始开窗 1 分钟，每完成一次会话回复 +1 分钟，单次封顶 60 分钟 |
 | `behavior.presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` / `stale_min` / `reply_gate_enabled` / `wake_on_private` | 否 | 会话之间 5–10 秒轮转、每轮默认最多读 30 条（0 = 不限，交给上下文预算）、超过 120 分钟的旧消息与纯表情/收尾语不打扰模型、私聊立即开窗 |
@@ -80,7 +80,7 @@ bash start_mac.command
 
 启动后：QQ gateway 连接成功 → 消息只入库 → @ / 私聊 / 任务到点 / 唤醒间隔到了才开在线窗口（默认初始 1 分钟，每完成一次会话回复 +1 分钟，最长 60 分钟；窗口内每 5–10 秒挑一个会话处理，每轮最多读 `behavior.presence.max_unread_per_turn` 条，默认 30，0=不限）→ 模型决定接不接话。
 
-Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。面板不再强制三栏：仪表盘、日志、上下文、记忆、表情包、提示词、设置、用户、工具单页铺开，只有会话、日程用列表 + 详情分栏；手机（≤ 900px）单页自然滚动，分栏页走侧栏 → 列表 → 详情三级钻取。详见 [Web 面板](web-panel.md)。
+Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → web.token`；登录后写入 HttpOnly + SameSite=Strict Cookie，令牌不落 localStorage/URL）。面板不再强制三栏：仪表盘、日志、记忆、表情包、提示词、设置、用户、工具单页铺开，只有会话、日程用列表 + 详情分栏；手机（≤ 900px）单页自然滚动，分栏页走侧栏 → 列表 → 详情三级钻取。详见 [Web 面板](web-panel.md)。
 
 跑测试与运维 CLI 也统一用项目 venv：
 
@@ -99,5 +99,5 @@ Web 面板：`http://127.0.0.1:11028`（首次访问输入 `db/config.json → w
 2. **群主需在 QQ 客户端打开【机器人主动在群聊内发言】**——2026-06-22 起主动推送能力全量开放；未打开则普通消息（没@机器人）的接话会失败，@/私聊的被动回复不受影响
 3. **开放平台需订阅群@事件（`GROUP_AT_MESSAGE_CREATE`）**：未订阅则@本机器人的消息不推该事件（只有群全量流），此时只能靠全量消息里的 `<@openid>` 精确比对认@，需自己在 config 填 `bot_openid`（代码只从 @ 事件学，不再从全量消息猜）
 4. 被动回复（@ 消息）依赖前置事件 ID `event_id`（代码已随消息事件透传）
-5. 频控硬限制：群被动消息每条消息 5 分钟内最多回复 5 次；群主动消息单群 20 条/分钟、1000 条/天（本地默认再限 6 轮/分钟）
+5. 频控硬限制：群被动消息每条消息 5 分钟内最多回复 5 次；群主动消息单群 20 条/分钟、1000 条/天（本地默认再限 20 次/分钟，每日不限）
 6. 消息内容含 URL 需在 q.qq.com 后台「开发设置 → 消息URL配置」预先配置，否则发送失败
