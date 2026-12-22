@@ -245,7 +245,7 @@ def fill_defaults(data: dict) -> bool:
     for key, default in (("proactive_enabled", True),
                          ("proactive_per_minute", 20),
                          ("proactive_per_day", 0),
-                         ("self_names", "童心然"),
+                         ("self_names", "童心然,然然"),
                          ("wake_on_name", True),
                          ("wake_on_private", True),
                          ("wake_interval_min", 60),

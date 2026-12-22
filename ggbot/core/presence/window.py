@@ -120,7 +120,7 @@ class WindowOrchestrator:
     # ---------- 名字提及 ----------
 
     def _self_names(self) -> list[str]:
-        raw = str(self.p.get("self_names", "童心然") or "")
+        raw = str(self.p.get("self_names", "童心然,然然") or "")
         return [x for x in re.split(r"[,，、;\s]+", raw) if x]
 
     def _mentions_self(self, content: str | None) -> bool:

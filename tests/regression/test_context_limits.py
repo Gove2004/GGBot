@@ -215,7 +215,11 @@ async def main():
 
     # 静态人设：模板里不留任何运行时占位符；整段是缓存前缀，所以只能全是常量
     assert "{" not in SYSTEM_TEMPLATE and "}" not in SYSTEM_TEMPLATE, "人设已无占位符"
-    # 人设只写「是个真人」，不交代来历：名字/研发者/版本/赞助都不该再出现
+    # 缺段时用户要求的是「超级详细的默认人设」：字数不能退回一句话版，核心段落必须在
+    assert len(SYSTEM_TEMPLATE) >= 1500, len(SYSTEM_TEMPLATE)
+    for section in ("【你是谁】", "【怎么说话】", "【群里的你】", "【输入怎么读】", "【底线】"):
+        assert section in SYSTEM_TEMPLATE, f"人设缺段: {section}"
+    # 人设不交代来历：研发者/版本/赞助都不该再出现
     for gone in ("GGBot", "Gove", "鹿LwL", "v3", "【你的底子】"):
         assert gone not in SYSTEM_TEMPLATE, f"人设里不该再有来历设定: {gone}"
     assert "童心然" in SYSTEM_TEMPLATE

@@ -23,7 +23,8 @@ from tool.base import AI_HIDDEN, ToolRegistry, ToolRuntime  # noqa: E402
 
 
 def test_prompt_and_tools() -> None:
-    assert len(SYSTEM_TEMPLATE) <= 1200, len(SYSTEM_TEMPLATE)
+    # 详细默认人设约三千字，上限留到 5000 字；防回退见 test_context_limits 的静态人设断言
+    assert len(SYSTEM_TEMPLATE) <= 5000, len(SYSTEM_TEMPLATE)
     root = Path(tempfile.mkdtemp())
     st = Storage(root / "t.db")
     # 语音工具的 is_enabled 要求 api_key + 参考音频：CI 没有本机的 tool/media/audio/config.json，
