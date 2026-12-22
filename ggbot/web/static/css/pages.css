@@ -137,7 +137,7 @@
 .mini-meta { display: flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-2); }
 .mini-text { margin-top: var(--s-1); color: var(--ink-body); font-size: var(--fs-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 实时上下文详情：系统提示词 / 工具 / 当前状态与日程 / messages */
+/* 实时上下文详情：系统提示词 / 工具 / messages */
 .ctx-pre {
   margin: 0; padding: var(--s-3); border-radius: var(--radius-sm);
   background: var(--recess); border: 1px solid var(--border-soft);
@@ -359,27 +359,6 @@ tr:hover .row-actions { opacity: 1; }
 /* ================= 日程 ================= */
 /* 列表自己滚动：「载入更多」把列表撑长时，底部的统计和清理说明仍留在视野里 */
 .schedule-body { overflow: auto; max-height: calc(100vh - 300px); padding: 2px 4px 0; }
-/* 今天的时间线并入日程列表：组头与 task 分组一致，行只保留「时间 + 事件」两列 */
-.plan-timeline { margin-bottom: 2px; }
-.plan-row {
-  position: relative;
-  display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--s-3);
-  align-items: center;
-  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); margin-bottom: var(--s-1);
-  border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
-  background: var(--panel-solid);
-  transition: border-color .12s, background .12s;
-}
-.plan-row::before {
-  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
-  border-radius: 2px; background: var(--info); opacity: .55;
-}
-.plan-row:hover { border-color: var(--border); background: var(--wash-hover); }
-.plan-time { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.plan-time strong { font-weight: 500; color: var(--text); }
-.plan-time i { font-style: normal; color: var(--faint); }
-.plan-time span { color: var(--faint); }
-.plan-event { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); line-height: 1.5; overflow-wrap: anywhere; }
 
 /* 一行一条：左边钟点 + 倒计时，中间正文与元信息，右边操作。
    用 grid 而不是 table，是因为正文长度不可控——表格会被长正文顶变形，窄屏更是一字一行。 */
@@ -417,26 +396,6 @@ tr:hover .row-actions { opacity: 1; }
 .schedule-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
 .schedule-foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-1); }
 .schedule-foot .muted { font-variant-numeric: tabular-nums; }
-
-/* 「此刻」= 整行高亮：一档暖色实底 + 实边 + 左侧实心标记，扫一眼就能定位。
-   与逾期/今天同一套平面语言：不用渐变、不做光晕、不跑持续动画。 */
-.plan-row.now {
-  background: rgba(var(--amber-ch), .1);
-  border-color: rgba(var(--amber-ch), .5);
-}
-.plan-row.now:hover {
-  background: rgba(var(--amber-ch), .14);
-  border-color: rgba(var(--amber-ch), .62);
-}
-.plan-row.now::before {
-  background: var(--amber);
-  opacity: 1;
-}
-.plan-row.now .plan-time strong,
-.plan-row.now .plan-time span,
-.plan-row.now .plan-time i,
-.plan-row.now .plan-event { color: var(--text); }
-.plan-row.now .plan-event { font-weight: 600; }
 
 /* ================= 设置 ================= */
 /* 所有分组同时铺开：普通组两列并排，字段多的模型/在场组各占一整行，保存条吸在底部 */

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime
 from urllib.parse import quote
 
 from ggbot.core.config import (
@@ -18,7 +17,6 @@ from .query import _Q, _day_start_ts, level_contract
 
 
 async def _ds_schedules(p, q: _Q) -> dict:
-    from ggbot.core.presence import day_script
     from ggbot.core.schedule import rule_label as _rule_label
 
     st = q.text("status") or "all"
@@ -36,34 +34,8 @@ async def _ds_schedules(p, q: _Q) -> dict:
         r["rule_label"] = _rule_label(r.get("repeat") or "")
     schedules = p.schedules_or_none()
     tool_cfg = schedules.config if schedules else {}
-
-    # 日程页顶部：今天的时间线（plan 块），和下面的 task 列表共用这一页
-    day = q.text("day") or day_script.today()
-    if day == day_script.today():
-        await asyncio.to_thread(day_script.ensure_day, p.storage, day)
-    try:
-        day_start = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
-    except ValueError:
-        day, day_start = day_script.today(), int(datetime.now().replace(
-            hour=0, minute=0, second=0, microsecond=0).timestamp())
-    plans = await asyncio.to_thread(p.storage.list_day_plans, day_start, day_start + 86400)
-
-    def clock(ts) -> str:
-        return datetime.fromtimestamp(int(ts)).strftime("%H:%M")
-
-    timeline = []
-    for r in plans:
-        end = clock(r["end_ts"]) if r.get("end_ts") else "24:00"
-        timeline.append({
-            "id": r["id"], "start": clock(r["start_ts"]),
-            "end": "24:00" if end == "00:00" else end,
-            "event": r.get("content") or "",
-            "status": r["status"], "origin": r.get("origin") or "",
-            "now": int(r["start_ts"]) <= now < int(r["end_ts"] or r["start_ts"]),
-        })
     return {"schedules": {
         "items": rows, "total": total, "offset": offset, "stats": stats,
-        "day": day, "timeline": timeline,
         "limits": {k: tool_cfg.get(k) for k in
                    ("max_pending", "max_days", "max_content_chars",
                     "min_interval_sec", "max_failures", "keep_history_days",
@@ -134,18 +106,9 @@ async def _ds_tools(p, q: _Q) -> dict:
 
 
 async def _ds_dash(p, q: _Q) -> dict:
-    """仪表盘快照：此刻的生活块与在场模式（窗口模式的读数口径和旧版不同）。"""
-    from ggbot.core.presence import day_script
-
-    life = getattr(p.cfg, "life", None) or {}
-    line = ""
-    if life.get("enabled"):
-        line = await asyncio.to_thread(day_script.current_line, p.storage)
+    """仪表盘快照：在场模式（预写生活已移除，不再有当前生活块）。"""
     presence = getattr(p.cfg, "presence", None) or {}
-    return {"dash": {
-        "plan_line": line or "",
-        "mode": str(presence.get("mode") or "legacy"),
-    }}
+    return {"dash": {"mode": str(presence.get("mode") or "window")}}
 
 
 async def _ds_system_prompt(p, q: _Q) -> dict:

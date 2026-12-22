@@ -1,15 +1,14 @@
 "use strict";
 
-/* 上下文页：按此刻的库与配置现算的一份实时上下文（系统提示词 + 工具 + 当前状态 +
+/* 上下文页：按此刻的库与配置现算的一份实时上下文（系统提示词 + 工具 +
    messages），不是历史请求列表。只挂在侧栏「上下文」页。 */
 
 function contextMessageHtml(m, idx, total, d) {
   const role = String(m.role || "");
   const tags = [];
   if (idx === 0 && role === "system") tags.push('<span class="badge gray">系统提示词</span>');
-  if (idx === total - 1 && role === "user") {
-    if (Number(d.pending_count) > 0) tags.push('<span class="badge on">本轮输入</span>');
-    else if (d.life) tags.push('<span class="badge gray">当前状态</span>');
+  if (idx === total - 1 && role === "user" && Number(d.pending_count) > 0) {
+    tags.push('<span class="badge on">本轮输入</span>');
   }
   let body = String(m.content || "");
   if (m.tool_calls) body += (body ? "\n" : "") + JSON.stringify(m.tool_calls, null, 2);
@@ -39,9 +38,6 @@ function contextHtml(d) {
       <summary><code>${esc(t.name)}</code><span>${esc(String(t.description || "").replace(/\s+/g, " ").trim())}</span></summary>
       <pre class="ctx-pre">${esc(JSON.stringify(t.parameters || {}, null, 2))}</pre>
     </details>`).join("") : '<p class="ctx-empty-inline">当前没有下发工具</p>';
-  const lifeHtml = d.life
-    ? `<pre class="ctx-pre">${esc(d.life)}</pre>`
-    : '<p class="ctx-empty-inline">当前没有日程或状态注入</p>';
   const session = d.session_id ? sessChip(d.session_id) : '<span class="badge gray">暂无会话</span>';
   const archiving = !!state.contextArchiving;
   const archiveLabel = archiving
@@ -76,10 +72,6 @@ function contextHtml(d) {
         <summary><h3>工具 · ${tools.length} 个</h3></summary>
         <div class="ctx-tools">${toolHtml}</div>
       </details>
-      <div class="modal-section">
-        <h3>当前状态与日程</h3>
-        ${lifeHtml}
-      </div>
       <div class="modal-section">
         <h3>Messages · ${messages.length} 条</h3>
         <div class="ctx-messages">${messages.map((m, i) => contextMessageHtml(m, i, messages.length, d)).join("") || '<div class="empty">无消息</div>'}</div>

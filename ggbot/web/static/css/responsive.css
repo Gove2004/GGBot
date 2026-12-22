@@ -189,8 +189,6 @@
   #page-schedule .schedule-when { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--s-2); }
   #page-schedule .schedule-gap { margin-top: 0; }
   #page-schedule .schedule-meta { gap: 6px; }
-  /* 今天的时间线与窄屏日程列表同理：时间列收窄，事件仍占满剩余宽度 */
-  #page-schedule .plan-row { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); }
 
   /* 单页卡片的页头/筛选行收窄到手机内边距 */
   .logs-page > .pane-head, .mem-ledger .pane-head, .ctx-page .pane-head, .page-card > .pane-head, .tools-page > .card-head, .list-page > .card-head { padding: var(--s-3) var(--s-3) 0; }

@@ -92,40 +92,12 @@ function scheduleItem(r, now) {
 const SCHEDULE_PAGE = 50;      // 一次拉 50 条；「载入更多」是把窗口撑大，不是翻页
 const SCHEDULE_WINDOW = 500;   // 后端单次最多给 500 条，再要靠筛选缩小范围
 
-const SCHEDULE_ORIGIN = {
-  ai_nightly: "AI 编排",
-  ai_inline: "AI 自排",
-  user: "用户",
-  system: "系统",
-};
-
-/* 今天的时间线：plan 块只记录、不唤醒；「此刻」由后端算好，前端只负责画 */
-function scheduleTimelineHtml() {
-  const rows = state.scheduleTimeline || [];
-  if (!rows.length) return "";
-  // 「此刻」靠整行高亮表达，不再塞一个小标签；aria-current 保留给读屏。
-  const items = rows.map((b) => `<div class="plan-row${b.now ? " now" : ""}"${
-      b.now ? ' aria-current="time" title="此刻"' : ""}>
-      <span class="plan-time mono"><strong>${esc(b.start)}</strong><i>→</i><span>${esc(b.end)}</span></span>
-      <span class="plan-event">${esc(b.event)}
-        <span class="badge gray">${esc(SCHEDULE_ORIGIN[b.origin] || b.origin || "计划")}</span>
-      </span>
-    </div>`).join("");
-  return `<div class="schedule-group" data-schedule-timeline="1">
-    <div class="schedule-group-head"><span class="badge gray">今天的生活 · ${esc(state.scheduleDay || "")}</span>
-      <span class="muted">${rows.length} 块 · 只记录状态，不触发回复</span></div>
-    <div class="plan-timeline">${items}</div>
-  </div>`;
-}
-
-/* 日程页一次拿到 {items,total,offset,stats,limits,day,timeline}；筛选参数由 refresh.js 从这几个控件读。 */
+/* 日程页一次拿到 {items,total,offset,stats,limits}；筛选参数由 refresh.js 从这几个控件读。 */
 function renderSchedulePage(d) {
   state.scheduleItems = d.items || [];
   state.scheduleTotal = Number(d.total) || 0;
   state.scheduleStats = d.stats || {};
   state.scheduleLimits = d.limits || {};
-  state.scheduleDay = d.day || "";
-  state.scheduleTimeline = d.timeline || [];
   paintSchedules();
 }
 
@@ -159,11 +131,9 @@ function scheduleRenderedGroups(body) {
 
 /* 轮询时结构没变就只换单行：分组、顺序、ID 全对齐才走增量，
    新增/删除/跨堆移动仍然整块重建，避免把已经换组的数据拼错。 */
-function canPatchSchedule(groups, timeline) {
+function canPatchSchedule(groups) {
   const body = qs("#schedule-body");
   if (!body || !groups.length) return false;
-  const timelineEl = body.querySelector("[data-schedule-timeline]");
-  if ((timelineEl ? timelineEl.outerHTML : "") !== timeline) return false;
   const rendered = scheduleRenderedGroups(body);
   if (rendered.length !== groups.length) return false;
   return groups.every((g, i) => {
@@ -200,17 +170,16 @@ function paintSchedules() {
   const items = state.scheduleItems;
   const body = qs("#schedule-body");
   const groups = scheduleGroups(items, now);
-  const timeline = scheduleTimelineHtml();
   // 每 5 秒轮询都会走这里：结构不变就只补变化的行，翻历史时不会被整棵 DOM 打断
-  if (canPatchSchedule(groups, timeline)) {
+  if (canPatchSchedule(groups)) {
     patchScheduleRows(groups, now);
   } else {
     const html = groups.map((g) => scheduleGroupHtml(g, now)).join("");
     const filtered = qs("#schedule-status").value !== "all"
       || qs("#schedule-session").value || qs("#schedule-q").value.trim();
-    const bodyHtml = timeline + (html || (timeline ? "" : `<div class="empty">${
+    const bodyHtml = html || `<div class="empty">${
       filtered ? "这个筛选下没有日程" : "还没有日程（在对话里说「五分钟后提醒我…」即可创建）"
-    }</div>`));
+    }</div>`;
     const top = body.scrollTop;
     body.innerHTML = bodyHtml;
     body.scrollTop = top;

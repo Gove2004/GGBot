@@ -212,7 +212,7 @@ def prompts_payload(p) -> list[dict]:
     识图提示词在设置页可改（models.vision.prompt），这里给生效值并标注是否与内置默认不同。
     """
     from ggbot.prompts import (
-        DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, LIFE_STATE_PREFIX, MEMORY_BLOCK,
+        DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, MEMORY_BLOCK,
         MERGE_SYSTEM, NEW_MESSAGE_PREFIX, PLACEHOLDER_HINT, RECONCILE_SYSTEM,
         SCHEDULE_BLOCK,
     )
@@ -223,8 +223,6 @@ def prompts_payload(p) -> list[dict]:
         {"group": "对话上下文", "items": [
             {"title": "新消息头", "where": "拼在本轮待回应消息之前",
              "text": NEW_MESSAGE_PREFIX.rstrip("\n")},
-            {"title": "日程状态头", "where": "当前日程块注入时的前缀",
-             "text": LIFE_STATE_PREFIX.rstrip("\n")},
             {"title": "相关记忆头", "where": "每轮按本轮内容检索出的记忆注入时的前缀",
              "text": MEMORY_BLOCK.rstrip("\n")},
             {"title": "日程到点", "where": "日程触发时的本轮输入",

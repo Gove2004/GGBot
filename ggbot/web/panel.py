@@ -177,7 +177,6 @@ class Panel:
             "log_level": str(web.get("log_level", "DEBUG")),
             "log_file": security._rel(log_file) if log_file is not None else "",
             "log_bytes": log_bytes,
-            "life_enabled": bool((getattr(cfg, "life", None) or {}).get("enabled")),
             "os_name": platform.system() or "-",
             "os_release": platform.release() or "",
             "machine": platform.machine() or "-",

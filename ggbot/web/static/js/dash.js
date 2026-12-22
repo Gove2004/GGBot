@@ -166,7 +166,7 @@ function renderEnv(env) {
   set("#env-memory", env.memory_mode === "向量" ? "向量检索" : "关键词检索", memNote);
   set("#env-memory-model", memNote);
   set("#env-mode", "窗口模式", "全局在线窗口 · 会话队列");
-  set("#env-mode-note", `上线驱动 · 平时只收消息 · 预写生活${env.life_enabled ? "已启用" : "未启用"}`);
+  set("#env-mode-note", "上线驱动 · 平时只收消息");
   set("#env-os", `${env.os_name || "—"} ${env.os_release || ""}`.trim(), env.machine);
   set("#env-os-note", `${env.machine || "—"} · ${fmtNum(env.cpu_count)} 核${env.load_avg && env.load_avg.length ? ` · 负载 ${env.load_avg.map((x) => Number(x).toFixed(2)).join(" / ")}` : ""}`);
   set("#env-python", `${env.python_impl || "Python"} ${env.python_version || ""}`.trim(), env.python_version);
@@ -183,16 +183,5 @@ function renderEnv(env) {
   set("#env-tools-note", env.tools_total ? `共 ${fmtNum(env.tools_total)} 个工具 · 数据库结构 v${env.db_schema != null ? env.db_schema : "—"}` : "工具执行器尚未就绪");
   set("#env-db", env.db, env.db);
   set("#env-temp", `临时目录 ${env.temp}`);
-}
-
-/* 仪表盘的日记读数：只在进入/刷新仪表盘时拉一次，不跟着每秒的 shell 轮询。 */
-function renderDash(d) {
-  if (!d) return;
-  const line = d.plan_line || "";
-  const el = qs("#env-schedule");
-  if (el) {
-    el.textContent = line || "—";
-    el.title = line ? "当前预写日记块" : "今天还没有日记块";
-  }
 }
 
