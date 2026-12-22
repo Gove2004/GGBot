@@ -52,7 +52,7 @@ async function saveActorLevel(openid, level) {
     await api("/api/actors", { method: "POST", body: { openid, level: Number(level) } });
     toast(`已把 ${openid.slice(0, 4)} 设为 ${levelLabel(level)}`, "success");
   } catch (err) { toast(err.message, "error"); }
-  reloadPage("permissions");
+  if (state.page === "permissions") reloadPage("permissions");
 }
 async function saveToolLevel(name, level) {
   try {
@@ -61,5 +61,5 @@ async function saveToolLevel(name, level) {
     });
     toast(`已把 ${name} 门槛设为 ${levelLabel(d.level)}`, "success");
   } catch (err) { toast(err.message, "error"); }
-  reloadPage("tools");
+  if (state.page === "tools") reloadPage("tools");
 }

@@ -12,7 +12,7 @@ from datetime import datetime
 
 # 数据库结构版本（PRAGMA user_version）：改表结构时 +1，并在 ggbot/migrations/versions/ 配一次性迁移。
 # Storage 启动时版本不符直接拒绝，提示先跑 deploy/migrate.py。
-DB_SCHEMA_VERSION = 2
+DB_SCHEMA_VERSION = 3
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS messages(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -123,7 +123,9 @@ CREATE TABLE IF NOT EXISTS meta(
     k TEXT PRIMARY KEY,
     v TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_messages_msg_id ON messages(msg_id);
+-- msg_id 在库里部分唯一：并发投递/重启重推同一条时由 INSERT OR IGNORE 兜底，不插第二行
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_msg_id ON messages(msg_id)
+    WHERE msg_id IS NOT NULL AND msg_id <> '';
 -- 面板每秒要数待回、今日、积压、总数：没有这些索引，每次都是 messages 全表扫
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_reply ON messages(reply_state, session_id);

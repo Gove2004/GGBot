@@ -59,6 +59,9 @@ class EmojiLibrary:
         self.matcher = EmojiMatcher(self.store)
         self._last_sent: dict[str, float] = {}
         self._recent: dict[str, deque] = {}
+        # 发送有多个 await 点：两次并发调用会同时通过次数/间隔检查、挑到同一张。
+        # 候选检查到发送成功记账整段串行，计数与最近队列才不会被并发绕过去。
+        self._send_lock = asyncio.Lock()
 
     # ---------- 对外的小口子 ----------
 
@@ -93,6 +96,10 @@ class EmojiLibrary:
     # ---------- 挑与发 ----------
 
     async def send(self, args: dict, ctx: dict) -> dict:
+        async with self._send_lock:
+            return await self._send_locked(args, ctx)
+
+    async def _send_locked(self, args: dict, ctx: dict) -> dict:
         cfg = self.config
         sid = str(ctx.get("session_id") or "")
         query = str(args.get("query") or "").strip()

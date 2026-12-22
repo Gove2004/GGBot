@@ -351,11 +351,13 @@ class EmojiStore:
         return True
 
     def record_use(self, rel: str) -> None:
-        row = self.usage().get(rel) or {"use_count": 0, "last_used_at": ""}
-        row["use_count"] = int(row["use_count"]) + 1
-        row["last_used_at"] = _now()
-        self.usage()[rel] = row
-        self._dirty.add("usage")
+        # usage.json 是读-改-写：两路并发发送时会各自读到同一个 use_count、写回互相覆盖
+        with self._io_lock:
+            row = self.usage().get(rel) or {"use_count": 0, "last_used_at": ""}
+            row["use_count"] = int(row["use_count"]) + 1
+            row["last_used_at"] = _now()
+            self.usage()[rel] = row
+            self._dirty.add("usage")
 
     def flush(self) -> None:
         """只重写变过的那几份；写完把缓存时间戳推到新值，免得自己再解析一遍十几 MB。"""

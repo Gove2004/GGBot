@@ -52,10 +52,11 @@ def note_sent(ctx: dict) -> None:
     正文（core/outbound）与媒体（tool/base）两条发送路径都走这里——发出去一条就算一条，
     续期的口径只有一份，不用在一轮结束时再补记。
     """
-    ctx["sent_any"] = True
     hook = ctx.get("on_sent")
     if hook is not None:
         hook()
+    # hook 也成功后才置「说过话」：on_sent 抛错时这轮不能算回答成功
+    ctx["sent_any"] = True
 
 
 def note_request(ctx: dict) -> None:

@@ -63,13 +63,15 @@ document.addEventListener("click", async (event) => {
     case "tool-toggle": {
       const name = el.dataset.tool;
       const enabled = el.dataset.enabled === "1";
-      try {
-        await api(`/api/tools/${encodeURIComponent(name)}/toggle`, {
-          method: "POST", body: { enabled: !enabled },
-        });
-        toast(`已${enabled ? "停用" : "启用"} ${name}`, "success");
-        reloadPage();
-      } catch (err) { toast(err.message, "error"); }
+      await busy(el, async () => {
+        try {
+          await api(`/api/tools/${encodeURIComponent(name)}/toggle`, {
+            method: "POST", body: { enabled: !enabled },
+          });
+          toast(`已${enabled ? "停用" : "启用"} ${name}`, "success");
+          reloadPage();
+        } catch (err) { toast(err.message, "error"); }
+      });
       break;
     }
     case "session-view":
@@ -82,13 +84,13 @@ document.addEventListener("click", async (event) => {
       openScheduleDetail(id);
       break;
     case "session-clear":
-      clearSession(sid);
+      await busy(el, () => clearSession(sid));
       break;
     case "session-more":
       loadOlderSessionMessages();
       break;
     case "session-delete":
-      deleteSession(sid);
+      await busy(el, () => deleteSession(sid));
       break;
     case "memory-search":
       searchMemories();
@@ -97,31 +99,34 @@ document.addEventListener("click", async (event) => {
       openMemoryEdit(id);
       break;
     case "memory-save":
-      saveMemory(id);
+      await busy(el, () => saveMemory(id));
       break;
     case "memory-delete":
-      deleteMemory(id);
+      await busy(el, () => deleteMemory(id));
       break;
     case "memory-merge-similar":
-      openMemoryMergeSimilar();
+      await busy(el, () => openMemoryMergeSimilar());
+      break;
+    case "memory-retry-failed":
+      await busy(el, () => retryFailedMemories());
       break;
     case "memory-merge-similar-save":
-      saveMemoryMergeSimilar();
+      await busy(el, () => saveMemoryMergeSimilar());
       break;
     case "memory-more":
       loadMoreMemories();
       break;
     case "schedule-delete":
-      deleteSchedule(id);
+      await busy(el, () => deleteSchedule(id));
       break;
     case "schedule-purge":
       openSchedulePurge();
       break;
     case "schedule-purge-run":
-      purgeSchedules();
+      await busy(el, () => purgeSchedules());
       break;
     case "schedule-sweep":
-      sweepSchedules();
+      await busy(el, () => sweepSchedules());
       break;
     case "schedule-more":
       loadMoreSchedules();
@@ -130,19 +135,19 @@ document.addEventListener("click", async (event) => {
       openEmoji(el.dataset.file);
       break;
     case "emoji-save-desc":
-      saveEmojiDesc(el.dataset.file);
+      await busy(el, () => saveEmojiDesc(el.dataset.file));
       break;
     case "emoji-delete":
-      deleteEmoji(el.dataset.file);
+      await busy(el, () => deleteEmoji(el.dataset.file));
       break;
     case "save-config":
-      saveConfig();
+      await busy(el, () => saveConfig());
       break;
     case "save-models":
-      saveModels();
+      await busy(el, () => saveModels());
       break;
     case "qq-onboard-start":
-      startQqOnboard();
+      await busy(el, () => startQqOnboard());
       break;
     case "refresh-persona":
       // 带参数就是「明确要拉」：正在编辑时靠这个绕过 PAGE_HOLD（见 refresh.js）
@@ -156,7 +161,7 @@ document.addEventListener("click", async (event) => {
       if (!qs("#modal-root").classList.contains("hidden")) closeModal();
       break;
     case "persona-save":
-      savePersona();
+      await busy(el, () => savePersona());
       break;
     case "modal-close":
       closeModal();
@@ -193,11 +198,11 @@ document.addEventListener("change", (event) => {
   }
   const actorSel = event.target.closest("select[data-actor-level]");
   if (actorSel) {
-    saveActorLevel(actorSel.dataset.openid, actorSel.value);
+    busy(actorSel, () => saveActorLevel(actorSel.dataset.openid, actorSel.value));
     return;
   }
   const toolSel = event.target.closest("select[data-tool-level]");
-  if (toolSel) saveToolLevel(toolSel.dataset.tool, toolSel.value);
+  if (toolSel) busy(toolSel, () => saveToolLevel(toolSel.dataset.tool, toolSel.value));
 });
 
 document.addEventListener("keydown", (event) => {

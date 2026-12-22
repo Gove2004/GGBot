@@ -30,11 +30,16 @@ class MessageDAO:
         reply_state: str | None = None,
         sender_name: str | None = None,
         ts: str | None = None,
-    ) -> int:
+        *,
+        with_status: bool = False,
+    ) -> int | tuple[int, bool]:
         """落一条消息；ts 默认取落库时刻，入站带平台事件时间时按事件时间记。
 
         被动回复窗口卡的是「消息在平台上是什么时候发的」，不是「本进程什么时候收到」：
         重启后重放的旧事件如果按 now 入库，就会拿走一个早就过期的 msg_id 去撞平台。
+
+        msg_id 非空时由部分唯一索引 + INSERT OR IGNORE 兜底：并发投递同一条只留一行；
+        with_status=True 时返回 (row_id, created)，供调用方在发现重复后不再重复处理。
         """
         if passive_ok is None:
             passive_ok = is_at
@@ -45,8 +50,8 @@ class MessageDAO:
             reply_state = REPLY_NONE if role == "assistant" else REPLY_BACKLOG
         with self._lock, self._conn() as c:
             cur = c.execute(
-                "INSERT INTO messages(session_id, role, sender, sender_name, content, attachments, "
-                "msg_id, msg_seq, event_id, is_at, passive_ok, read_state, reply_state, ts) "
+                "INSERT OR IGNORE INTO messages(session_id, role, sender, sender_name, content, "
+                "attachments, msg_id, msg_seq, event_id, is_at, passive_ok, read_state, reply_state, ts) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     session_id,
@@ -65,7 +70,12 @@ class MessageDAO:
                     ts or _now(),
                 ),
             )
-            return cur.lastrowid
+            created = cur.rowcount > 0
+            row_id = cur.lastrowid
+            if not created and msg_id:
+                hit = c.execute("SELECT id FROM messages WHERE msg_id=?", (msg_id,)).fetchone()
+                row_id = int(hit[0]) if hit else 0
+        return (row_id, created) if with_status else row_id
 
     def message_exists(self, msg_id: str) -> bool:
         if not msg_id:

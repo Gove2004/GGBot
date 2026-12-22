@@ -77,9 +77,16 @@ async def agent_loop(llm, executor, messages: list, ctx: dict, max_rounds: int =
             for tc in calls
         ]})
         for tc in calls:
+            raw_args = tc.function.arguments or "{}"
             try:
-                args = json.loads(tc.function.arguments or "{}")
+                args = json.loads(raw_args)
             except json.JSONDecodeError:
+                logger.warning("工具 %s 参数不是合法 JSON，按空参数处理: %s",
+                               tc.function.name, clip(str(raw_args), 80), extra={"session": sid})
+                args = {}
+            if not isinstance(args, dict):
+                logger.warning("工具 %s 参数不是 JSON 对象，按空参数处理: %s",
+                               tc.function.name, type(args).__name__, extra={"session": sid})
                 args = {}
             result = await executor.execute(tc.function.name, args, ctx)
             history.append({

@@ -7,6 +7,22 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[c]));
 
+/* 写操作在途禁用：按钮/下拉在 await 期间置灰并挡住重复点击，结束后恢复。
+   返回 fn 的 Promise；同一元素上重复触发直接忽略。 */
+async function busy(el, fn) {
+  if (!el) return fn();
+  if (el.dataset && el.dataset.busy === "1") return undefined;
+  if (el.dataset) el.dataset.busy = "1";
+  const was = !!el.disabled;
+  el.disabled = true;
+  try {
+    return await fn();
+  } finally {
+    if (el.dataset) delete el.dataset.busy;
+    el.disabled = was;
+  }
+}
+
 /* 侧栏与顶栏共用的页面名：顺序跟侧栏的四组一致：现场 → 对话 → 知识 → 配置。 */
 const PAGE_META = {
   dash: "仪表盘",

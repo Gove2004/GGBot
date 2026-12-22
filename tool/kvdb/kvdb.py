@@ -76,14 +76,11 @@ class KVSet(_KVTool):
         cap = max(1, int(self.config.get("max_value_chars", 4000) or 4000))
         if len(value) > cap:
             return {"ok": False, "error": f"value 太长（{len(value)} 字，最多 {cap} 字），只存要对比的那几个字段"}
-        cfg = self.config
-        exists = await asyncio.to_thread(self.store.get, ns, key)
-        if exists is None:
-            total = await asyncio.to_thread(self.store.count, ns)
-            max_keys = max(1, int(cfg.get("max_keys", 500) or 500))
-            if total >= max_keys:
-                return {"ok": False, "error": f"键值库已存 {total} 条（上限 {max_keys}），先 kv_del 清掉不要的旧键"}
-        res = await asyncio.to_thread(self.store.put, ns, key, value)
+        max_keys = max(1, int(self.config.get("max_keys", 500) or 500))
+        res, total = await asyncio.to_thread(
+            self.store.put_within_limit, ns, key, value, max_keys)
+        if res is None:
+            return {"ok": False, "error": f"键值库已存 {total} 条（上限 {max_keys}），先 kv_del 清掉不要的旧键"}
         return {"ok": True, "key": key, "value": value, "old": res["old"],
                 "created": res["created"], "updated_at": res["updated_at"],
                 "note": "已存进本会话键值库" + ("（新建）" if res["created"] else "（覆盖了旧值，old 就是被覆盖前的）")}

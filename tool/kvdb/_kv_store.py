@@ -84,6 +84,28 @@ class KVStore:
             )
         return {"old": old, "created": old is None, "updated_at": now}
 
+    def put_within_limit(self, ns: str, key: str, value: str,
+                         max_keys: int) -> tuple[dict | None, int]:
+        """检查上限 + 写入在同一个锁/事务里完成：并发新建不会一起挤过 max_keys。
+
+        返回 (写入结果, 0)；满额时返回 (None, 当前条数)。
+        """
+        now = _now()
+        with self._lock, self._conn() as c:
+            row = c.execute("SELECT value FROM kv WHERE ns=? AND key=?", (ns, key)).fetchone()
+            if row is None:
+                total = int(c.execute(
+                    "SELECT COUNT(*) FROM kv WHERE ns=?", (ns,)).fetchone()[0])
+                if total >= max(1, int(max_keys)):
+                    return None, total
+            old = row["value"] if row else None
+            c.execute(
+                "INSERT INTO kv(ns, key, value, updated_at) VALUES(?,?,?,?) "
+                "ON CONFLICT(ns, key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (ns, key, value, now),
+            )
+        return {"old": old, "created": old is None, "updated_at": now}, 0
+
     def delete(self, ns: str, key: str) -> bool:
         with self._lock, self._conn() as c:
             cur = c.execute("DELETE FROM kv WHERE ns=? AND key=?", (ns, key))

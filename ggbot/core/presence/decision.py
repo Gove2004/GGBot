@@ -102,7 +102,7 @@ class TurnDecider:
             if ids:
                 await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_FAILED)
             return TurnStatus.ERROR
-        if ctx.get("sent_any"):
+        if ctx.get("sent_any") and not ctx.get("tool_error"):
             if ids:
                 await asyncio.to_thread(self.storage.finish_backlog, ids, REPLY_ANSWERED)
             await asyncio.to_thread(self.outbox.commit_turn, sid, ctx)

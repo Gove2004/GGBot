@@ -13,6 +13,8 @@
     .venv\\Scripts\\python -m ggbot.cli memory delete <id> --yes
     .venv\\Scripts\\python -m ggbot.cli memory merge --yes
     .venv\\Scripts\\python -m ggbot.cli memory reindex --yes
+    .venv\\Scripts\\python -m ggbot.cli memory queue
+    .venv\\Scripts\\python -m ggbot.cli memory retry-failed --yes
 
     .venv\\Scripts\\python -m ggbot.cli schedule list [--status all] [--session 群1A2B3C4D]
     .venv\\Scripts\\python -m ggbot.cli schedule show 12
@@ -31,7 +33,8 @@ from ggbot.cli.common import (  # noqa: F401
 )
 from ggbot.cli.memory import (  # noqa: F401
     cmd_memory_add, cmd_memory_delete, cmd_memory_edit, cmd_memory_list,
-    cmd_memory_merge, cmd_memory_purge, cmd_memory_reindex, cmd_memory_search,
+    cmd_memory_merge, cmd_memory_purge, cmd_memory_queue, cmd_memory_reindex,
+    cmd_memory_retry_failed, cmd_memory_search,
 )
 from ggbot.cli.parser import build_parser
 from ggbot.cli.schedules import (  # noqa: F401
@@ -68,6 +71,12 @@ def main() -> None:
                 return
             if args.mem_cmd == "purge":
                 cmd_memory_purge(storage, args.subject, args.kind, sid, args.yes)
+                return
+            if args.mem_cmd == "queue":
+                cmd_memory_queue(storage, args.limit)
+                return
+            if args.mem_cmd == "retry-failed":
+                cmd_memory_retry_failed(storage, args.yes)
                 return
             memory = MemoryStore(cfg, storage, _llm_for_cli(cfg))
             if args.mem_cmd == "list":

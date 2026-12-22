@@ -283,7 +283,14 @@ assert "memory-new" not in read_js("events.js") and "memory-add" not in read_js(
 script = f"""
 const fs = require("fs"), vm = require("vm");
 globalThis.state = {{memQueue: null, memItems: [], memoryQuery: "", memSel: null}};
-globalThis.esc = (s) => String(s);
+// 用 util.js 里真正的 esc（不是恒等桩），XSS 转义必须是真断言
+const utilSrc = fs.readFileSync({json.dumps(str(STATIC / "js" / "util.js"))}, "utf8");
+const escSrc = utilSrc.match(/const esc = [\\s\\S]*?\\}}\\[c\\]\\)\\);/)[0]
+  .replace("const esc =", "globalThis.esc =");
+vm.runInThisContext(escSrc);
+if (globalThis.esc("<img src=x onerror=1>") !== "&lt;img src=x onerror=1&gt;") {{
+  throw new Error("util.js 的 esc 没转义尖括号: " + globalThis.esc("<img src=x onerror=1>"));
+}}
 const nodes = {{}};
 globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", className: "",
                                                       textContent: "", value: "",
@@ -297,6 +304,10 @@ if (one.includes("阿泽") || one.includes("事件流水") || one.includes("未�
 }}
 if (one.includes("★") || one.includes("命中") || one.includes("安静") || one.includes("保留分")) {{
   throw new Error("记忆行还在展示星/命中/保留分: " + one);
+}}
+const xss = __mem.memRow({{content: "<img src=x onerror=alert(1)>", ts: "<script>1</script>"}});
+if (xss.includes("<img") || xss.includes("<script>") || !xss.includes("&lt;img")) {{
+  throw new Error("记忆行内容没转义（XSS）: " + xss);
 }}
 __mem.paintMemories([
   {{id: "a", content: "第一条", ts: "2026-12-19 10:00:00", expires_at: null}},
@@ -370,6 +381,80 @@ if (!nodes["#sessions-total"].textContent.includes("仅显示最近 1 个会话�
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)
 assert r.returncode == 0, (r.stdout + r.stderr)
 print("[PASS] sessions.js 列表渲染")
+
+# ---- 10) 写操作在途禁用 + 跨页/被取代的过期响应不渲染 ----
+util_js = read_js("util.js")
+events_js = read_js("events.js")
+refresh_js = read_js("refresh.js")
+api_js = read_js("api.js")
+assert "async function busy(el, fn)" in util_js, "缺少写操作在途禁用工具 busy()"
+for needle in ('await busy(el, () => saveMemory(id))',
+               'await busy(el, () => deleteMemory(id))',
+               'await busy(el, () => saveConfig())',
+               'await busy(el, () => saveModels())',
+               'await busy(el, () => savePersona())',
+               'await busy(el, () => clearSession(sid))',
+               'await busy(el, () => deleteSession(sid))',
+               'busy(actorSel, () => saveActorLevel('):
+    assert needle in events_js, f"写操作没套在途禁用: {needle}"
+assert "state.page !== name || seqMap[name] !== mine" in refresh_js, \
+    "loadPage 没做响应归属校验"
+assert 'state.page !== "memory"' in read_js("memory.js"), "载入更多没做跨页归属校验"
+assert 'name.startsWith("page:") && state.page !== name.slice(5)' in api_js, \
+    "guarded 队列里的旧页面请求切页后仍在补跑"
+
+script = f"""
+const fs = require("fs"), vm = require("vm");
+const resolvers = [];
+const rendered = [];
+globalThis.state = {{page: "memory", pageReqSeq: {{}}, memoryUseSearch: false}};
+// refresh.js 里的 PAGE_RENDER.sessions 调的是全局 setSessions
+globalThis.setSessions = (items) => rendered.push({{page: "sessions", d: items}});
+globalThis.api = () => new Promise((resolve) => resolvers.push(resolve));
+const refreshSrc = fs.readFileSync({json.dumps(str(STATIC / "js" / "refresh.js"))}, "utf8");
+vm.runInThisContext(refreshSrc + "\\n;globalThis.__loadPage = loadPage;");
+const utilSrc = fs.readFileSync({json.dumps(str(STATIC / "js" / "util.js"))}, "utf8");
+const busySrc = utilSrc.match(/async function busy[\\s\\S]*?\\r?\\n\\}}/)[0]
+  .replace("async function busy", "globalThis.busy = async function busy");
+vm.runInThisContext(busySrc);
+(async () => {{
+  // 切走页面后，旧页响应回来不渲染
+  const p = __loadPage("memory", {{}});
+  state.page = "sessions";
+  resolvers.shift()({{from: "memory-stale"}});
+  await p;
+  if (rendered.length !== 0) throw new Error("跨页过期响应被渲染: " + JSON.stringify(rendered));
+
+  // 同页两次请求：先发的后回来作废，只画最新一次（sessions 无筛选控件，直接走 loadPage）
+  state.page = "sessions";
+  const pOld = __loadPage("sessions", {{a: "1"}});
+  const pNew = __loadPage("sessions", {{a: "2"}});
+  resolvers.shift()({{sessions: {{from: "old"}}}});
+  await pOld;
+  if (rendered.length !== 0) throw new Error("被取代的旧响应被渲染: " + JSON.stringify(rendered));
+  resolvers.shift()({{sessions: {{from: "new"}}}});
+  await pNew;
+  if (rendered.length !== 1 || rendered[0].d.from !== "new") {{
+    throw new Error("最新响应没渲染: " + JSON.stringify(rendered));
+  }}
+
+  // busy：在途禁点、重复触发被忽略、结束恢复
+  const el = {{disabled: false, dataset: {{}}}};
+  let release;
+  const job = busy(el, () => new Promise((r) => {{ release = r; }}));
+  if (!el.disabled || el.dataset.busy !== "1") throw new Error("在途时按钮没禁用");
+  let againRan = false;
+  const dup = await busy(el, () => {{ againRan = true; }});
+  if (dup !== undefined || againRan) throw new Error("在途重复触发没被忽略");
+  release("done");
+  if (await job !== "done" || el.disabled !== false || el.dataset.busy) {{
+    throw new Error("结束后按钮没恢复");
+  }}
+}})().catch((e) => {{ console.error(e); process.exit(1); }});
+"""
+r = subprocess.run([node, "-e", script], capture_output=True, text=True)
+assert r.returncode == 0, (r.stdout + r.stderr)
+print("[PASS] 写操作在途禁用 + 过期响应归属校验")
 
 print("\nweb_page: all checks passed")
 storage.close()

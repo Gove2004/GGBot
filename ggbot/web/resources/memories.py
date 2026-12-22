@@ -73,6 +73,13 @@ async def memory_similar(request: Request,
         panel_of(request).memory.similar_groups, threshold)
 
 
+@router.post("/api/memories/retry-failed")
+async def memory_retry_failed(request: Request):
+    """把失败到终态的记忆任务重置为待处理，由后台 worker 逐条重放。"""
+    retried = await asyncio.to_thread(panel_of(request).storage.retry_failed_memory_jobs)
+    return {"ok": True, "retried": retried}
+
+
 @router.post("/api/memories/merge-similar")
 async def memory_merge_similar(request: Request,
                                threshold: float | None = Query(default=None, ge=0, le=1)):

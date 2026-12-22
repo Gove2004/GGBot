@@ -186,7 +186,7 @@ class WindowOrchestrator:
         if actor["level"] <= 0:
             return True
         if not late_at:
-            await asyncio.to_thread(
+            _row_id, created = await asyncio.to_thread(
                 self.storage.add_message,
                 sid, "user", inbound["sender"], inbound["content"],
                 inbound.get("attachments"), inbound["msg_id"], inbound.get("msg_seq"),
@@ -194,7 +194,14 @@ class WindowOrchestrator:
                 inbound.get("passive_ok", False),
                 sender_name=actor.get("name") or inbound.get("sender_name"),
                 ts=inbound.get("ts"),
+                with_status=True,
             )
+            if not created:
+                # 并发投递同一条消息：数据库部分唯一索引兜底，第一路已经入库/处理，这路不再开窗
+                if inbound.get("is_at") and inbound.get("msg_id"):
+                    await asyncio.to_thread(
+                        self.storage.mark_message_at, inbound["msg_id"], inbound.get("event_id"))
+                return True
         scene = str(inbound.get("scene") or "")
         at_wake = bool(inbound.get("is_at")) and self.p.get("wake_on_at_message", True)
         name_wake = self.p.get("wake_on_name", True) and self._mentions_self(inbound.get("content"))

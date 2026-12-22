@@ -69,7 +69,11 @@ async function loadPage(name, params) {
   const qs2 = new URLSearchParams(PAGE_PARAMS[name] ? PAGE_PARAMS[name]() : undefined);
   Object.entries(params || {}).forEach(([k, v]) => qs2.set(k, v));
   const tail = qs2.toString();
+  // 请求归属：带着发起时的页码与序号回来核对，换页/被更新请求取代的过期响应一律丢弃
+  const seqMap = state.pageReqSeq || (state.pageReqSeq = {});
+  const mine = (seqMap[name] = (seqMap[name] || 0) + 1);
   const d = await api(`/api/page/${name}${tail ? `?${tail}` : ""}`);
+  if (state.page !== name || seqMap[name] !== mine) return;
   PAGE_RENDER[name](d);
 }
 

@@ -84,25 +84,87 @@ def save_ledger(root: Path, ledger: dict) -> None:
     os.replace(tmp, path)
 
 
+def _pid_alive(pid: int) -> bool:
+    """判断进程是否还活着：迁移锁的持有者已崩时，后来者要能自动回收锁。"""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+            if not handle:
+                # 拒绝访问 = 进程存在但属于别的权限；其他失败按不存在处理
+                return ctypes.get_last_error() == 5
+            code = wintypes.DWORD()
+            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            kernel32.CloseHandle(handle)
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        except Exception:  # noqa: BLE001
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 class _Lock:
-    """互斥锁：防止部署脚本和手工迁移同时改库。"""
+    """互斥锁：防止部署脚本和手工迁移同时改库；持有者已退出的陈旧锁自动回收。"""
 
     def __init__(self, root: Path):
         self.path = Path(root) / LOCK_REL
         self.acquired = False
 
-    def __enter__(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+    def _read_pid(self) -> int | None:
+        try:
+            raw = self.path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        try:
+            return int(raw)
+        except ValueError:
+            return None
+
+    def _acquire_once(self) -> bool:
         try:
             fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError as exc:
-            raise MigrationError(
-                f"另一个迁移进程正在运行（锁文件 {LOCK_REL}）；确认没有进程后可删除该文件再试"
-            ) from exc
+        except FileExistsError:
+            return False
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(str(os.getpid()))
         self.acquired = True
-        return self
+        return True
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in range(2):
+            if self._acquire_once():
+                return self
+            pid = self._read_pid()
+            if pid is None:
+                # 另一下可能刚建完文件还没写完 PID：稍等再读一次，仍读不到按陈旧锁处理
+                import time
+                time.sleep(0.15)
+                pid = self._read_pid()
+            if pid is not None and _pid_alive(pid):
+                raise MigrationError(
+                    f"另一个迁移进程（PID {pid}）正在运行（锁文件 {LOCK_REL}）；"
+                    "确认没有进程后可删除该文件再试"
+                )
+            print(f"[migrate] 发现陈旧迁移锁（PID {pid if pid is not None else '?'} 已退出），自动回收")
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
+        raise MigrationError(f"抢不到迁移锁 {LOCK_REL}，稍后再试")
 
     def __exit__(self, exc_type, exc, tb):
         if self.acquired:
@@ -273,18 +335,25 @@ def run(root: Path, *, db_path: Path | None = None, dry_run: bool = False,
             except ValueError:
                 print(f"[migrate] 已备份配置与数据库 -> {dest}")
 
-        for m in pending:
-            print(f"[migrate] 执行 {m.id}：{m.description}")
-            ctx = Context(root, db, dry_run=False)
-            m.apply(ctx)
-            ctx.flush()
-            applied[m.id] = {
-                "applied_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "checksum": m.checksum,
-            }
-            ledger["applied"] = applied
-            save_ledger(root, ledger)
-            result["applied"].append(m.id)
+        new_records: dict[str, dict] = {}
+        try:
+            for m in pending:
+                print(f"[migrate] 执行 {m.id}：{m.description}")
+                ctx = Context(root, db, dry_run=False)
+                m.apply(ctx)
+                ctx.flush()
+                new_records[m.id] = {
+                    "applied_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "checksum": m.checksum,
+                }
+                result["applied"].append(m.id)
+        except Exception:
+            # 台账是整批事务口径：中途失败不落任何一项，下次重跑（迁移均幂等）
+            raise
+        # 全部成功后一次性写台账：不会留下「前几项已记账、后一项失败」的半截状态
+        applied.update(new_records)
+        ledger["applied"] = applied
+        save_ledger(root, ledger)
 
         if all(m.id in applied for m in migrations) and db.is_file():
             _set_user_version(db)

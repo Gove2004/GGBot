@@ -72,6 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp = msub.add_parser("reindex", help="按当前嵌入模型重嵌全部记忆向量（换模型/换维度后用）")
     sp.add_argument("--yes", action="store_true")
 
+    sp = msub.add_parser("queue", help="查看记忆整理队列（待处理/失败计数与最近失败任务）")
+    sp.add_argument("--limit", type=int, default=20)
+
+    sp = msub.add_parser("retry-failed", help="把失败到终态的记忆任务重置为待处理（重放）")
+    sp.add_argument("--yes", action="store_true")
+
     sch = sub.add_parser("schedule", help="日程管理：查看 / 改 / 取消 / 清理历史")
     ssub = sch.add_subparsers(dest="schedule_cmd", required=True)
 

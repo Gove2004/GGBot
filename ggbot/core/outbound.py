@@ -112,7 +112,8 @@ class Outbound:
                         len(segments), max_segments, len(merged), extra=extra)
             segments = segments[:tail_from] + ["\n".join(merged)]
         for i, seg in enumerate(segments):
-            wire = self._apply_mentions(seg, ctx) if is_group else seg
+            # @昵称 解析要查库：整段丢到线程里一次性算完，别在事件循环上按人查
+            wire = await asyncio.to_thread(self._apply_mentions, seg, ctx) if is_group else seg
             via = await self._send_one(ctx, seg, wire, reference, extra)
             ctx["msg_seq"] = int(ctx.get("msg_seq") or 1) + 1
             if via == "passive":
@@ -123,10 +124,11 @@ class Outbound:
                 # 主动消息按「条」记账：一轮拆成几段就是几条，按轮记会低估、
                 # 连发几轮就撞平台每分钟上限
                 self.outbox.gate.note(sid)
-            note_sent(ctx)
             logger.info("发送: %s", clip(seg, 200), extra=extra)
             if sid:
                 await asyncio.to_thread(self.storage.add_message, sid, "assistant", "bot", seg)
+            # 入库成功后才记「这一轮说过话」：add_message / on_sent 失败时这轮按失败落账，不冒充已答
+            note_sent(ctx)
             if gap and i < len(segments) - 1:
                 await asyncio.sleep(gap)
         # 送达与否只看有没有异常/降级行（同一信息只打一行），成功不再补确认行
@@ -211,9 +213,15 @@ class Outbound:
         if self.storage is None:
             return content
         sid = ctx.get("session_id")
+        # 同一段里重复 @同一个人只查一次库；整段替换仍在一次 to_thread 里完成
+        cache: dict[tuple[str, str], str] = {}
+        for m in AT_NAME_RE.finditer(content):
+            key = (m.group("name"), m.group("tag") or "")
+            if key not in cache:
+                cache[key] = self.storage.find_sender_openid(key[0], sid, m.group("tag")) or ""
 
         def repl(m: re.Match) -> str:
-            openid = self.storage.find_sender_openid(m.group("name"), sid, m.group("tag"))
+            openid = cache.get((m.group("name"), m.group("tag") or ""), "")
             # 查不到（退群、短 id 对不上、同名歧义）时只回退昵称，不能把
             # #4位id 原样漏进正文——那是内部身份，不是用户可见的文本。
             return f'<qqbot-at-user id="{openid}" />' if openid else f"@{m.group('name')}"

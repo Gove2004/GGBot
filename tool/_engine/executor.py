@@ -25,6 +25,73 @@ def _actor_label(actor: dict) -> str:
 ARG_TOTAL_LIMIT = 200
 ARG_VALUE_LIMIT = 120
 
+_JSON_TYPES = {
+    "string": (str,),
+    "integer": (int,),
+    "number": (int, float),
+    "boolean": (bool,),
+    "array": (list,),
+    "object": (dict,),
+}
+
+
+def _type_ok(value, expected: str) -> bool:
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    py = _JSON_TYPES.get(expected)
+    return True if py is None else isinstance(value, py)
+
+
+def _validate_value(path: str, value, schema: dict) -> str:
+    """按工具声明的 JSON Schema 子集校验值：type / enum / array items / object properties。"""
+    if not isinstance(schema, dict):
+        return ""
+    if value is None:
+        return ""
+    expected = str(schema.get("type") or "")
+    if expected and not _type_ok(value, expected):
+        return f"{path} 需要 {expected}，收到 {type(value).__name__}"
+    enum = schema.get("enum")
+    if isinstance(enum, list) and value not in enum:
+        return f"{path} 只能是 {' / '.join(map(str, enum))}"
+    if expected == "array" and isinstance(value, list) and isinstance(schema.get("items"), dict):
+        item_schema = schema["items"]
+        for i, item in enumerate(value):
+            err = _validate_value(f"{path}[{i}]", item, item_schema)
+            if err:
+                return err
+    if expected == "object" and isinstance(value, dict) and isinstance(schema.get("properties"), dict):
+        for k, sub in schema["properties"].items():
+            if k in value:
+                err = _validate_value(f"{path}.{k}", value[k], sub)
+                if err:
+                    return err
+    return ""
+
+
+def _validate_args(schema: dict, args) -> str:
+    """工具调用参数的形状/类型校验：先挡下非对象、必填缺失与类型不符，别留给工具内部炸。"""
+    if not isinstance(args, dict):
+        return f"工具参数必须是对象，收到 {type(args).__name__}"
+    if not isinstance(schema, dict):
+        return ""
+    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    for key in schema.get("required") or []:
+        if key not in args or args.get(key) is None:
+            return f"缺少必填参数 {key}"
+    for key, value in args.items():
+        sub = props.get(key)
+        if sub is None:
+            continue
+        err = _validate_value(key, value, sub)
+        if err:
+            return err
+    return ""
+
 
 def _args_brief(args: dict) -> str:
     """工具参数一行展示：k=v 逗号分隔，长值与总长度截断（含密钥的参数不应出现在 schema 里）。"""
@@ -103,6 +170,10 @@ class ToolExecutor:
             logger.warning("工具 %s 拒绝: 需要 %s，当前 %s(L%d)", name, need_label,
                            _actor_label(actor), level, extra={"session": sid})
             return {"ok": False, "error": f"权限不足：{name} 需要 {need_label}，当前 L{level}"}
+        bad = _validate_args(getattr(tool, "parameters", {}) or {}, args)
+        if bad:
+            logger.warning("工具 %s 参数不合法: %s", name, bad, extra={"session": sid})
+            return {"ok": False, "error": f"参数不合法：{bad}"}
         brief = _args_brief(args)
         call = f"工具 {name}（admin={_actor_label(actor)}(L{level})"
         call += f", {brief}）" if brief else "）"

@@ -57,6 +57,8 @@ function guarded(name, fn) {
       const next = state.pending[name];
       if (next) {
         delete state.pending[name];
+        // 页面请求排队期间已经切走：不再替旧页面拉数据
+        if (name.startsWith("page:") && state.page !== name.slice(5)) return;
         return guarded(name, next);
       }
     });

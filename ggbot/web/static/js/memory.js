@@ -19,6 +19,8 @@ function memHead(total, isSearch) {
     : `共 ${total == null ? state.memItems.length : total} 条`];
   if (Number(q.pending) > 0) parts.push(`整理队列 ${Number(q.pending)} 条`);
   if (Number(q.failed) > 0) parts.push(`失败 ${Number(q.failed)} 条`);
+  const retryBtn = qs("#mem-retry");
+  if (retryBtn) retryBtn.classList.toggle("hidden", !(Number(q.failed) > 0));
   if (q.last_at) {
     const t = new Date(Number(q.last_at) * 1000).toLocaleTimeString("zh-CN", { hour12: false });
     parts.push(`上次处理 ${t}`);
@@ -70,6 +72,7 @@ async function loadMoreMemories() {
       offset: String(state.memOffset || state.memItems.length || 0),
     });
     const d = await api(`/api/page/memory?${params}`);
+    if (state.page !== "memory") return;  // 已切走页面：过期分页响应不写回
     const page = (d.memories && d.memories.items) || [];
     if (!page.length) return;
     state.memOffset = (state.memOffset || 0) + page.length;
@@ -153,6 +156,20 @@ async function openMemoryMergeSimilar() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+async function retryFailedMemories() {
+  const n = Number((state.memQueue || {}).failed) || 0;
+  if (!n) { toast("没有失败任务需要重放", "info"); return; }
+  const ok = await confirmAction("重试失败任务",
+    `将把 ${n} 条失败的记忆任务重置为待处理，后台每分钟最多重放一条。`, "重试");
+  if (!ok) return;
+  try {
+    const r = await api("/api/memories/retry-failed", { method: "POST" });
+    toast(`已重放 ${Number(r.retried) || 0} 条失败任务`, "success");
+    if (state.page === "memory") reloadPage("memory");
+    refreshShell();
+  } catch (err) { toast(err.message, "error"); }
 }
 
 async function saveMemoryMergeSimilar() {

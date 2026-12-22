@@ -264,7 +264,7 @@ async function clearSession(sid) {
   try {
     const r = await api(`/api/sessions/${encodeURIComponent(sid)}/context`, { method: "DELETE" });
     toast(`已清空 ${r.messages || 0} 条消息`, "success");
-    await reloadPage("sessions");
+    if (state.page === "sessions") await reloadPage("sessions");
     refreshShell();
   } catch (err) { toast(err.message, "error"); }
 }
@@ -279,7 +279,7 @@ async function deleteSession(sid) {
     const r = await api(`/api/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
     toast(`已删除会话：${r.messages || 0} 条消息 · ${r.schedules || 0} 条日程`, "success");
     state.selectedSession = null;
-    await reloadPage("sessions");
+    if (state.page === "sessions") await reloadPage("sessions");
     refreshShell();
   } catch (err) { toast(err.message, "error"); }
 }

@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -59,7 +60,8 @@ def test_registry_order():
     check("registry_order", ids == ["0001_config_limits", "0002_memory_identity",
                                     "0003_tool_dirs", "0004_remove_pricing",
                                     "0005_memory_queue", "0006_memory_session_scope",
-                                    "0007_remove_life_plan", "0008_memory_permanent"], ids)
+                                    "0007_remove_life_plan", "0008_memory_permanent",
+                                    "0009_messages_msg_id_unique"], ids)
     check("registry_has_desc", all(m.description for m in runner.discover()))
 
 
@@ -101,7 +103,7 @@ def test_dry_run_and_full(tmp: Path):
     with redirect_stdout(buf):
         res = runner.run(root, dry_run=True)
     out = buf.getvalue()
-    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 8, res)
+    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 9, res)
     check("dry_run_output", "proactive_per_minute 6 -> 20" in out and "[dry-run]" in out)
     check("dry_run_no_write", json.loads(cfg_path.read_text(encoding="utf-8"))
           ["behavior"]["presence"]["proactive_per_minute"] == 6)
@@ -116,7 +118,8 @@ def test_dry_run_and_full(tmp: Path):
     check("full_applied", res["applied"] == ["0001_config_limits", "0002_memory_identity",
                                              "0003_tool_dirs", "0004_remove_pricing",
                                              "0005_memory_queue", "0006_memory_session_scope",
-                                             "0007_remove_life_plan", "0008_memory_permanent"], res)
+                                             "0007_remove_life_plan", "0008_memory_permanent",
+                                    "0009_messages_msg_id_unique"], res)
     check("backup_copied", res["backup"] and (Path(res["backup"]) / "db" / "config.json").is_file()
           and (Path(res["backup"]) / "db" / "ggbot.db").is_file()
           and (Path(res["backup"]) / "tool" / "schedule" / "config.json").is_file(), res["backup"])
@@ -162,7 +165,8 @@ def test_dry_run_and_full(tmp: Path):
     check("ledger_recorded", sorted(ledger["applied"]) ==
           ["0001_config_limits", "0002_memory_identity", "0003_tool_dirs",
            "0004_remove_pricing", "0005_memory_queue", "0006_memory_session_scope",
-           "0007_remove_life_plan", "0008_memory_permanent"]
+           "0007_remove_life_plan", "0008_memory_permanent",
+           "0009_messages_msg_id_unique"]
           and all(v.get("checksum") for v in ledger["applied"].values()), ledger)
     buf = io.StringIO()
     with redirect_stdout(buf):
@@ -190,17 +194,33 @@ def test_lock_and_status(tmp: Path):
         "behavior": {"presence": {"proactive_per_minute": 6}}}, ensure_ascii=False),
         encoding="utf-8")
     lock = root / "db" / ".migrate.lock"
+    # 陈旧锁（PID 已退出）：自动回收并继续迁移
     lock.write_text("99999", encoding="utf-8")
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        r_stale = runner.run(root)
+    check("stale_lock_reclaimed", "陈旧迁移锁" in buf.getvalue() and len(r_stale["applied"]) == 9,
+          buf.getvalue())
+    check("stale_lock_removed", not lock.exists())
+    check("stale_lock_config_applied",
+          json.loads((root / "db" / "config.json").read_text(encoding="utf-8"))
+          ["behavior"]["presence"]["proactive_per_minute"] == 20)
+    # 活着的进程持锁：有待执行迁移时必须拦住（没有 pending 时 run 直接返回，不碰锁）
+    live_root = tmp / "locked_live"
+    (live_root / "db").mkdir(parents=True)
+    live_lock = live_root / "db" / ".migrate.lock"
+    live_lock.write_text(str(os.getpid()), encoding="utf-8")
     try:
-        runner.run(root)
+        runner.run(live_root)
         check("lock_blocks", False, "应抛出 MigrationError")
     except MigrationError as exc:
         check("lock_blocks", "另一个迁移进程" in str(exc), str(exc))
-    check("lock_leaves_config", json.loads((root / "db" / "config.json").read_text(encoding="utf-8"))
-          ["behavior"]["presence"]["proactive_per_minute"] == 6)
-    lock.unlink()
+    check("live_lock_kept", live_lock.exists())
+    live_lock.unlink()
+    plain = tmp / "status_root"
+    (plain / "db").mkdir(parents=True)
     r = subprocess.run([sys.executable, str(ROOT / "deploy" / "migrate.py"), "status",
-                        "--root", str(root)], capture_output=True, text=True, encoding="utf-8")
+                        "--root", str(plain)], capture_output=True, text=True, encoding="utf-8")
     check("status_cli", r.returncode == 0 and "[ ] 0001_config_limits" in r.stdout, r.stdout)
 
 

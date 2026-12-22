@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime, timedelta
 
 from ggbot.core.storage_meta import (
     MEMORY_SCOPE_GLOBAL, MEMORY_SCOPES, _memory_filter, _now, subject_key,
@@ -184,6 +185,52 @@ class MemoryDAO:
                     "UPDATE memory_jobs SET status=?, attempts=?, error=?, updated_at=? WHERE id=?",
                     (status, attempts, error, _now(), job_id),
                 )
+            if status != "pending":
+                self._prune_terminal_locked(c)
+
+    TERMINAL_JOB_STATUSES = ("done", "skipped", "failed")
+
+    def _prune_terminal_locked(self, c, keep: int = 200, days: int = 7) -> int:
+        """终态任务只留最近 keep 条、最近 days 天：队列是流水，不是要长期攒的账。"""
+        cutoff = (datetime.now() - timedelta(days=max(1, int(days)))).strftime(
+            "%Y-%m-%d %H:%M:%S")
+        marks = ",".join("?" for _ in self.TERMINAL_JOB_STATUSES)
+        cur = c.execute(
+            f"DELETE FROM memory_jobs WHERE status IN ({marks}) AND ("
+            f"  updated_at < ? OR id NOT IN ("
+            f"    SELECT id FROM memory_jobs WHERE status IN ({marks}) "
+            f"    ORDER BY updated_at DESC, id DESC LIMIT ?))",
+            (*self.TERMINAL_JOB_STATUSES, cutoff, *self.TERMINAL_JOB_STATUSES, max(1, int(keep))),
+        )
+        return int(cur.rowcount or 0)
+
+    def prune_terminal_memory_jobs(self, keep: int = 200, days: int = 7) -> int:
+        with self._lock, self._conn() as c:
+            return self._prune_terminal_locked(c, keep, days)
+
+    def list_memory_jobs(self, status: str | None = None, limit: int = 50) -> list[dict]:
+        limit = max(1, min(int(limit), 500))
+        with self._lock, self._conn() as c:
+            if status:
+                rows = c.execute(
+                    "SELECT * FROM memory_jobs WHERE status=? ORDER BY id DESC LIMIT ?",
+                    (status, limit),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM memory_jobs ORDER BY id DESC LIMIT ?", (limit,)
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def retry_failed_memory_jobs(self) -> int:
+        """把失败到终态的任务重置为待处理（attempts 清零），返回重放条数。"""
+        with self._lock, self._conn() as c:
+            cur = c.execute(
+                "UPDATE memory_jobs SET status='pending', attempts=0, error=NULL, updated_at=? "
+                "WHERE status='failed'",
+                (_now(),),
+            )
+            return int(cur.rowcount or 0)
 
     def memory_job_stats(self) -> dict:
         counts = {"pending": 0, "done": 0, "skipped": 0, "failed": 0}
