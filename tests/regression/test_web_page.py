@@ -173,7 +173,7 @@ presence.context = ContextBuilder(
 
 ctx = client.get("/api/page/context").json()["context"]
 assert set(ctx) == {"ts", "session_id", "session", "system_prompt", "messages", "tools",
-                    "life", "base_len", "tokens", "history_limit", "history_count",
+                    "base_len", "tokens", "history_limit", "history_count",
                     "pending_count", "waiting_total", "budget_tokens",
                     "token_parts", "memory_hits"}, ctx.keys()
 assert ctx["session_id"] == SID_B and ctx["pending_count"] == 1 and ctx["waiting_total"] == 1, ctx
@@ -197,10 +197,6 @@ assert "cherry private" not in json.dumps(ctx_a["messages"], ensure_ascii=False)
 ctx_page = client.get("/api/page/context").json()
 assert "sessions" in ctx_page and {SID_A, SID_B} <= {s["id"] for s in ctx_page["sessions"]}, ctx_page.keys()
 assert all(s["id"] not in ("global:timeline", "system:0000") for s in ctx_page["sessions"])
-presence.context.life_snapshot = lambda: (None, "【当前状态】今天下午写代码")
-ctx_life = client.get("/api/page/context").json()["context"]
-assert ctx_life["life"] == "【当前状态】今天下午写代码" and "今天下午写代码" in ctx_life["messages"][-1]["content"]
-presence.context.life_snapshot = lambda: (None, "")
 presence.executor = None
 
 # 会话页只列真实会话：系统与全局都不出现在列表里

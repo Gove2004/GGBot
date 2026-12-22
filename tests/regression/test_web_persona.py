@@ -125,7 +125,7 @@ check("builtin_untouched", cfg.llm.get("system_prompt") == "")
 
 # 8. 内置提示词库：人设之外的功能提示词全文都在快照里，文案与 prompts 层同源
 from ggbot.prompts import (  # noqa: E402
-    DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, LIFE_STATE_PREFIX, MERGE_SYSTEM,
+    DEFAULT_VISION_PROMPT, EXTRACT_SYSTEM, MERGE_SYSTEM,
     NEW_MESSAGE_PREFIX, PLACEHOLDER_HINT, RECONCILE_SYSTEM, SCHEDULE_BLOCK,
 )
 page = client.get("/api/page/persona", headers=hdr).json()
@@ -134,7 +134,6 @@ texts = "\n".join(it["text"] for g in lib for it in g["items"])
 for name, frag in (("extract", EXTRACT_SYSTEM), ("reconcile", RECONCILE_SYSTEM),
                    ("merge", MERGE_SYSTEM), ("schedule", SCHEDULE_BLOCK.strip()),
                    ("new_message", NEW_MESSAGE_PREFIX.strip()),
-                   ("life_state", LIFE_STATE_PREFIX.strip()),
                    ("placeholder", PLACEHOLDER_HINT),
                    ("vision", DEFAULT_VISION_PROMPT)):
     check(f"lib_has_{name}", frag in texts)

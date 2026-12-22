@@ -1,4 +1,4 @@
-"""v5.4：提示词瘦身、三段式历史（不注入时间）、预写日记、上线窗口。"""
+"""v5.4：提示词瘦身、三段式历史（不注入时间）、上线窗口。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ggbot.core.presence import day_script  # noqa: E402
 from ggbot.core.presence.context import ContextBuilder  # noqa: E402
 from ggbot.prompts.identity import SYSTEM_TEMPLATE  # noqa: E402
 from ggbot.core.storage import REPLY_ANSWERED, Storage  # noqa: E402
@@ -36,13 +35,11 @@ def test_prompt_and_tools() -> None:
     (audio / "config.json").write_text(json.dumps({
         "enabled": True, "api_key": "test-key", "reference_voice_path": "voice_ref.wav",
     }), encoding="utf-8")
-    cfg = SimpleNamespace(temp_dir=root / "temp", tool_dir=root / "tool",
-                          life={"enabled": True})
+    cfg = SimpleNamespace(temp_dir=root / "temp", tool_dir=root / "tool")
     reg = ToolRegistry(ToolRuntime(cfg, st, None, None))
     visible = {t.name: t for t in reg.dispatched()}
     assert not (AI_HIDDEN & set(visible)), AI_HIDDEN & set(visible)
     assert "send_voice" in visible and "kv_set" in visible
-    assert "diary_at" in visible and "diary_write" in visible
     for name, tool in visible.items():
         assert len(tool.description) <= 40, (name, tool.description)
     st.close()
@@ -59,12 +56,11 @@ async def _pipe_context() -> None:
     st.add_message(sid, "user", "u2", "新消息", msg_id="b", ts="2026-12-01 00:01:00",
                    sender_name="小红")
     st.finish_backlog(["a", "b"], REPLY_ANSWERED)
-    day_script.ensure_day(st, day_script.today())
     cfg = SimpleNamespace(
         context={"max_history_messages": 10, "token_budget": 10000,
                  "archive_batch_messages": 0, "archive_enabled": False,
                  "archive_enabled": True},
-        life={"enabled": True}, llm={})
+        llm={})
     ctx = ContextBuilder(cfg, st, StubLLM())
     asm = await ctx.assemble(sid, [{
         "sender": "u2", "sender_name": "小红", "content": "在吗",
@@ -77,53 +73,6 @@ async def _pipe_context() -> None:
     # 自己的历史回复不带输入格式：否则模型会把 `会话|用户|` 当成输出格式照抄
     assistant = [m for m in asm.messages if m["role"] == "assistant"]
     assert assistant and assistant[-1]["content"] == "旧回答", assistant
-    assert "系统#0000|日程状态|" in text, text
-    # 日记是每轮会变的动态状态，拼在最后一条 user 里（稳定历史在前，缓存前缀才不会被截断）
-    assert text.index("系统#0000|日程状态|") > text.index("旧消息"), text
-    assert "系统#0000|日程状态|" in asm.messages[-1]["content"], asm.messages[-1]
-    # 同一条日程要落进系统会话，重复组装不能重复记录
-    sys_msgs = st.get_recent_messages(SYSTEM_SESSION_ID, 10)
-    assert len(sys_msgs) == 1, sys_msgs
-    assert sys_msgs[0]["sender_name"] == "日程状态", sys_msgs[0]
-    await ctx.assemble(sid, [{
-        "sender": "u2", "sender_name": "小红", "content": "在吗",
-        "session_id": sid, "ts": "2026-12-01 00:02:00",
-    }], overflow=0)
-    assert len(st.get_recent_messages(SYSTEM_SESSION_ID, 10)) == 1, "同一块只记一次"
-    st.close()
-    shutil.rmtree(root, ignore_errors=True)
-
-
-def test_diary_write_and_query() -> None:
-    root = Path(tempfile.mkdtemp())
-    st = Storage(root / "t.db")
-    day = "2026-12-02"
-    row = day_script.ensure_day(st, day)
-    assert day_script.validate(row["blocks"]) is None
-    out = day_script.write(st, day, "15:10", "15:30", "喝了杯奶茶")
-    assert out["ok"], out
-    got = day_script.at(st, day, "15:20")
-    assert got["block"]["event"] == "喝了杯奶茶", got
-    assert day_script.validate(day_script._read_day_blocks(st, day)) is None
-    assert day_script.write(st, day, "16:00", "16:10", "又写了一块")["ok"]
-    # 写日记不设次数/块数上限：连续写 30 块也全部成功
-    for i in range(30):
-        minute = 8 * 60 + i * 2
-        start, end = f"{minute // 60:02d}:{minute % 60:02d}", f"{(minute + 1) // 60:02d}:{(minute + 1) % 60:02d}"
-        assert day_script.write(st, day, start, end, f"第 {i} 块")["ok"]
-    assert len(day_script._read_day_blocks(st, day)) > 24
-    # 生成新一天不读记忆：梦里、走神、夜里都不沾记忆内容，也不调用记忆列表
-    class _NoSeedStore:
-        def list_memories(self, *a, **kw):
-            raise AssertionError("日记生成不该读记忆")
-    blocks = day_script.generate(day)
-    assert day_script.validate(blocks) is None
-    events = " ".join(b["event"] for b in blocks)
-    assert "梦到" not in events and "走神" not in events and "脑子里冒出" not in events, blocks
-    seeded = day_script.ensure_day(_NoSeedStore(), "2026-12-03")
-    assert day_script.validate(seeded["blocks"]) is None and "writes" not in seeded, seeded
-    regen = day_script.regenerate(st, day)
-    assert day_script.validate(regen["blocks"]) is None and "writes" not in regen, regen
     st.close()
     shutil.rmtree(root, ignore_errors=True)
 
@@ -184,7 +133,6 @@ async def _window() -> None:
 def main() -> None:
     test_prompt_and_tools()
     asyncio.run(_pipe_context())
-    test_diary_write_and_query()
     asyncio.run(_window())
     print("ALL PASS test_v54_features")
 

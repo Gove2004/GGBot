@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory() as td:
     check("迁移日程间隔与在飞条数", sched["min_interval_sec"] == 60 and sched["max_pending"] == 50)
     check("迁移清掉废弃键", "max_self_per_day" not in sched and "max_wake_per_day" not in sched
           and "max_per_subject" not in cfg["memory"]
-          and "max_writes_per_day" not in cfg["life"]
+          and "life" not in cfg
           and "message_format" not in cfg["models"]["chat"]["context"]
           and cfg["models"]["chat"]["context"]["max_history_messages"] == 1024)
     check("迁移移除记忆上限配置", "max_memories" not in cfg["memory"]

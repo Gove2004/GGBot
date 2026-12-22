@@ -57,8 +57,7 @@ assert not missing, f"白名单路径不在 config.example.json: {missing}"
 print(f"[PASS] {len(allowed)} 个白名单路径都在模板里")
 
 # 2) 可编辑 section 下的模板键 ⊆ 白名单
-# 直接取“前两段”会把 life.enabled 当成前缀 key，模板新增 life.foo 时反而漏检；
-# 这里按 section 枚举，vision / life 是整段可编辑（凭据除外）。
+# 按 section 枚举，vision 的行为字段整段可编辑（凭据除外）。
 EDITABLE_SECTIONS = {
     "models.chat.request", "models.chat.context",
     "behavior.presence", "behavior.reply", "behavior.backlog",
@@ -74,8 +73,6 @@ def editable(path: str) -> bool:
     parts = path.split(".")
     if path in VISION_BEHAVIOR:
         return True
-    if parts[0] == "life":
-        return True
     if ".".join(parts[:2]) in EDITABLE_SECTIONS:
         return True
     return ".".join(parts[:3]) in EDITABLE_SECTIONS
@@ -85,7 +82,7 @@ covered = {p for p in template if editable(p)}
 missing = sorted(covered - allowed)
 assert not missing, f"模板里有、白名单里没有的可编辑键: {missing}"
 # 反例：新增两段式键必须被覆盖，凭据/非可编辑段不能被误伤
-assert editable("life.new_field") and editable("models.vision.prompt")
+assert editable("models.vision.prompt")
 assert not editable("models.vision.new_field") and not editable("models.vision.api_key")
 assert not editable("models.chat.base_url") and not editable("models.aux.model")
 print(f"[PASS] 模板可编辑键 {len(covered)} 个都在白名单里")

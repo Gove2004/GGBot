@@ -32,14 +32,14 @@ def test_schema_and_add():
         assert name in cols, name
 
     rid = storage.add_schedule(
-        kind="plan", source="ai", origin="ai_nightly", content="8点-10点, 晨起跑步",
+        kind="task", source="user", origin="user", content="晨起跑步提醒",
         start_ts=NOW, end_ts=NOW + 7200, due_ts=NOW, scope="global",
         visibility="public",
     )
     row = storage.get_schedule(rid)
-    assert row["kind"] == "plan" and row["source"] == "ai", row
-    assert row["origin"] == "ai_nightly", row
-    assert row["content"] == "8点-10点, 晨起跑步", row
+    assert row["kind"] == "task" and row["source"] == "user", row
+    assert row["origin"] == "user", row
+    assert row["content"] == "晨起跑步提醒", row
     assert row["wake"] == 0 and row["status"] == "pending", row
     assert row["start_ts"] == NOW and row["end_ts"] == NOW + 7200, row
     assert row["due_ts"] == NOW, row
@@ -150,7 +150,7 @@ def test_fail_and_cancel():
 def test_list_and_count():
     tag = "筛选专用"
     a = storage.add_schedule(
-        kind="plan", source="ai", origin="ai_nightly", content=tag + " 上午",
+        kind="plan", source="user", origin="user", content=tag + " 上午",
         start_ts=NOW + 1000, due_ts=NOW + 1000, scope="global",
     )
     b = storage.add_schedule(

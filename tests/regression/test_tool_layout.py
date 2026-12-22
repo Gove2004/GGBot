@@ -34,7 +34,6 @@ assert by_cat == {
     "memory": ["memory_add", "memory_search"],
     "media": ["send_voice"],
     "emoji": ["list_emoji", "save_emoji", "send_emoji"],
-    "life": ["diary_at", "diary_write"],
     "schedule": ["schedule_add", "schedule_del", "schedule_list", "schedule_self"],
     "kvdb": ["kv_del", "kv_get", "kv_list", "kv_set"],
     "web": ["fetch", "search", "time"],

@@ -37,7 +37,7 @@ def test_defaults_fill(tmp: Path):
     assert set(cfg.llm) >= {"provider", "base_url", "api_key", "model",
                             "system_prompt", "request", "context"}
     assert "message_format" not in cfg.context, cfg.context
-    assert "max_writes_per_day" not in cfg.life
+    assert "life" not in saved, "预写生活配置段已移除，不再回填"
     print("[PASS] missing keys backfilled to current shape")
 
 

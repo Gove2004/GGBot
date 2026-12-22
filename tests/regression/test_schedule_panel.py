@@ -1,4 +1,4 @@
-"""阶段 4：日程页把今天的时间线并进任务页，系统会话能回看日程记录。"""
+"""日程页：默认「全部」视图含历史任务；到点记录落系统会话但系统会话不进会话页。"""
 
 import atexit
 import gc
@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.stdout.reconfigure(encoding="utf-8")
 
-from ggbot.core.presence import day_script  # noqa: E402
 from ggbot.core.storage import Storage  # noqa: E402
 from ggbot.util.session import SYSTEM_SESSION_ID  # noqa: E402
 from ggbot.web import server  # noqa: E402
@@ -69,8 +68,6 @@ class Cfg:
 def main() -> None:
     cfg = Cfg()
     st = cfg.storage
-    day = day_script.today()
-    day_script.ensure_day(st, day)
     # 旧 Task 迁过来后是 done；默认「全部」视图必须能看到它，不能只显示在排
     st.add_schedule("task", "user", "已经跑完的旧任务", int(time.time()) - 120,
                     session_id="group:old", owner="old-user", owner_name="旧用户",
@@ -79,19 +76,14 @@ def main() -> None:
     assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 
     body = client.get("/api/page/schedule").json()["schedules"]
-    assert body["day"] == day, body.get("day")
+    assert "timeline" not in body and "day" not in body, "预写生活时间线已移除"
     assert any(r["content"] == "已经跑完的旧任务" for r in body["items"]), \
         "默认视图应包含历史 Task"
-    tl = body["timeline"]
-    assert tl, "日程页没有今天的时间线"
-    assert len(tl) == len(st.list_day_plans(*day_script._day_bounds(day))), tl
-    assert all(t["origin"] == "ai_nightly" for t in tl), tl
-    assert all(t["start"] and t["end"] and t["event"] for t in tl), tl
-    assert any(t["now"] for t in tl), "24 小时覆盖里总有一块是此刻"
 
     # 到点记录仍落系统会话，但系统会话不再出现在会话页列表里
-    first = st.list_day_plans(*day_script._day_bounds(day))[0]
-    Schedules(FakeRT(st))._record(first)
+    rid = st.add_schedule("task", "user", "到点提醒", int(time.time()) - 60,
+                          session_id="group:old", owner="old-user", origin="user")
+    Schedules(FakeRT(st))._record(st.get_schedule(rid))
     assert st.get_session(SYSTEM_SESSION_ID)["message_count"] >= 1
     sessions = client.get("/api/page/sessions").json()["sessions"]
     assert all(s["id"] != SYSTEM_SESSION_ID for s in sessions), "系统会话又被列进会话页了"
@@ -99,7 +91,7 @@ def main() -> None:
 
     # 侧栏与页面标题已合并为「日程」
     html = (ROOT / "ggbot" / "web" / "static" / "index.html").read_text(encoding="utf-8")
-    assert "<span>日程</span>" in html and "今天的时间线" in html
+    assert "<span>日程</span>" in html
     assert '<option value="all" selected>' in html, "日程页默认应看全部（含历史）"
     util = (ROOT / "ggbot" / "web" / "static" / "js" / "util.js").read_text(encoding="utf-8")
     assert 'schedule: "日程"' in util, "PAGE_META 没改成日程"

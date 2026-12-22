@@ -58,7 +58,8 @@ def test_registry_order():
     ids = [m.id for m in runner.discover()]
     check("registry_order", ids == ["0001_config_limits", "0002_memory_identity",
                                     "0003_tool_dirs", "0004_remove_pricing",
-                                    "0005_memory_queue", "0006_memory_session_scope"], ids)
+                                    "0005_memory_queue", "0006_memory_session_scope",
+                                    "0007_remove_life_plan"], ids)
     check("registry_has_desc", all(m.description for m in runner.discover()))
 
 
@@ -100,7 +101,7 @@ def test_dry_run_and_full(tmp: Path):
     with redirect_stdout(buf):
         res = runner.run(root, dry_run=True)
     out = buf.getvalue()
-    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 6, res)
+    check("dry_run_result", res["dry_run"] and len(res["pending"]) == 7, res)
     check("dry_run_output", "proactive_per_minute 6 -> 20" in out and "[dry-run]" in out)
     check("dry_run_no_write", json.loads(cfg_path.read_text(encoding="utf-8"))
           ["behavior"]["presence"]["proactive_per_minute"] == 6)
@@ -114,14 +115,15 @@ def test_dry_run_and_full(tmp: Path):
     out = buf.getvalue()
     check("full_applied", res["applied"] == ["0001_config_limits", "0002_memory_identity",
                                              "0003_tool_dirs", "0004_remove_pricing",
-                                             "0005_memory_queue", "0006_memory_session_scope"], res)
+                                             "0005_memory_queue", "0006_memory_session_scope",
+                                             "0007_remove_life_plan"], res)
     check("backup_copied", res["backup"] and (Path(res["backup"]) / "db" / "config.json").is_file()
           and (Path(res["backup"]) / "db" / "ggbot.db").is_file()
           and (Path(res["backup"]) / "tool" / "schedule" / "config.json").is_file(), res["backup"])
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     check("config_aligned", cfg["behavior"]["presence"]["proactive_per_minute"] == 20
           and "message_format" not in cfg["models"]["chat"]["context"]
-          and "max_writes_per_day" not in cfg["life"]
+          and "life" not in cfg
           and "max_per_subject" not in cfg["memory"]
           and "max_memories" not in cfg["memory"]
           and "forget_after_days" not in cfg["memory"]
@@ -158,7 +160,8 @@ def test_dry_run_and_full(tmp: Path):
     ledger = runner.load_ledger(root)
     check("ledger_recorded", sorted(ledger["applied"]) ==
           ["0001_config_limits", "0002_memory_identity", "0003_tool_dirs",
-           "0004_remove_pricing", "0005_memory_queue", "0006_memory_session_scope"]
+           "0004_remove_pricing", "0005_memory_queue", "0006_memory_session_scope",
+           "0007_remove_life_plan"]
           and all(v.get("checksum") for v in ledger["applied"].values()), ledger)
     buf = io.StringIO()
     with redirect_stdout(buf):

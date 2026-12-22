@@ -109,7 +109,6 @@ def make_cfg(presence=None, **over):
         context=over.get("context", {"max_history_messages": 128, "token_budget": 128000,
                                      "archive_batch_messages": 0, "archive_enabled": False}),
         llm=over.get("llm", {}),
-        life=over.get("life", {"enabled": False}),
         temp_dir=Path("temp"),
         tool_dir=Path("tool"),
     )
