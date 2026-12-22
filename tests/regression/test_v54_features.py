@@ -67,8 +67,8 @@ async def _pipe_context() -> None:
         "session_id": sid, "ts": "2026-12-01 00:02:00",
     }], overflow=0)
     text = "\n".join(m["content"] for m in asm.messages)
-    assert "群聊#G|小红#u1|旧消息" in text, text
-    assert "群聊#G|小红#u2|新消息" in text, text
+    assert "小红|旧消息" in text, text
+    assert "小红|新消息" in text, text
     assert "23:59|" not in text and "00:01|" not in text, "消息前不再注入时间"
     # 自己的历史回复不带输入格式：否则模型会把 `会话|用户|` 当成输出格式照抄
     assistant = [m for m in asm.messages if m["role"] == "assistant"]

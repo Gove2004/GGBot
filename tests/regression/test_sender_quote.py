@@ -199,7 +199,7 @@ with tempfile.TemporaryDirectory() as td:
     check("mark_read_takes_waiting", st.mark_backlog_read(["mq2"]) == 1)
     st.close()
 
-# 6. 上下文格式：时间 + 昵称 + 稳定的 8 位 id（只认昵称就是「分不清人」的根源）
+# 6. 聊天历史只显示昵称（不带 #id）；归档提炼内部仍用 sender_label 锚定 subject
 msgs = [
     {"sender": MEMBER_OPENID, "sender_name": "小明", "content": "你好",
      "ts": "2026-11-30 00:14:00"},
@@ -209,10 +209,10 @@ msgs = [
      "ts": "2026-11-30 21:30:00"},
 ]
 text = fmt_user_messages(msgs)
-check("fmt_pipe_no_time", "系统#0000|小明#AAAA|你好" in text and "00:14" not in text, text)
-check("fmt_tagged", "小明#AAAA|你好" in text, text)
+check("fmt_pipe_no_time", "小明|你好" in text and "00:14" not in text, text)
+check("fmt_pipe_name", "小明|你好" in text and "#" not in text.split("|")[0], text)
 check("fmt_fallback", "CCCC|无昵称" in text, text)
-check("fmt_same_name_diff_id", "小明#DDDD|撞昵称的另一个人" in text, text)
+check("fmt_same_name_plain", "小明|撞昵称的另一个人" in text and "#" not in text, text)
 check("sender_label_fallback", sender_label(msgs[1]) == "CCCC")
 check("sender_label_tagged", sender_label(msgs[0]) == "小明#AAAA")
 # 归档提炼那一路不带标签：subject 要的是「谁」，不是「谁#id」

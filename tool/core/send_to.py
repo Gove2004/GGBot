@@ -33,8 +33,8 @@ class SendTo(Tool):
         "type": "object",
         "properties": {
             "to": {"type": "string",
-                   "description": "目标：成员昵称（可直接抄上下文里的「昵称#短id」，如 小明#5401）、"
-                                  "openid，或 group:<群openid> / c2c:<openid>"},
+                   "description": "目标：成员昵称（如 小明）、openid，或 group:<群openid> / c2c:<openid>；"
+                                  "同名多人时按返回的 openid 精确指定"},
             "text": {"type": "string", "description": "要送达的正文，一句话即可"},
         },
         "required": ["to", "text"],
@@ -66,8 +66,15 @@ class SendTo(Tool):
             target = self.rt.storage.find_sender_openid(to, None, None)
             scene = "c2c"
             if not target:
+                cands = self.rt.storage.sender_candidates(to)
+                if len(cands) > 1:
+                    listing = "；".join(
+                        f"{session_label(c['session_id']) if c['session_id'] else '未知会话'} "
+                        f"openid={c['openid']}" for c in cands[:6])
+                    return {"ok": False,
+                            "error": f"「{to}」有多个同名的人，用 openid 精确指定（c2c:<openid>）：{listing}"}
                 return {"ok": False,
-                        "error": f"找不到「{to}」：给上下文里的「昵称#短id」、openid，或 group:<群openid>；"
+                        "error": f"找不到「{to}」：给昵称、openid，或 group:<群openid>；"
                                  f"TA 得在某个群发过言才认识"}
         if not target:
             return {"ok": False, "error": "目标为空"}

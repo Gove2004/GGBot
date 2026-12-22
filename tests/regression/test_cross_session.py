@@ -174,7 +174,7 @@ async def main():
                                        "is_at": True, "passive_ok": True}],
                                   {"session_id": C})
     aware = [x for x in captured["messages"]
-             if x["role"] != "system" and "群聊#61AA|" in x["content"]]
+             if x["role"] != "system" and "群裡最近聊装修" in x["content"]]
     check("session_history_isolated", len(aware), 0)
     own = [x for x in captured["messages"] if "私聊问进度" in x["content"]]
     check("own_session_history_kept", len(own) >= 1, True)
@@ -201,12 +201,12 @@ async def main():
                    "actor": ctx["actor"], "msg_id": "m1"},
                   "[群聊#61AA] [我] [引用 在吗] 在的")
     check("tag_strip_keeps_quote", bot.calls[0]["content"], "在的")
-    # 句中照抄也剔除（两侧中文短句按新口径收成标点，不留空格）
+    # 句中照抄也剔除（剥离后多余空格收成一个，不再代码改写成逗号）
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",
                    "actor": ctx["actor"]},
                   "嗯 [群聊#61AA] [我] 我来了")
-    check("tag_strip_inline", bot.calls[0]["content"], "嗯，我来了")
+    check("tag_strip_inline", bot.calls[0]["content"], "嗯 我来了")
     # 发送者标签照抄也剥
     bot.calls.clear()
     await ob.send({"session_id": G, "target": "G1", "scene": "group",

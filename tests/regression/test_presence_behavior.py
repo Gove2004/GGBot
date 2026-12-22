@@ -107,8 +107,8 @@ async def main():
     tail = asm.messages[-1]["content"]
     assert "【相关记忆】" in tail, tail
     assert tail.index("【相关记忆】") < tail.index("你收到了一条新消息"), tail
-    assert "小星喜欢喝美式" in tail and "群聊#C|小星#u9|在吗" in tail, tail
-    assert asm.messages[1]["content"] == "群聊#C|小星#u9|旧消息", asm.messages[1]
+    assert "小星喜欢喝美式" in tail and "小星|在吗" in tail, tail
+    assert asm.messages[1]["content"] == "小星|旧消息", asm.messages[1]
     assert "00:14|" not in tail and "11-30" not in asm.messages[1]["content"]
     # 没有 memory 门面时不注入，上下文只有历史与本轮消息
     ctx_none = ContextBuilder(make_cfg({}), StoreStub(), StubLLM())

@@ -141,7 +141,7 @@ async def main():
     assert messages[0] == {"role": "system", "content": SYSTEM_TEMPLATE}, "首段必须是原样静态人设"
     assert "你收到了一条新消息" in messages[-1]["content"], messages[-1]
     assert "【相关记忆】" in messages[-1]["content"], "有记忆命中应自动注入尾巴"
-    assert "群聊#TEST|小明#u1|现在几点了 @你" in messages[-1]["content"], messages[-1]
+    assert "小明|现在几点了 @你" in messages[-1]["content"], messages[-1]
     assert all("{memory_digest}" not in m["content"] and "{tool_hints}" not in m["content"]
                for m in messages), "人设不再带占位符"
     body = messages[1:-1]
@@ -149,7 +149,7 @@ async def main():
     assert body[-1] == {"role": "assistant",
                         "content": "第79轮回答：" + "好" * 40}, body[-1]
     assert body[0]["role"] == "user" and body[0]["content"].startswith(
-        "群聊#TEST|小明#u1|第16轮问题"), body[0]
+        "小明|第16轮问题"), body[0]
     assert "更早的对话摘要" not in json_dumps(messages), "请求里不再有摘要段"
     assert all(m["role"] != "system" for m in messages[1:]), "记忆拼进本轮 user，不另起 system 段"
     assert len(mem.queries) == 1 and mem.queries[0][0] == "现在几点了", "组装上下文按本轮内容检索一次"
@@ -188,7 +188,7 @@ async def main():
     assert other[0]["content"] == SYSTEM_TEMPLATE, "人设段不含任何每轮变量"
     assert "你收到了一条新消息" in other[-1]["content"]
     joined = json_dumps(other[1:-1])
-    assert "私聊#U2|" in joined and "群聊#TEST|" not in joined, "历史按会话隔离，别群标签不进"
+    assert "私聊历史" in joined and "第16轮问题" not in joined, "历史按会话隔离，别群内容不进"
     assert "其它会话最近动态" not in joined, "摘要注入已去掉"
     print("[PASS] cache_prefix_stable", "人设段跨会话逐字节一致 + 历史按会话隔离")
 

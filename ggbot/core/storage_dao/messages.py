@@ -241,6 +241,25 @@ class MessageDAO:
                 "SELECT DISTINCT openid FROM actors WHERE openid LIKE ?", (like,)) if r[0]}
             return next(iter(ids)) if len(ids) == 1 else None
 
+    def sender_candidates(self, name: str) -> list[dict]:
+        """按昵称列出可能的目标（重名消歧用）：每个 openid 带最近一次发言的会话。
+
+        聊天历史不再铺 #代号，同名多人时由 send_to 拿这份候选回给模型，按 openid 精确指定。
+        """
+        name = (name or "").strip().lstrip("@").strip()
+        if not name:
+            return []
+        with self._lock, self._conn() as c:
+            rows = c.execute(
+                "SELECT sender AS openid, session_id, MAX(id) AS last_id FROM messages "
+                "WHERE role='user' AND sender_name=? AND sender IS NOT NULL AND sender<>'' "
+                "GROUP BY sender ORDER BY last_id DESC", (name,)).fetchall()
+            out = [{"openid": r["openid"], "session_id": r["session_id"]} for r in rows]
+            if not out:
+                out = [{"openid": r["openid"], "session_id": None}
+                       for r in c.execute("SELECT openid FROM actors WHERE name=?", (name,))]
+            return out
+
     def get_backlog_messages(self, session_id: str, limit: int = 1000) -> list[dict]:
         """待处理积压：reply_state='waiting'，按到达顺序。"""
         with self._lock, self._conn() as c:

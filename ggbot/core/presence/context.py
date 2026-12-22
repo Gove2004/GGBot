@@ -37,16 +37,24 @@ MEMORY_LINE_CHARS = 160
 
 
 def sender_label(m: dict) -> str:
-    """发送者展示名 + 稳定的 4 位 id 尾巴：`小明#5401`。
+    """发送者展示名 + 稳定的 4 位 id 尾巴：`小明#5401`（仅归档提炼内部用）。
 
-    昵称是别人随时能改、也能撞车的字符串，只靠它会把两个人认成一个人、把同一个人认成两个人；
-    openid 的前 4 位不变，所以同一个人前后几轮始终是同一个标签。没有昵称时只留 id，不写成 `id#id`。
+    昵称是别人随时能改、也能撞车的字符串，只靠它会把两个人认成一个人；openid 前 4 位不变，
+    归档提炼靠它把 subject 锚定到具体的人。聊天上下文不显示这个 id（见 sender_name）。
     """
     name = (m.get("sender_name") or "").strip()
     tag = oid4(m.get("sender"))
     if not name:
         return tag or "unknown"
     return f"{name}#{tag}" if tag else name
+
+
+def sender_name(m: dict) -> str:
+    """聊天上下文里的发送者：只用昵称，不带 #id（代号是内部身份，不该铺在每条历史里）。
+
+    没有昵称时才退到短 id 兜底；@ 与 send_to 按昵称定位，重名歧义在工具层消解。
+    """
+    return (m.get("sender_name") or "").strip() or oid4(m.get("sender")) or "unknown"
 
 
 def fmt_time(ts) -> str:
@@ -62,18 +70,13 @@ def fmt_time(ts) -> str:
     return "--:--"
 
 
-def session_tag(sid: str | None) -> str:
-    """三段式历史的会话字段：群聊#abcd / 私聊#abcd。"""
-    return session_label(sid)
-
-
 def _one_line(text: str) -> str:
     return " ".join(str(text or "").replace("|", "｜").split())
 
 
 def fmt_pipe_message(m: dict) -> str:
-    """一条历史/实时消息 → `会话|用户|消息`（不注入时间前缀）。"""
-    who = "我" if m.get("role") == "assistant" else sender_label(m)
+    """一条历史/实时消息 → `昵称|消息`（按会话独立，不再带会话字段与 #id）。"""
+    who = "我" if m.get("role") == "assistant" else sender_name(m)
     parts = [_one_line(m.get("content"))]
     if m.get("is_at"):
         parts.append("@你")
@@ -83,11 +86,11 @@ def fmt_pipe_message(m: dict) -> str:
         label = media_kind_label(ct)
         parts.append(f"[{label}{' local=' + local if local else ''}]")
     body = " ".join(x for x in parts if x).strip() or "（无文本）"
-    return f"{session_tag(m.get('session_id'))}|{who}|{body}"
+    return f"{who}|{body}"
 
 
 def fmt_user_messages(msgs: list[dict]) -> str:
-    """本轮新消息：统一三段式 `会话|用户|消息`。"""
+    """本轮新消息：统一 `昵称|消息`。"""
     return "\n".join(fmt_pipe_message(m) for m in msgs)
 
 
@@ -194,10 +197,10 @@ class ContextBuilder:
 
     @staticmethod
     def _memory_lines(hits: list[dict]) -> list[str]:
-        """记忆条目 → 注入行：带归属/类别/时间或到期，正文放宽截断。
+        """记忆条目 → 注入行：带归属/类别/时间，正文放宽截断。
 
-        方括号元信息让模型知道是谁的、什么时候的、有没有过期，能自然用上
-        （叫谁、跟进哪件事、哪条已过期别信），而不是拿到半句没头没尾的事实。
+        方括号元信息让模型知道是谁的、什么时候的，能自然用上
+        （叫谁、跟进哪件事），而不是拿到半句没头没尾的事实。
         """
         lines = []
         for h in hits:
@@ -211,11 +214,8 @@ class ContextBuilder:
             kind = h.get("kind") or h.get("type") or ""
             if kind:
                 meta.append("档案" if kind == "profile" else "事件")
-            exp = (h.get("expires_at") or "").strip()
             ts = (h.get("ts") or "").strip()
-            if exp:
-                meta.append(f"到期{exp[:10]}")
-            elif ts:
+            if ts:
                 meta.append(ts[:10])
             head = f"[{'·'.join(meta)}] " if meta else ""
             lines.append(f"- {head}{content[:MEMORY_LINE_CHARS]}")
