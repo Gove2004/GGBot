@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ggbot.prompts.context import LIFE_STATE_PREFIX, MEMORY_BLOCK, NEW_MESSAGE_PREFIX
+from ggbot.prompts.context import MEMORY_BLOCK, NEW_MESSAGE_PREFIX
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
 from ggbot.prompts.memory import (
     EXTRACT_SYSTEM, MERGE_SYSTEM, RECONCILE_SYSTEM, extract_prompt, merge_prompt,
@@ -13,7 +13,7 @@ from ggbot.prompts.tools import PLACEHOLDER_HINT
 from ggbot.prompts.vision import DEFAULT_VISION_PROMPT
 
 __all__ = [
-    "SYSTEM_TEMPLATE", "SCHEDULE_BLOCK", "NEW_MESSAGE_PREFIX", "LIFE_STATE_PREFIX",
+    "SYSTEM_TEMPLATE", "SCHEDULE_BLOCK", "NEW_MESSAGE_PREFIX",
     "MEMORY_BLOCK",
     "EXTRACT_SYSTEM", "MERGE_SYSTEM", "RECONCILE_SYSTEM",
     "extract_prompt", "merge_prompt", "reconcile_prompt",

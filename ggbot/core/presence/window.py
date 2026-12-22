@@ -23,7 +23,6 @@ from ggbot.core.runtime_stats import runtime
 from ggbot.core.storage import REPLY_SKIPPED
 from ggbot.util.session import session_label
 
-from ggbot.core.presence import day_script
 from ggbot.core.presence.trigger import TurnStatus, TurnTrigger
 
 logger = logging.getLogger("ggbot.presence")
@@ -62,9 +61,6 @@ class WindowOrchestrator:
         # 同一时刻只允许一个回合在跑：tick 的定时巡检与 run_schedule 的即时泵
         # 可能同时来推，之前 window 模式靠「tick 单飞」保证串行，队列化后要显式加锁。
         self._serve_lock = asyncio.Lock()
-        # 当天预写日记只 ensure 一次：每拍（2 秒）都查一遍 list_day_plans + meta 是白跑，
-        # 而且计划行万一缺失，那一拍会顺手写一次库。失败不记账，下一拍照样重试。
-        self._day_ensured = ""
 
     # ---------- 配置 ----------
 
@@ -132,15 +128,6 @@ class WindowOrchestrator:
         return bool(text) and any(n.lower() in text for n in self._self_names())
 
     # ---------- 窗口 ----------
-
-    def _sleeping(self) -> bool:
-        life = getattr(self.cfg, "life", {}) or {}
-        if not life.get("enabled"):
-            return False
-        try:
-            return day_script.is_sleeping(self.storage)
-        except Exception:  # noqa: BLE001
-            return False
 
     def _has_urgent(self) -> bool:
         if self._task_queue:
@@ -224,19 +211,8 @@ class WindowOrchestrator:
 
     async def tick(self) -> None:
         now = time.monotonic()
-        life = getattr(self.cfg, "life", {}) or {}
-        day = day_script.today()
-        if life.get("enabled") and day != self._day_ensured:
-            try:
-                await asyncio.to_thread(day_script.ensure_day, self.storage, day)
-                self._day_ensured = day
-            except Exception:  # noqa: BLE001
-                logger.warning("生成今天的预写日记失败", exc_info=True)
         if self._state == "offline":
             if now < self._next_wake:
-                return
-            if self._sleeping():
-                self._next_wake = now + self._wake_interval * 60
                 return
             await self.open("scheduled")
             return

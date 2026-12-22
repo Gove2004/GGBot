@@ -3,7 +3,7 @@
 请求顺序就是缓存顺序（参考 Prompt 缓存：稳定在前、变化在后）：
 - 工具列表与首条 system（人设）所有会话逐字节相同，是跨请求复用的前缀；
 - 历史按会话独立，是该会话归档游标之后追加式增长的一段，不重写旧消息；
-- 当前状态（预写日记）、相关记忆、日程到点、新消息、本轮时间都只落在最后一条 user 里，每轮只换尾巴。
+- 相关记忆、日程到点、新消息、本轮时间都只落在最后一条 user 里，每轮只换尾巴。
 长期记忆按本轮内容自动检索几条注入（弱模型不会主动调 `memory_search`，固定注入补上）；
 记忆按会话隔离，只召回本会话可见的条目。模型仍可调 `memory_search` 做更针对性的回忆。
 注入只读，不改命中计数。
@@ -19,12 +19,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 
-from ggbot.core.storage_meta import READ_READ, REPLY_NONE
 from ggbot.util.media import media_kind_label
 from ggbot.util.session import SYSTEM_SESSION_ID, oid4, session_label
 
-from ggbot.core.presence import day_script
-from ggbot.prompts.context import LIFE_STATE_PREFIX, MEMORY_BLOCK, NEW_MESSAGE_PREFIX
+from ggbot.prompts.context import MEMORY_BLOCK, NEW_MESSAGE_PREFIX
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
 from ggbot.prompts.schedule import SCHEDULE_BLOCK
 
@@ -137,7 +135,6 @@ class Assembled:
     window: list[dict]
     overflow_before_id: int | None = None  # 窗口满：这一段最旧的历史该交给归档了
     tokens: int = 0
-    life: str = ""  # 本轮实际注入的当前状态（日程块）文本；没有注入为空
 
 
 class ContextBuilder:
@@ -146,9 +143,6 @@ class ContextBuilder:
         self.storage = storage
         self.llm = llm
         self.memory = memory
-        # 日程块只在第一次注入时落一条系统会话记录，之后的请求直接跳过。
-        self._life_seen: set[str] = set()
-        self._life_lock = threading.Lock()
         # 记忆检索可能被嵌入接口的网络拖住：给一条独立且限流的通道（最多 2 条并发），
         # 占满就跳过本次注入，别把默认线程池（LLM 请求也在用）耗光。
         self._memory_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory")
@@ -169,41 +163,6 @@ class ContextBuilder:
     def budget_tokens(self) -> int:
         """上下文 tokens 预算，只做校验口径记日志；窗口按条数截断，不再按它压缩历史。"""
         return int(self.cfg.context.get("token_budget", 128000))
-
-    @property
-    def life_enabled(self) -> bool:
-        return bool((getattr(self.cfg, "life", {}) or {}).get("enabled"))
-
-    def life_snapshot(self) -> tuple[dict | None, str]:
-        """当前时间块与它的三段式注入消息；日记未生成/未启用时为空。"""
-        if not self.life_enabled or not hasattr(self.storage, "current_plan"):
-            return None, ""
-        try:
-            block = day_script.current(self.storage)
-            return block, day_script.entry_text(block) if block else ""
-        except Exception:  # noqa: BLE001 - 日记坏了不能拖垮聊天
-            logger.warning("读取当前日记块失败", exc_info=True)
-            return None, ""
-
-    def _record_life(self, block: dict, line: str) -> None:
-        """把注入的日程记进系统会话；同一块（天 + 开始时间）只记一次。
-
-        plan 日程有行 id 时用 `sched:<id>:<due_ts>` 作幂等键，和调度器到点写的记录是同一个键，
-        聊天先注入过、后来巡检再触发也不会写第二条。
-        """
-        key = f"life:{block.get('day')}:{block.get('start')}"
-        if block.get("schedule_id"):
-            key = f"sched:{int(block['schedule_id'])}:{int(block.get('due_ts') or 0)}"
-        with self._life_lock:
-            if key in self._life_seen:
-                return
-            if not self.storage.message_exists(key):
-                sid = self.storage.get_or_create_session(SYSTEM_SESSION_ID, "system")
-                self.storage.add_message(
-                    sid, "user", "", line.split("|", 2)[-1], msg_id=key,
-                    sender_name="日程状态", ts=f"{block.get('day')} {block.get('start')}:00",
-                    read_state=READ_READ, reply_state=REPLY_NONE)
-            self._life_seen.add(key)
 
     # ---------- 相关记忆注入 ----------
 
@@ -335,19 +294,9 @@ class ContextBuilder:
                 return
             messages.append({"role": h["role"], "content": fmt_pipe_message(h)})
 
-        # v5.6：当前预写日记块是每轮会变的动态状态，不再插在历史前（会截断缓存前缀），
-        # 改为和日程/新消息一起拼进最后一条 user；系统会话记录仍照写，面板可回看。
-        block, life = self.life_snapshot()
-        if life:
-            try:
-                await asyncio.to_thread(self._record_life, block, life)
-            except Exception:  # noqa: BLE001 - 记录失败不能拖垮本轮回复
-                logger.warning("系统会话记录日程失败", exc_info=True)
         for h in display:
             add_line(h)
         tail_parts: list[str] = []
-        if life:
-            tail_parts.append(LIFE_STATE_PREFIX + life)
         if schedule:
             query = (schedule.get("action") or schedule.get("content") or "")
         else:
@@ -368,7 +317,7 @@ class ContextBuilder:
                      len(display), self.history_limit, total, self.budget_tokens,
                      extra={"session": session_label(sid)})
         return Assembled(messages=messages, base_len=len(messages) - 1, window=display,
-                         overflow_before_id=before_id, tokens=int(total or 0), life=life)
+                         overflow_before_id=before_id, tokens=int(total or 0))
 
     # ---------- 面板实时上下文 ----------
 
@@ -407,10 +356,7 @@ class ContextBuilder:
         for h in display:
             add_line(h)
 
-        _block, life = self.life_snapshot()
         tail_parts: list[str] = []
-        if life:
-            tail_parts.append(LIFE_STATE_PREFIX + life)
         memory = self.memory_block_sync(
             " ".join(str(m.get("content") or "") for m in pending), sid)
         if memory:
@@ -444,7 +390,6 @@ class ContextBuilder:
             "system_prompt": self.system_prompt,
             "messages": messages,
             "tools": _tool_rows(tools),
-            "life": life or "",
             "base_len": base_len,
             "tokens": tokens,
             "token_parts": token_parts,

@@ -15,7 +15,6 @@ import logging
 import time
 from datetime import datetime, timedelta
 
-from ggbot.core.presence import day_script
 from ggbot.core.storage_dao.schedules import schedule_msg_id
 from ggbot.core.storage_meta import READ_READ, REPLY_NONE
 from ggbot.util.logging_setup import clip
@@ -247,19 +246,9 @@ class Schedules:
 
     @staticmethod
     def render_record(row: dict) -> tuple[str, str]:
-        """一条日程的角色名与正文：plan 用 `8点-10点, 事件`，task 直接用 content。"""
-        kind = str(row.get("kind") or "task")
+        """一条日程的角色名与正文：直接用 content（预写生活 plan 已移除，只剩任务）。"""
         content = " ".join(str(row.get("content") or row.get("action") or "").split())
-        if kind != "plan":
-            return "日程任务", content
-        start = datetime.fromtimestamp(int(row["start_ts"])).strftime("%H:%M")
-        if row.get("end_ts"):
-            end = datetime.fromtimestamp(int(row["end_ts"])).strftime("%H:%M")
-            end = "24:00" if end == "00:00" else end
-        else:
-            end = "24:00"
-        line = day_script.entry_text({"start": start, "end": end, "event": content})
-        return "日程状态", line.split("|", 3)[-1]
+        return "日程任务", content
 
     def _record(self, row: dict) -> None:
         """到点先落系统会话记录；同一行同一 due_ts 只记一次。"""

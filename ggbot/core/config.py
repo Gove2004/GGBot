@@ -119,11 +119,6 @@ class Config:
         return self.llm.get("context", {})
 
     @property
-    def life(self) -> dict:
-        """预写日记配置；缺省关闭（老配置/测试不会突然多出一段上下文）。"""
-        return self.data.get("life", {})
-
-    @property
     def presence(self) -> dict:
         return self.behavior.get("presence", {})
 

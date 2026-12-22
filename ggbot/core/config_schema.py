@@ -45,8 +45,6 @@ ALLOWED_SETTINGS = [
     "models.chat.context.archive_batch_messages",
     "models.chat.context.archive_interval_sec",
     "models.chat.context.archive_enabled",
-    "life.enabled",
-    "life.role",
     "memory.reconcile",
     "memory.merge",
     "memory.inject",
@@ -235,12 +233,6 @@ def fill_defaults(data: dict) -> bool:
         if key not in mem:
             mem[key] = default
             changed = True
-    if "life" not in data:
-        data["life"] = {
-            "enabled": True,
-            "role": "neutral",
-        }
-        changed = True
     # 消息保留策略默认全关：存量配置只补键不改变行为，用户显式改大才清理
     storage = data.setdefault("storage", {})
     for key in ("message_retention_days", "max_messages"):

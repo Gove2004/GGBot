@@ -60,10 +60,6 @@
     "merge": false,
     "inject": true
   },
-  "life": {
-    "enabled": true,
-    "role": "neutral"
-  },
   "behavior": {
     "presence": {
       "wake_interval_min": 60,
