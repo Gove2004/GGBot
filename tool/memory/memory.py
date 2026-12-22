@@ -47,9 +47,7 @@ class MemoryAdd(Tool):
             "kind": {"type": "string", "enum": list(KIND_LABELS),
                      "description": "profile=某人的当前状态（默认），event=发生过的一件事"},
             "subject": {"type": "string",
-                        "description": "这条是关于谁的，抄上下文里的 `昵称#id` 标签；说不清就留空"},
-            "expires_in_days": {"type": "integer",
-                                "description": "多少天后过期，只给自带截止日期的事填（如约定、备考）"},
+                        "description": "这条是关于谁的，写昵称；说不清就留空"},
         },
         "required": ["content"],
     }
@@ -59,15 +57,10 @@ class MemoryAdd(Tool):
         if not content:
             return {"ok": False, "error": "content 为空"}
         kind = kind_of(str(args.get("kind") or "").strip().lower())
-        try:
-            days = int(args.get("expires_in_days") or 0)
-        except (TypeError, ValueError):
-            days = 0
         fact = {
             "content": content,
             "kind": kind,
             "subject": to_str(args.get("subject", "")).strip(),
-            "expires_in_days": days if 0 < days <= 3650 else None,
             "session_id": ctx.get("session_id"),
             "source_msg_id": ctx.get("source_msg_id"),
         }

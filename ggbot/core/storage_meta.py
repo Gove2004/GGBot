@@ -71,8 +71,7 @@ CREATE TABLE IF NOT EXISTS memories(
     subject_id TEXT,
     source_session TEXT,
     source_msg_id TEXT,
-    scope TEXT NOT NULL DEFAULT 'global',
-    expires_at TEXT
+    scope TEXT NOT NULL DEFAULT 'global'
 );
 CREATE TABLE IF NOT EXISTS memory_jobs(
     id INTEGER PRIMARY KEY AUTOINCREMENT,

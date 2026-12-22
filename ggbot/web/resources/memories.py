@@ -7,7 +7,7 @@ import asyncio
 from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel
 
-from ggbot.llm.memory import KIND_LABELS, normalize_expires
+from ggbot.llm.memory import KIND_LABELS
 from ggbot.web.guards import panel_of, protected_router
 
 router = protected_router()
@@ -18,14 +18,12 @@ class MemoryIn(BaseModel):
     kind: str = "profile"
     subject: str | None = None
     session_id: str | None = None
-    expires_at: str | None = None
 
 
 class MemoryEditIn(BaseModel):
     content: str | None = None
     kind: str | None = None
     subject: str | None = None
-    expires_at: str | None = None
 
 
 @router.post("/api/memories")
@@ -36,16 +34,11 @@ async def memory_add(body: MemoryIn, request: Request):
         raise HTTPException(status_code=400, detail="content 不能为空")
     if body.kind not in KIND_LABELS:
         raise HTTPException(status_code=400, detail=f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
-    try:
-        expires = normalize_expires(body.expires_at)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
     out = await asyncio.to_thread(memory.commit, [{
         "content": content,
         "kind": body.kind,
         "subject": body.subject or "",
         "session_id": body.session_id or None,
-        "expires_at": expires,
     }])
     return {"ok": True, "queued": out.get("queued", 0)}
 
@@ -53,7 +46,7 @@ async def memory_add(body: MemoryIn, request: Request):
 @router.put("/api/memories/{memory_id}")
 async def memory_edit(memory_id: str, body: MemoryEditIn, request: Request):
     memory = panel_of(request).memory
-    if not any(v is not None for v in (body.content, body.kind, body.subject, body.expires_at)):
+    if not any(v is not None for v in (body.content, body.kind, body.subject)):
         raise HTTPException(status_code=400, detail="没有需要修改的字段")
     if body.kind is not None and body.kind not in KIND_LABELS:
         raise HTTPException(status_code=400, detail=f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
@@ -64,7 +57,6 @@ async def memory_edit(memory_id: str, body: MemoryEditIn, request: Request):
             body.content,
             body.subject,
             body.kind,
-            body.expires_at,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

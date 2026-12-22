@@ -6,7 +6,7 @@
 - 相似簇先入队（同簇 key 去重），由 worker 调一次 LLM 综合成一条；模型说 NO_MERGE 就跳过
 - 合并任务异常会重试，3 次失败标记 failed，不再无限每分钟打模型
 - 合并范围：profile 按稳定 id（可跨会话）、session 事件按来源会话；跨人不合并
-- 合并与检索都跳过已到期条目；旧上限/命中/保留分/遗忘扫描接口已移除
+- 合并与检索都不再有过期过滤（写入即永久）；旧上限/命中/保留分/遗忘扫描接口已移除
 - 后台线程 start_worker/stop_worker 能自动处理队首任务
 """
 
@@ -74,12 +74,11 @@ def unit(cos, dim=4):
 
 
 def mk(mid, content="", kind="profile", subject="", subject_id=None,
-       session_id=None, scope="global", ts="2026-12-01 00:00:00", vec=None,
-       expires=None):
+       session_id=None, scope="global", ts="2026-12-01 00:00:00", vec=None):
     return {
         "id": mid, "content": content or mid, "type": kind, "subject": subject,
         "subject_id": subject_id, "session_id": session_id, "scope": scope,
-        "source_session": session_id, "ts": ts, "expires_at": expires,
+        "source_session": session_id, "ts": ts,
         "embedding": vec.astype(np.float32).tobytes() if vec is not None else None,
     }
 
@@ -198,12 +197,11 @@ r_second = s.run_due(now=4000.0 + WORK_INTERVAL_SEC)
 check("queue_write_after_minute", (r_second["kind"], r_second["written"]), ("write", 1))
 check("queue_write_row_added", st.count_memories(), 2)  # 合并后 1 条 + 新写 1 条
 
-# ---------- 8) 已到期条目不参与合并；检索也跳过 ----------
-s, st = fresh_store(llm=FakeMergeLLM("不该合并"))
-st.add_memory(None, "过期约定", "event", None, "", expires_at="2020-01-01 00:00:00")
-st.add_memory(None, "过期约定", "event", None, "", expires_at="2020-01-01 00:00:00")
-check("expired_not_merged", s.merge_similar()["groups"], 0)
-check("expired_not_in_queue", s.queue_stats()["pending"], 0)
+# ---------- 8) 写入即永久：没有到期/过期，旧条目一直在、检索得到 ----------
+s, st = fresh_store(llm=FakeMergeLLM("合并正文"))
+mid = st.add_memory(None, "很久以前的约定", "event", None, "")
+check("permanent_kept", st.get_memory(mid)["content"], "很久以前的约定")
+check("permanent_searchable", len(s.search("约定")), 1)
 
 # ---------- 9) 旧系统接口已彻底移除 ----------
 check("no_sweep_api", hasattr(MemoryStore, "sweep"), False)
@@ -211,7 +209,7 @@ check("no_usage_api", hasattr(MemoryStore, "usage"), False)
 row = st.add_memory(None, "字段检查", "profile")
 check("memory_row_no_hit_columns", ("hit_count" in st.get_memory(row) or "last_hit_at" in st.get_memory(row)), False)
 
-# ---------- 9b) merge 默认关：不登记合并任务，只追加+去重（弱模型口径） ----------
+# ---------- 9b) 显式关掉 merge：不登记合并任务，只追加+去重 ----------
 s_off, st_off = fresh_store(llm=FakeMergeLLM("合并正文"))
 s_off.cfg = SimpleNamespace(memory={"reconcile": False, "merge": False})
 st_off.add_memory(None, "小明喜欢喝奶茶", "profile", None, "小明", subject_id="MING")

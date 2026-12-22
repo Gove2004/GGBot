@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
 
 import numpy as np
 
@@ -14,8 +13,8 @@ from ggbot.core.storage_meta import subject_key
 from ggbot.llm.memory_types import kind_of
 
 from .rules import (
-    CANDIDATE_K, CANDIDATE_SCORE, DEDUP_SCORE, SUBJECT_POOL, TS_FMT,
-    bigrams, default_scope, is_expired, normalize_expires, subject_matches,
+    CANDIDATE_K, CANDIDATE_SCORE, DEDUP_SCORE, SUBJECT_POOL,
+    bigrams, default_scope, subject_matches,
 )
 
 logger = logging.getLogger("ggbot.memory")
@@ -97,7 +96,7 @@ class WriteMixin:
 
     def add(self, content: str, kind: str = "profile",
             session_id: str | None = None, subject: str | None = None,
-            expires_at: str | None = None, source_msg_id: str | None = None,
+            source_msg_id: str | None = None,
             scope: str | None = None) -> str:
         """直写一条记忆（低层同步接口，不走队列与取代判定）：同类同归属里余弦 ≥0.95 视为同一条，改写而不是新增。
 
@@ -107,7 +106,6 @@ class WriteMixin:
         kind = kind_of(kind)
         display, subject_id = self.storage.resolve_subject(subject, session_id)
         content = (content or "").strip()
-        expires_at = normalize_expires(expires_at)
         scope = scope or default_scope(kind, session_id)
         if not self.enabled:
             dup = self._text_near(content, kind, display, session_id,
@@ -120,7 +118,7 @@ class WriteMixin:
                 logger.info("记忆去重（关键词包含度 %.3f），改写既有条目 %s", sim, m["id"])
                 return m["id"]
             return self.storage.add_memory(
-                session_id, content, kind, None, display, expires_at,
+                session_id, content, kind, None, display,
                 subject_id=subject_id, source_session=session_id,
                 source_msg_id=source_msg_id, scope=scope)
         vec = self.embed(content).astype(np.float32)
@@ -134,7 +132,7 @@ class WriteMixin:
             logger.info("记忆去重（相似度 %.3f），改写既有条目 %s", sim, m["id"])
             return m["id"]
         return self.storage.add_memory(
-            session_id, content, kind, vec.tobytes(), display, expires_at,
+            session_id, content, kind, vec.tobytes(), display,
             subject_id=subject_id, source_session=session_id,
             source_msg_id=source_msg_id, scope=scope)
 
@@ -234,19 +232,6 @@ class WriteMixin:
             if not content:
                 continue
             kind = kind_of(f.get("kind"))
-            try:
-                expires = normalize_expires(f.get("expires_at"))
-            except ValueError as e:
-                # 模型顺手编的日期不该拖垮整批写入：丢掉这个到期时间，其余照常落库
-                logger.warning("记忆到期时间不合规，按不过期处理: %s", e)
-                expires = None
-            if not expires and f.get("expires_in_days"):
-                try:
-                    days = int(f["expires_in_days"])
-                except (TypeError, ValueError):
-                    days = 0
-                if days > 0:
-                    expires = (datetime.now() + timedelta(days=days)).strftime(TS_FMT)
             raw_session = f.get("session_id") or session_id
             display, subject_id = self.storage.resolve_subject(f.get("subject"), raw_session)
             if f.get("subject_id"):
@@ -261,14 +246,13 @@ class WriteMixin:
                 "source_session": source_session,
                 "source_msg_id": f.get("source_msg_id"),
                 "scope": f.get("scope") or default_scope(kind, source_session),
-                "expires_at": expires,
             })
         return prepared
 
     def commit(self, facts: list[dict], session_id: str | None = None) -> dict:
         """把一批新记忆记进限速队列；真正的写入（取代判定 + 落库）由 worker 每分钟处理一条。
 
-        facts 每项 {content, kind, subject, expires_at}。返回 queued 为本次入队条数，
+        facts 每项 {content, kind, subject}。返回 queued 为本次入队条数，
         written/updated/dropped/retired 是同步执行口径的占位（入队时均为 0）。
         """
         prepared = self._prepare_facts(facts, session_id)
@@ -291,8 +275,7 @@ class WriteMixin:
                 vecs = self.embed_many([f["content"] for f in prepared])
             except Exception as e:  # noqa: BLE001
                 logger.warning("新记忆嵌入失败，退回关键词候选: %s", e)
-        now = datetime.now()
-        rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
+        rows = self.storage.get_all_memories()
         # 取代判定关闭时（弱模型默认）不算候选池：直接走下面的去重+追加，省掉一次近邻搜索
         reconcile_on = bool(self.m.get("reconcile"))
         pools = ([self._candidates(f, vecs[i] if vecs else None, rows)
@@ -374,16 +357,12 @@ class WriteMixin:
                 dropped += 1
                 continue
             if action == "update" and target_id:
-                # 改写必须把新事实的归属与到期一起带过去：只换正文会留下旧条目的
-                # subject/到期，改完仍按旧截止日期被清掉，或继续挂在别人名下。
-                # 但“新事实没提到期”不等于“取消到期”：只有真的给了新日期才覆盖，
-                # 否则保留旧截止时间，避免补充内容把还有效的约束提前清掉。
-                extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
+                # 改写把新事实的归属一起带过去：只换正文会留下旧条目的 subject，继续挂在别人名下。
                 ident = ({"subject": f["subject"], "subject_id": f["subject_id"],
                           "subject_id_set": True} if f["subject"] is not None else {})
                 self.update(target_id, content,
                             scope=f["scope"], source_session=f["source_session"],
-                            source_msg_id=f["source_msg_id"], **ident, **extra)
+                            source_msg_id=f["source_msg_id"], **ident)
                 updated += 1
                 continue
             vec = vecs[i] if vecs else None
@@ -396,18 +375,17 @@ class WriteMixin:
                                       f["session_id"], rows, DEDUP_SCORE,
                                       subject_id=f["subject_id"])
             if dup is not None:
-                extra = {"expires_at": f["expires_at"]} if f["expires_at"] else {}
                 ident = ({"subject": f["subject"], "subject_id": f["subject_id"],
                           "subject_id_set": True} if f["subject"] is not None else {})
                 self.update(dup[0]["id"], content,
                             scope=f["scope"], source_session=f["source_session"],
-                            source_msg_id=f["source_msg_id"], **ident, **extra)
+                            source_msg_id=f["source_msg_id"], **ident)
                 updated += 1
                 continue
             self.storage.add_memory(
                 f["session_id"], content, f["kind"],
                 vec.astype(np.float32).tobytes() if vec is not None else None,
-                f["subject"], f["expires_at"], subject_id=f["subject_id"],
+                f["subject"], subject_id=f["subject_id"],
                 source_session=f["source_session"], source_msg_id=f["source_msg_id"],
                 scope=f["scope"])
             written += 1
@@ -420,14 +398,13 @@ class WriteMixin:
 
     def update(self, memory_id: str, content: str | None = None,
                subject: str | None = None, kind: str | None = None,
-               expires_at: str | None = None, subject_id: str | None = None,
+               subject_id: str | None = None,
                subject_id_set: bool = False, scope: str | None = None,
                source_session: str | None = None,
                source_msg_id: str | None = None) -> bool:
         """编辑记忆（改内容会重新向量化），条目不存在返回 False。
 
-        expires_at 传空串表示"取消到期"；subject 传空串表示"不归属于某个人"。
-        改 subject 时会重新解析稳定 id；只改正文不会动身份与来源。
+        subject 传空串表示"不归属于某个人"。改 subject 时会重新解析稳定 id；只改正文不会动身份与来源。
         """
         old = self.storage.get_memory(memory_id)
         if not old:
@@ -439,9 +416,6 @@ class WriteMixin:
                 raise ValueError("记忆内容不能为空")
             # 未启用 embedding 时清空旧向量，避免内容与向量不一致
             vec = self.embed(content).astype(np.float32) if self.enabled else b""
-        # None = 不动到期时间；给了值就归一，清空要保留成假值（""）传给存储层
-        if expires_at is not None:
-            expires_at = normalize_expires(expires_at) or ""
         if subject is not None and not subject_id_set:
             display, resolved = self.storage.resolve_subject(subject)
             if not resolved and subject_key(display) == subject_key(old.get("subject")):
@@ -459,7 +433,6 @@ class WriteMixin:
             embedding=vec.tobytes() if isinstance(vec, np.ndarray) else vec,
             subject=subject,
             type_=kind,
-            expires_at=expires_at,
             subject_id=subject_id,
             subject_id_set=subject_id_set,
             scope=scope,

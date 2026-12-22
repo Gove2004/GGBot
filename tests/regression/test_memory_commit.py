@@ -5,8 +5,6 @@
 - 没有 LLM / 关掉 reconcile / 判定抛异常 → 退回直写，照样落库
 - action=update 改写旧条目（不新增）；action=drop 一个字都不写；retire 作废被推翻的旧条目
 - 模型给出乱编号（target 越界、retire 非数字）时按「新增」处理，不崩
-- expires_in_days 落到 expires_at；到期条目检索取不到
-- 只给日期（`2026-11-20`）的到期时间写入/编辑都补成当天 23:59:59；空串 = 取消到期
 """
 
 import atexit
@@ -14,7 +12,6 @@ import logging
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.stdout.reconfigure(encoding="utf-8")
 
 from ggbot.core.storage import Storage  # noqa: E402
-from ggbot.llm.memory import MemoryStore, is_expired, normalize_expires  # noqa: E402
+from ggbot.llm.memory import MemoryStore  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="ggbot_commit_"))
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
@@ -200,61 +197,6 @@ _CLOCK[0] += 100
 out = s.run_due(now=_CLOCK[0])
 rows = s.storage.get_all_memories()
 check("kind_normalized", (rows[0]["type"], out["written"]), ("profile", 1))
-
-# ---------- 9) expires_in_days 落到到期，到期后检索不到 ----------
-s = new_store()
-put(s, [fact("小明周五前要交稿", kind="event", expires_in_days=2)], llm=None)
-row = s.storage.get_all_memories()[0]
-check("expires_written", row["expires_at"][:10],
-      (datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d"))
-check("search_finds_live", [h["content"] for h in s.search("交稿")], ["小明周五前要交稿"])
-s.storage.update_memory(row["id"], expires_at=(datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"))
-check("search_skips_expired", s.search("交稿"), [])
-
-# ---------- 11) 只给日期的到期时间：写入与编辑都补成当天最后一秒（CLI 就传 `--expires 2026-11-20`） ----------
-s = new_store()
-put(s, [fact("小明周五前要交稿", kind="event", expires_at="2026-11-20")], llm=None)
-row = s.storage.get_all_memories()[0]
-check("date_only_on_write", row["expires_at"], "2026-11-20 23:59:59")
-check("date_only_reads_as_expiry", is_expired(row, datetime(2026, 11, 20, 12)), False)
-check("date_only_expires_end_of_day", is_expired(row, datetime(2026, 11, 21)), True)
-s.update(row["id"], expires_at="2026-12-01")
-check("date_only_on_edit", s.storage.get_memory(row["id"])["expires_at"], "2026-12-01 23:59:59")
-s.update(row["id"], expires_at="")
-check("clear_expiry_still_clears", s.storage.get_memory(row["id"])["expires_at"], None)
-s.update(row["id"], expires_at="2026-12-05")
-s.update(row["id"], content="小明周五前要交稿")
-check("edit_content_keeps_expiry", s.storage.get_memory(row["id"])["expires_at"], "2026-12-05 23:59:59")
-
-# ---------- 12) 改写时把新事实的归属与到期一起带过去 ----------
-old_exp = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%d")
-new_exp = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
-s = new_store()
-put(s, [fact("周五交稿", kind="event", subject="小明", expires_at=old_exp)], llm=None)
-llm = FakeLLM([{"i": 1, "action": "update", "target": 1, "content": "改到下周一交稿"}])
-out = put(s, [fact("交稿改期", kind="event", subject="小明", expires_at=new_exp)], llm=llm)
-row = s.storage.get_all_memories()[0]
-check("update_counts_with_expiry", out["updated"], 1)
-check("update_carries_expiry", row["expires_at"], f"{new_exp} 23:59:59")
-check("update_carries_subject", row["subject"], "小明")
-# 新说法没带截止日期：不是「取消到期」，旧约束仍有效
-llm = FakeLLM([{"i": 1, "action": "update", "target": 1, "content": "交稿又改期了"}])
-out = put(s, [fact("交稿又改期", kind="event", subject="小明")], llm=llm)
-row = s.storage.get_memory(row["id"])
-check("update_without_new_expiry_keeps_old", row["expires_at"], f"{new_exp} 23:59:59")
-s.update(row["id"], expires_at="2026-12-01 08:30")
-check("datetime_without_seconds", s.storage.get_memory(row["id"])["expires_at"],
-      "2026-12-01 08:30:00")
-
-# 半截时间不能被前缀匹配悄悄收下
-for bad in ("2026-11-20 10", "2026-11-20 08:30:5", "2026-11-20 08:30:00x"):
-    try:
-        normalize_expires(bad)
-    except ValueError:
-        ok = True
-    else:
-        ok = False
-    check(f"strict_expiry_{bad}", ok, True)
 
 # ---------- 13) 取代判定埋点：触发频次 / 候选数 / 判定分布只观测、不改门控 ----------
 s = new_store()

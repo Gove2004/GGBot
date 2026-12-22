@@ -5,7 +5,7 @@
 - GET /api/memories/search 只是看一眼：不写任何计数
 - POST /api/memories 只入队，由 worker 每分钟处理一条后落库；空内容/坏日期/坏类别 400
 - 已移除 /api/memories/sweep 路由
-- PUT 校验 kind、未知 id 400/404、到期日传空串 = 取消到期
+- PUT 校验 kind、未知 id 400/404
 - POST /api/memories/similar 预览不写库；merge-similar 只登记合并任务，worker 调 LLM 合并
 - DELETE /api/memories 整组清理：没条件时 400，绝不整库删
 - 未登录 401
@@ -123,7 +123,7 @@ assert d["total"] == 2, d
 row = next(x for x in d["items"] if x["id"] == mid)
 assert row["kind"] == "profile" and row["subject"] == "小明", row
 assert "retention" not in row and "hit_count" not in row and "quiet_days" not in row, row
-assert row["expired"] is False, row
+assert "expired" not in row and "expires_at" not in row, row
 assert d["queue"] == {"pending": 0, "failed": 0, "last_at": None, "interval_sec": 60}, d["queue"]
 print("[PASS] listing")
 
@@ -149,7 +149,7 @@ print("[PASS] search_readonly")
 # ---- 4) 写入：POST 只入队，worker 处理后才落库 ----
 r = client.post("/api/memories", json={
     "content": "小明周五前要交稿", "kind": "event", "subject": "小明",
-    "expires_at": "2026-11-20", "session_id": G,
+    "session_id": G,
 })
 assert r.status_code == 200 and r.json() == {"ok": True, "queued": 1}, r.text
 assert storage.count_memories() == 2, "入队时不该直接落库"
@@ -158,26 +158,19 @@ assert len(drain()) == 1
 assert page()["queue"]["pending"] == 0
 new_id = next(r["id"] for r in storage.list_memories(subject="小明", kind="event")
               if r["content"] == "小明周五前要交稿")
-row = storage.get_memory(new_id)
-assert row["expires_at"] == "2026-11-20 23:59:59", row  # 只给日期就补到当天结束
 assert client.post("/api/memories", json={"content": "   "}).status_code == 400
 before = storage.count_memories()
 before_pending = page()["queue"]["pending"]
-# 新增入口和编辑入口同一口径：非法日期、非法 kind 都当面 400，不能静默入队
-assert client.post("/api/memories", json={
-    "content": "坏日期", "expires_at": "2026-11-20 10"}).status_code == 400
+# 新增入口和编辑入口同一口径：非法 kind 当面 400，不能静默入队
 assert client.post("/api/memories", json={
     "content": "坏类别", "kind": "瞎写"}).status_code == 400
 assert storage.count_memories() == before and page()["queue"]["pending"] == before_pending
 print("[PASS] add_queued")
 
-# ---- 5) 编辑：kind 校验、清空到期、未知 id ----
+# ---- 5) 编辑：kind 校验、未知 id ----
 assert client.put(f"/api/memories/{new_id}", json={"kind": "瞎写"}).status_code == 400
 assert client.put(f"/api/memories/{new_id}", json={"subject": "阿泽"}).status_code == 200
 assert storage.get_memory(new_id)["subject"] == "阿泽"
-assert client.put(f"/api/memories/{new_id}", json={"expires_at": "2026-11-20 10"}).status_code == 400
-assert client.put(f"/api/memories/{new_id}", json={"expires_at": ""}).status_code == 200
-assert storage.get_memory(new_id)["expires_at"] is None
 assert client.put("/api/memories/nope", json={"content": "x"}).status_code == 404
 assert client.put(f"/api/memories/{new_id}", json={}).status_code == 400
 print("[PASS] edit")

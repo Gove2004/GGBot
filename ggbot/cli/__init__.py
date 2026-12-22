@@ -19,7 +19,7 @@
     .venv\\Scripts\\python -m ggbot.cli schedule sweep --yes
 
 会话引用支持：完整 id（group:... / c2c:...）、4 位标签（群聊#1A2B / 私聊#3C4D）、openid 前缀。
-记忆分两类：profile（某个人的当前状态）与 event（发生过的一件事，到期或被推翻就消失）。
+记忆分两类：profile（某个人的当前状态）与 event（发生过的一件事，被推翻才消失）；写入即永久，靠合并模糊化。
 日程排程只在对话里做，CLI 与面板只负责查看、改时间与正文、取消与清理历史。
 """
 
@@ -74,11 +74,10 @@ def main() -> None:
             elif args.mem_cmd == "search":
                 cmd_memory_search(memory, args.query, args.k)
             elif args.mem_cmd == "add":
-                cmd_memory_add(memory, args.content, args.kind, args.subject,
-                               sid, args.expires_days)
+                cmd_memory_add(memory, args.content, args.kind, args.subject, sid)
             elif args.mem_cmd == "edit":
                 cmd_memory_edit(memory, args.memory_id, args.content,
-                                args.subject, args.kind, args.expires)
+                                args.subject, args.kind)
             elif args.mem_cmd == "merge":
                 cmd_memory_merge(memory, args.threshold, args.yes)
         elif args.cmd == "schedule":

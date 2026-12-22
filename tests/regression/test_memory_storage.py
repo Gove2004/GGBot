@@ -4,7 +4,7 @@
 - subject_key：折叠空白、掐长度、空串归 None
 - list_memories / count_memories 按 subject / kind 组合筛
 - delete_memories_by：三个条件全空时一条不删（清空整库走 reset，不靠这个接口）
-- update_memory 的 expires_at 传空串 = 取消到期
+- update_memory 改 subject 传空串 = 清空归属
 - 检索只读：不再有 hit_count/last_hit_at 列，重复检索不改任何状态
 """
 
@@ -69,10 +69,6 @@ check("count_subject_kind", st.count_memories(subject="小明", kind="profile"),
 check("count_session", st.count_memories(sid), 3)
 e = st.add_memory(None, "群规：不许刷屏", "profile", subject="   ")
 check("blank_subject_is_none", st.get_memory(e)["subject"], None)
-st.update_memory(a, expires_at="2026-12-31 23:59:59")
-check("expiry_set", st.get_memory(a)["expires_at"], "2026-12-31 23:59:59")
-st.update_memory(a, expires_at="")
-check("expiry_cleared", st.get_memory(a)["expires_at"], None)
 
 # 批量删的护栏：条件全空 = 什么都不删
 check("purge_guard", st.delete_memories_by(), 0)

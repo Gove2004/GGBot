@@ -97,10 +97,10 @@ st4.set_actor("AAAAAAAA0001", 2, name="小明")
 mem4 = make_mem(st4, enabled=True)
 mem4.embed = lambda text: np.array([1.0, 0.0], dtype=np.float32)
 sid = st4.get_or_create_session("group:HYBRID", "group")
-st4.add_memory(sid, "小明喜欢喝拿铁", "profile", None, "小明", None,
+st4.add_memory(sid, "小明喜欢喝拿铁", "profile", None, "小明",
                subject_id="AAAAAAAA0001", source_session=sid, scope="global")
 st4.add_memory(sid, "小明喜欢喝美式", "profile",
-               np.array([0.0, 1.0], dtype=np.float32).tobytes(), "小明", None,
+               np.array([0.0, 1.0], dtype=np.float32).tobytes(), "小明",
                subject_id="AAAAAAAA0001", source_session=sid, scope="global")
 hits = mem4.search("拿铁", k=3, min_score=0.35)
 check("hybrid_keeps_keyword_only_row", [h["content"] for h in hits], ["小明喜欢喝拿铁"])
@@ -113,7 +113,7 @@ mem4b.embed = lambda text: np.array([1.0, 0.0], dtype=np.float32)
 sid = st4b.get_or_create_session("group:CACHE", "group")
 for text, vec in (("喜欢拿铁", [1.0, 0.0]), ("喜欢美式", [0.9, 0.1]), ("无关", [0.0, 1.0])):
     st4b.add_memory(sid, text, "profile",
-                    np.array(vec, dtype=np.float32).tobytes(), "", None,
+                    np.array(vec, dtype=np.float32).tobytes(), "",
                     source_session=sid, scope="session")
 first = mem4b.search("拿铁", k=2)
 mat1 = mem4b._vec_mat
@@ -122,7 +122,7 @@ second = mem4b.search("拿铁", k=2)
 check("vec_cache_reused", (mem4b._vec_mat is mat1, mem4b._vec_rev == rev1), (True, True))
 check("vec_cache_results_same", [h["id"] for h in second], [h["id"] for h in first])
 st4b.add_memory(sid, "又一条", "profile",
-                np.array([1.0, 0.0], dtype=np.float32).tobytes(), "", None,
+                np.array([1.0, 0.0], dtype=np.float32).tobytes(), "",
                 source_session=sid, scope="session")
 mem4b.search("拿铁", k=2)
 check("vec_cache_rebuild_after_add", mem4b._vec_mat is not mat1, True)
@@ -138,7 +138,7 @@ mem5 = make_mem(st5, enabled=True)
 mem5.embed = lambda text: np.array([1.0, 0.0], dtype=np.float32)
 sid = st5.get_or_create_session("group:ZERO", "group")
 st5.add_memory(sid, "无关旧事", "event",
-               np.array([0.0, 1.0], dtype=np.float32).tobytes(), "", None,
+               np.array([0.0, 1.0], dtype=np.float32).tobytes(), "",
                source_session=sid, scope="session")
 check("zero_score_not_returned",
       mem5.search("今天天气怎么样", k=5, min_score=None), [])
@@ -166,7 +166,7 @@ def commit_with(mem, verdict, sid):
 st6 = fresh_db("noid.db")
 sid_a = st6.get_or_create_session("group:NOIDA", "group")
 sid_b = st6.get_or_create_session("group:NOIDB", "group")
-st6.add_memory(sid_b, "小明喜欢喝美式", "profile", None, "小明", None,
+st6.add_memory(sid_b, "小明喜欢喝美式", "profile", None, "小明",
                source_session=sid_b)
 mem6 = make_mem(st6)
 out = commit_with(mem6, {"i": 1, "action": "update", "target": 1,

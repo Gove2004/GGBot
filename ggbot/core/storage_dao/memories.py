@@ -20,7 +20,6 @@ class MemoryDAO:
         type_: str = "profile",
         embedding: bytes | None = None,
         subject: str | None = None,
-        expires_at: str | None = None,
         subject_id: str | None = None,
         source_session: str | None = None,
         source_msg_id: str | None = None,
@@ -32,11 +31,10 @@ class MemoryDAO:
         with self._lock, self._conn() as c:
             c.execute(
                 "INSERT INTO memories(id, session_id, type, content, embedding, ts,"
-                " subject, subject_id, source_session, source_msg_id, scope, expires_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                " subject, subject_id, source_session, source_msg_id, scope)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (mid, session_id, type_, content, embedding, _now(),
-                 subject_key(subject), subject_id, source_session, source_msg_id, scope,
-                 expires_at),
+                 subject_key(subject), subject_id, source_session, source_msg_id, scope),
             )
         self.bump_memory_revision()
         return mid
@@ -77,7 +75,6 @@ class MemoryDAO:
         content: str | None = None,
         embedding: bytes | None = None,
         subject: str | None = None,
-        expires_at: str | None = None,
         type_: str | None = None,
         subject_id: str | None = None,
         subject_id_set: bool = False,
@@ -85,7 +82,7 @@ class MemoryDAO:
         source_session: str | None = None,
         source_msg_id: str | None = None,
     ) -> None:
-        """按字段更新；subject / expires_at 允许写成空值（清空归属或到期时间），其余字段 None 表示不动。
+        """按字段更新；subject 允许写成空值（清空归属），其余字段 None 表示不动。
 
         subject_id 用单独的 subject_id_set 开关：空串/None 本身也可能是「清空身份」，
         不能用 None 同时表示「不动」。
@@ -110,9 +107,6 @@ class MemoryDAO:
             if source_msg_id is not None:
                 c.execute("UPDATE memories SET source_msg_id=? WHERE id=?",
                           (source_msg_id or None, memory_id))
-            if expires_at is not None:
-                c.execute("UPDATE memories SET expires_at=? WHERE id=?",
-                          (expires_at or None, memory_id))
         self.bump_memory_revision()
 
     def delete_memory(self, memory_id: str) -> bool:

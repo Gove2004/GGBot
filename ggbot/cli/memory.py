@@ -14,16 +14,13 @@ def cmd_memory_list(storage: Storage, memory: MemoryStore, sid: str | None, limi
     if not rows:
         print("（暂无记忆）")
         return
-    print(f"{'ID':<17} {'类':<8} {'归属':<10} {'到期':<11} 内容")
+    print(f"{'ID':<17} {'类':<8} {'归属':<10} 内容")
     print("-" * 100)
     for m in rows:
         scope = m.get("subject") or "—"
-        exp = (m.get("expires_at") or "—")[:10]
-        if m.get("expired"):
-            exp += "(已过)"
         print(
             f"{m['id']:<17} {m['kind']:<8} {_clip(scope, 10):<10} "
-            f"{exp:<11} {_clip(m.get('content'), 60)}"
+            f"{_clip(m.get('content'), 60)}"
         )
 
 
@@ -39,13 +36,12 @@ def cmd_memory_search(memory: MemoryStore, query: str, k: int) -> None:
 
 
 def cmd_memory_add(memory: MemoryStore, content: str, kind: str, subject: str | None,
-                   sid: str | None, expires_days: int | None) -> None:
+                   sid: str | None) -> None:
     out = memory.commit([{
         "content": content,
         "kind": kind,
         "subject": subject or "",
         "session_id": sid,
-        "expires_in_days": expires_days,
     }])
     if not out.get("queued"):
         print("没有可入队的记忆（内容为空？）")
@@ -55,13 +51,13 @@ def cmd_memory_add(memory: MemoryStore, content: str, kind: str, subject: str | 
 
 
 def cmd_memory_edit(memory: MemoryStore, mid: str, content: str | None,
-                    subject: str | None, kind: str | None, expires: str | None) -> None:
-    if all(v is None for v in (content, subject, kind, expires)):
-        raise SystemExit("需要 --content / --subject / --kind / --expires")
+                    subject: str | None, kind: str | None) -> None:
+    if all(v is None for v in (content, subject, kind)):
+        raise SystemExit("需要 --content / --subject / --kind")
     if kind is not None and kind not in KIND_LABELS:
         raise SystemExit(f"kind 只能是 {' 或 '.join(KIND_LABELS)}")
     try:
-        ok = memory.update(mid, content, subject, kind, expires)
+        ok = memory.update(mid, content, subject, kind)
     except ValueError as e:
         raise SystemExit(str(e)) from e
     print(f"已更新记忆 {mid}" if ok else f"记忆不存在: {mid}")

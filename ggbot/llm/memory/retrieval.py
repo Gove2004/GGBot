@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from .rules import bigrams, is_expired
+from .rules import bigrams
 
 logger = logging.getLogger("ggbot.memory")
 
@@ -139,7 +139,6 @@ class RetrievalMixin:
             "session_id": m["session_id"],
             "source_session": m.get("source_session") or m.get("session_id"),
             "source_msg_id": m.get("source_msg_id") or "",
-            "expires_at": m.get("expires_at"),
             "score": round(score, 4),
             "ts": m["ts"],
         }
@@ -175,7 +174,7 @@ class RetrievalMixin:
         检索只读，不改任何计数。
         """
         all_rows, mat, pos = self._memory_snapshot()
-        rows = [r for r in all_rows if not is_expired(r) and self._visible(r, session_id)]
+        rows = [r for r in all_rows if self._visible(r, session_id)]
         candidates = rows
         kw_scores = {m["id"]: s for s, m in self._keyword_scores(query, candidates)}
         scored: list[tuple[float, dict]] = []

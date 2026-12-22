@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     mem = sub.add_parser("memory", help="记忆管理")
     msub = mem.add_subparsers(dest="mem_cmd", required=True)
 
-    sp = msub.add_parser("list", help="列出记忆（含归属、到期与内容）")
+    sp = msub.add_parser("list", help="列出记忆（含归属与内容）")
     sp.add_argument("--session", default=None)
     sp.add_argument("--subject", default=None, help="只看某个人的档案")
     sp.add_argument("--kind", default=None, choices=list(KIND_LABELS))
@@ -47,15 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="profile=某人的当前状态，event=发生过的一件事")
     sp.add_argument("--subject", default=None, help="这条是关于谁的")
     sp.add_argument("--session", default=None)
-    sp.add_argument("--expires-days", type=int, default=None, dest="expires_days",
-                    help="多少天后过期（只给自带截止日的事）")
 
     sp = msub.add_parser("edit", help="编辑记忆（改内容会重新向量化）")
     sp.add_argument("memory_id")
     sp.add_argument("--content", default=None)
     sp.add_argument("--subject", default=None)
     sp.add_argument("--kind", default=None, choices=list(KIND_LABELS))
-    sp.add_argument("--expires", default=None, help="到期时间 YYYY-MM-DD；传空串取消到期")
 
     sp = msub.add_parser("delete", help="删除记忆")
     sp.add_argument("memory_id")

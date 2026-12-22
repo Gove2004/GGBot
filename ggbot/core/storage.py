@@ -8,7 +8,7 @@
 messages 表存每条消息：role=user/assistant，sender=openid，sender_name=昵称，
 content=正文，attachments=附件JSON（图片URL等），msg_id/msg_seq/event_id=官方平台消息ID/序号/事件ID。
 两条独立时间线：read_state（有没有读进上下文）/ reply_state（这条要不要回、回合结果）。
-memories 表存长期记忆：type=profile/event（profile 取代判定、event 到期），embedding=向量字节；memory_jobs 存限速写入/合并队列。
+memories 表存长期记忆：type=profile/event（profile 取代判定、event 追加），写入即永久，embedding=向量字节；memory_jobs 存限速写入/合并队列。
 schedules 表统一存日程：plan/task 都先落记录，再由 wake 决定要不要开回合。
 """
 

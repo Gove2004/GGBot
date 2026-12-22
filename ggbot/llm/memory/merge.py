@@ -10,7 +10,7 @@ import numpy as np
 
 from ggbot.core.storage_meta import MEMORY_SCOPE_GLOBAL, MEMORY_SCOPE_SESSION
 
-from .rules import bigrams, is_expired, tidy_threshold
+from .rules import bigrams, tidy_threshold
 
 logger = logging.getLogger("ggbot.memory")
 
@@ -112,7 +112,7 @@ class MergeMixin:
     def similar_groups(self, threshold: float | None = None) -> dict:
         """「合并相似」的预览：只识别，不改库。"""
         now = datetime.now()
-        rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
+        rows = self.storage.get_all_memories()
         thr, clusters = self._similar_clusters(rows, threshold, now)
         out = []
         for cluster in clusters:
@@ -148,13 +148,13 @@ class MergeMixin:
     def enqueue_similar_merges(self, threshold: float | None = None) -> dict:
         """扫描相似簇并写成合并任务；真正合并由 worker 每分钟调一次 LLM 完成一条。
 
-        memory.merge 关闭时（弱模型默认）不登记任何合并任务，只追加+去重，不做 LLM 综合。
+        memory.merge 显式关闭时才不登记合并任务；默认开，近似条目不断综合、模糊化。
         """
-        if not self.m.get("merge", False):
+        if not self.m.get("merge", True):
             return {"threshold": 0.0, "scanned": 0, "groups": 0, "queued": 0,
                     "pending": self.storage.memory_job_pending_count(), "disabled": True}
         now = datetime.now()
-        rows = [r for r in self.storage.get_all_memories() if not is_expired(r, now)]
+        rows = self.storage.get_all_memories()
         thr, clusters = self._similar_clusters(rows, threshold, now)
         queued = 0
         for cluster in clusters:
@@ -187,11 +187,10 @@ class MergeMixin:
     def _merge_cluster_job(self, payload: dict) -> dict:
         """执行一条合并任务：请 LLM 把簇内条目综合成一条，写回并删掉其余条目。"""
         ids = [str(i) for i in payload.get("ids") or []]
-        now = datetime.now()
         rows = []
         for mid in ids:
             r = self.storage.get_memory(mid)
-            if r and not is_expired(r, now):
+            if r:
                 rows.append(r)
         if len(rows) < 2:
             return {"status": "skipped", "reason": "条目已不足两条", "merged": 0, "reduced": 0}

@@ -71,7 +71,7 @@ class QueueMixin:
                     res.update({"kind": "write", "job_id": job_id, "status": "done"})
                     return res
                 if kind == "merge":
-                    if not self.m.get("merge", False):
+                    if not self.m.get("merge", True):
                         self.storage.update_memory_job(job_id, "skipped", attempts, "相似合并已停用")
                         return {"kind": "merge", "job_id": job_id, "status": "skipped",
                                 "merged": 0, "reduced": 0}

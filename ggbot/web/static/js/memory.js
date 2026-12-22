@@ -2,7 +2,7 @@
 
 /* ================= 记忆 =================
  * 长期记忆台账（单页）。
- * 不分类别、不按人归属；每行直接放内容、写入/到期与编辑/删除，不再为同一条内容再开一层详情。 */
+ * 不分类别、不按人归属；每行直接放内容、写入时间与编辑/删除，不再为同一条内容再开一层详情。 */
 
 /* 记忆页一次拿到 {items,total,queue,searched}。
    searched 是后端说的「这批按相关度检索」，只影响表头文案，列表始终平铺。 */
@@ -29,14 +29,11 @@ function memRow(m) {
   const ts = String(m.ts || "");
   const day = ts ? ts.slice(5, 10) : "—";
   const rel = m.score != null ? `<div class="score">相关 ${Number(m.score).toFixed(3)}</div>` : "";
-  const expire = m.expires_at
-    ? `到期 ${esc(String(m.expires_at).slice(0, 10))}${m.expired ? ' <span class="badge fail">已过</span>' : ""}`
-    : "不过期";
   return `<li class="mem-item" data-id="${esc(m.id)}">
     <div class="mem-score"><div class="score">${esc(day)}</div>${rel}</div>
     <div class="mem-main">
       <div class="mem-text">${esc(m.content)}</div>
-      <div class="mem-meta muted">写入 ${esc(ts || "—")} · ${expire}</div>
+      <div class="mem-meta muted">写入 ${esc(ts || "—")}</div>
     </div>
     <div class="row-actions mem-actions">
       <button class="btn ghost small" data-action="memory-edit" data-id="${esc(m.id)}">编辑</button>
@@ -68,8 +65,7 @@ function openMemoryEdit(id) {
   if (!item) return;
   openModal(
     "编辑记忆",
-    `<label class="field"><span>内容</span><textarea id="mem-edit-content">${esc(item.content)}</textarea></label>
-     <label class="field"><span>到期日</span><input id="mem-edit-expires" class="input" type="date" value="${esc((item.expires_at || "").slice(0, 10))}" title="留空表示不过期"></label>`,
+    `<label class="field"><span>内容</span><textarea id="mem-edit-content">${esc(item.content)}</textarea></label>`,
     `<button class="btn ghost" data-action="modal-close">取消</button>
      <button class="btn primary" data-action="memory-save" data-id="${esc(id)}">保存</button>`
   );
@@ -83,7 +79,6 @@ async function saveMemory(id) {
       method: "PUT",
       body: {
         content,
-        expires_at: qs("#mem-edit-expires").value || "",
       },
     });
     closeModal();

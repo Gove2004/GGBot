@@ -2,7 +2,7 @@
 
 覆盖：
 - 有记忆命中时，最后一条 user 里出现【相关记忆】段，且排在新消息头之前
-- 注入行带归属/类别/到期元信息，正文按上限截断
+- 注入行带归属/类别/时间元信息，正文按上限截断
 - 检索用的就是本轮消息正文（日程到点用指令）
 - memory.inject 关掉 / 没有 memory 门面 → 不注入
 - 面板实时上下文（live_snapshot）走同一份注入
@@ -86,7 +86,6 @@ async def main():
           tail.index("【相关记忆】") < tail.index("你收到了一条新消息"), True)
     check("memory_hit_content", "小明喜欢喝美式" in tail, True)
     check("memory_meta_subject", "[小明#5401·档案·2026-12-01]" in tail, True)
-    check("memory_meta_expiry", "到期2026-12-25" in tail, True)
     check("search_query_is_turn", mem.queries[-1][0], "周末去哪玩")
     check("search_hits_param", mem.queries[-1][1], 3)
     check("search_session_scoped", mem.queries[-1][3], sid)
