@@ -149,7 +149,7 @@ print("[PASS] empty_token_bind_guard")
 
 assert client.post("/api/login", json={"token": "tok"}).status_code == 200
 
-# ---- 2c) 上下文页按当前库现算一份实时上下文（系统提示词/工具/状态/messages），不保存请求快照 ----
+# ---- 2c) 会话页只列真实会话：附件走签名 URL，系统与全局会话 404 ----
 SID_A = "group:AAAABBBB11112222"
 SID_B = "c2c:CCCC22222222"
 storage.get_or_create_session(SID_B, "c2c")
@@ -286,9 +286,10 @@ globalThis.state = {{memQueue: null, memItems: [], memoryQuery: "", memSel: null
 globalThis.esc = (s) => String(s);
 const nodes = {{}};
 globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", className: "",
-                                                      textContent: "", value: ""}});
+                                                      textContent: "", value: "",
+                                                      classList: {{toggle() {{}}}}}});
 const src = fs.readFileSync({json.dumps(str(STATIC / "js" / "memory.js"))}, "utf8");
-vm.runInThisContext(src + "\\n;globalThis.__mem={{memRow,paintMemories,memHead}};");
+vm.runInThisContext(src + "\\n;globalThis.__mem={{memRow,paintMemories,memHead,renderMemories}};");
 const one = __mem.memRow({{content: "小明喜欢喝美式", subject: "阿泽", kind: "event",
                            ts: "2026-12-19 10:00:00", expires_at: null, score: null}});
 if (one.includes("阿泽") || one.includes("事件流水") || one.includes("未归属")) {{
@@ -314,6 +315,20 @@ const head = nodes["#mem-total"].textContent;
 if (!head.includes("整理队列 3 条") || !head.includes("失败 1 条")) {{
   throw new Error("队列状态没进表头: " + head);
 }}
+// 分页：total 大于已载入条数时显示「载入更多」与进度文案，renderMemories 记录 offset
+let hidden = null;
+nodes["#mem-more"].classList.toggle = (_c, force) => {{ hidden = force; }};
+__mem.renderMemories({{items: [{{id: "a", content: "第一条", ts: "2026-12-19 10:00:00"}},
+  {{id: "b", content: "第二条", ts: "2026-12-19 09:00:00"}}], total: 5, offset: 0, searched: false}});
+if (state.memOffset !== 2) throw new Error("renderMemories 没记录 offset: " + state.memOffset);
+if (hidden !== false) throw new Error("还有更多记忆时按钮应显示");
+if (!nodes["#mem-more-note"].textContent.includes("2 / 共 5 条")) {{
+  throw new Error("分页进度文案不对: " + nodes["#mem-more-note"].textContent);
+}}
+__mem.paintMemories([{{id: "a", content: "第一条", ts: "2026-12-19 10:00:00"}}], 1, false);
+if (hidden !== true) throw new Error("全部载入后按钮应隐藏");
+__mem.paintMemories([{{id: "a", content: "第一条", ts: "2026-12-19 10:00:00"}}], 1, true);
+if (hidden !== true) throw new Error("检索结果不应显示载入更多");
 """
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)
 assert r.returncode == 0, (r.stdout + r.stderr)
@@ -332,7 +347,7 @@ globalThis.labelFromKey = (k) => String(k || "");
 globalThis.setMobileLevel = () => {{}};
 const nodes = {{}};
 globalThis.qs = (id) => nodes[id] || (nodes[id] = {{innerHTML: "", value: "", scrollTop: 0,
-  scrollHeight: 0, classList: {{toggle() {{}}}}}});
+  scrollHeight: 0, textContent: "", classList: {{toggle() {{}}}}}});
 const src = fs.readFileSync({json.dumps(str(STATIC / "js" / "sessions.js"))}, "utf8");
 vm.runInThisContext(src + "\\n;globalThis.__sessions={{setSessions,renderSessions}};");
 __sessions.setSessions([{{id: "group:ABC12345", label: "群聊#ABC1", last_message: "hello world",
@@ -343,6 +358,13 @@ if (!html.includes("hello world") || !html.includes("group:ABC12345") || !html.i
 }}
 if (html.includes("badge") || html.includes("在线") || html.includes("离线")) {{
   throw new Error("会话行不该再带逐会话在线标签: " + html);
+}}
+// 截断提示：后端只回最近 N 条但总数更大时说清楚
+__sessions.setSessions([{{id: "group:ABC12345", label: "群聊#ABC1", last_message: "hello world",
+  message_count: 3, waiting_count: 0, last_ts: 1700000000}}], 800);
+if (state.sessionsTotal !== 800) throw new Error("total 没存进 state: " + state.sessionsTotal);
+if (!nodes["#sessions-total"].textContent.includes("仅显示最近 1 个会话，共 800 个")) {{
+  throw new Error("会话截断提示不对: " + nodes["#sessions-total"].textContent);
 }}
 """
 r = subprocess.run([node, "-e", script], capture_output=True, text=True)

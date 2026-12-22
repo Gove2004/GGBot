@@ -52,6 +52,8 @@ async def _ds_memories(p, q: _Q) -> dict:
         # 限速队列状态：待处理 / 失败 / 上次处理时间，与筛选无关
         "queue": await asyncio.to_thread(p.memory.queue_stats),
         "searched": bool(needle),
+        "offset": 0,
+        "limit": 0,
     }
     if needle:
         # 「检索」也只列命中；queue 照样带上
@@ -59,12 +61,14 @@ async def _ds_memories(p, q: _Q) -> dict:
             p.memory.search, needle, q.num("k", 50, 1, 50))
         out["items"] = await asyncio.to_thread(p.memory.panel_rows, hits)
         out["total"] = len(out["items"])
+        out["limit"] = len(out["items"])
     else:
+        limit, offset = q.num("limit", 200, 1, 500), q.num("offset", 0, 0)
         rows = await asyncio.to_thread(
-            p.storage.list_memories, None, q.num("limit", 200, 1, 500), q.num("offset", 0, 0),
-            subject, kind)
+            p.storage.list_memories, None, limit, offset, subject, kind)
         out["items"] = await asyncio.to_thread(p.memory.panel_rows, rows)
         out["total"] = await asyncio.to_thread(p.storage.count_memories, None, subject, kind)
+        out["offset"], out["limit"] = offset, limit
     return {"memories": out}
 
 
@@ -127,5 +131,6 @@ async def _ds_settings(p, q: _Q) -> dict:
 
 async def _ds_permissions(p, q: _Q) -> dict:
     perms = p.perms()
-    return {"permissions": {"members": perms.members(), "default_level": perms.default_level},
+    members = await asyncio.to_thread(perms.members)
+    return {"permissions": {"members": members, "default_level": perms.default_level},
             "levels": level_contract()}

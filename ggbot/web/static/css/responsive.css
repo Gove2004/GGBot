@@ -93,9 +93,7 @@
   .persona-card { min-height: 0; }
   .persona-card .persona-text { height: auto; min-height: 46dvh; margin: var(--s-3) var(--s-4) 0; }
   .persona-card .persona-foot { padding: var(--s-2) var(--s-4) var(--s-3); }
-  .mem-ledger, .ctx-page { max-height: none; min-height: 0; }
-  .ctx-page { overflow: visible; }
-  .ctx-live-body { overflow: visible; padding: var(--s-3) var(--s-4) var(--s-4); }
+  .mem-ledger { max-height: none; min-height: 0; }
   .mem-list { max-height: calc(100dvh - 310px); }
   .list-page { max-height: none; min-height: 0; }
   .list-page .actor-list { max-height: calc(100dvh - 260px); }
@@ -191,9 +189,8 @@
   #page-schedule .schedule-meta { gap: 6px; }
 
   /* 单页卡片的页头/筛选行收窄到手机内边距 */
-  .logs-page > .pane-head, .mem-ledger .pane-head, .ctx-page .pane-head, .page-card > .pane-head, .tools-page > .card-head, .list-page > .card-head { padding: var(--s-3) var(--s-3) 0; }
+  .logs-page > .pane-head, .mem-ledger .pane-head, .page-card > .pane-head, .tools-page > .card-head, .list-page > .card-head { padding: var(--s-3) var(--s-3) 0; }
   .logs-page > .list-filter, .mem-ledger .list-filter { padding: 0 var(--s-3); }
-  .ctx-live-body { padding: var(--s-3); }
   .logs-page .log-wrap { margin: 0 var(--s-3) var(--s-3); }
   .emoji-wrap { padding: var(--s-2) var(--s-3) var(--s-3); }
 

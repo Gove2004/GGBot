@@ -50,6 +50,22 @@ for gone in ("chat", "knowledge", "mail", "remind"):
     assert not (PROJECT / gone).exists(), gone
 assert not (PROJECT / "media" / "gen.py").exists(), "生图工具已移除"
 assert not (PROJECT / "core" / "bash.py").exists(), "bash 工具已移除"
+for stale in ("core/config.json", "media/generate/config.json"):
+    assert not (PROJECT / stale).exists(), f"已下线工具不应留下孤立配置: {stale}"
+
+# 工具 default_config 与同目录 config.example.json 的键集合必须一致（密钥字段写法除外）
+import json
+for tool in reg.tools.values():
+    if not tool.config_owner or not tool.default_config:
+        continue
+    example_path = PROJECT / tool.key / "config.example.json"
+    if not example_path.exists():
+        continue
+    example_keys = set(json.loads(example_path.read_text(encoding="utf-8")))
+    assert example_keys == set(tool.default_config), (
+        f"{tool.key} 的 config.example.json 与 default_config 键不一致: "
+        f"模板多 {sorted(example_keys - set(tool.default_config))}，"
+        f"代码多 {sorted(set(tool.default_config) - example_keys)}")
 
 # 数据目录：分类目录自己就是数据目录（配置、素材、参考音频同目录）
 for name in ("emoji/config.json", "media/audio/config.json",

@@ -5,7 +5,7 @@
 - 注入行带归属/类别/时间元信息，正文按上限截断
 - 检索用的就是本轮消息正文（日程到点用指令）
 - memory.inject 关掉 / 没有 memory 门面 → 不注入
-- 面板实时上下文（live_snapshot）走同一份注入
+- 即席上下文快照（live_snapshot，供调试/运维）走同一份注入
 """
 
 import asyncio
@@ -135,7 +135,7 @@ async def main():
     check("schedule_query_is_action", mem.queries[-1][0], "催小明交稿")
     st.close()
 
-    # ---------- 6) 面板实时上下文同一份注入 ----------
+    # ---------- 6) 即席上下文快照（live_snapshot）同一份注入 ----------
     st = make_storage("inj6.db")
     sid = st.get_or_create_session("group:INJ6", "group")
     st.add_message(sid, "user", "u1", "记得交稿吗", sender_name="小明",

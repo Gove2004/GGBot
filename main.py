@@ -149,6 +149,20 @@ def _wipe_db(db_path: Path) -> None:
             pass
 
 
+async def _cancel_and_wait(task: asyncio.Task | None) -> None:
+    """取消后台任务并等它真正结束，再关存储/停 worker。
+
+    只 cancel 不 await 的话，被取消的协程可能还停在 to_thread 的 SQLite 调用里，
+    紧接着 storage.close() 就会撞上 closed database。
+    """
+    if task is None:
+        return
+    if not task.done():
+        task.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await task
+
+
 async def _run_bot(state: dict, creds: tuple[str, str], instance: QQBot, log) -> None:
     """跑一个 QQBot 网关连接；正常/异常结束时放开 supervisor 的延迟重试。"""
     try:
@@ -271,8 +285,6 @@ async def main(cfg: Config | None = None) -> None:
     # 日程的真相在 schedules 表里，这里只是把巡检循环跑起来：重启后错过的按宽限处置
     schedules = Schedules(executor.rt, presence.run_schedule)
     schedule_scan = asyncio.create_task(schedules.run())
-    # 开机清一次日程历史（终态行过了保留天数就退场），之后由巡检循环按间隔继续清
-    schedule_sweep = asyncio.create_task(asyncio.to_thread(schedules.sweep))  # noqa: F841
 
     async def _temp_cleanup_loop():
         """temp 目录过期文件清理（storage.temp_ttl_hours，默认 24h），每小时巡检一次。"""
@@ -298,10 +310,8 @@ async def main(cfg: Config | None = None) -> None:
         await _bot_supervisor(cfg, intents, executor, presence, storage, log)
     finally:
         await presence.stop()
-        schedule_scan.cancel()
-        cleanup_task.cancel()
-        if web_task:
-            web_task.cancel()
+        for task in (schedule_scan, cleanup_task, web_task):
+            await _cancel_and_wait(task)
         memory.stop_worker()
         storage.close()
         try:

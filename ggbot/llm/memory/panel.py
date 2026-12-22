@@ -23,3 +23,18 @@ class PanelMixin:
             "model": self.model,
             "total": len(self.storage.get_all_memories()),
         }
+
+    def reindex_embeddings(self) -> dict:
+        """按当前嵌入模型把全部记忆重新向量化（换模型/换维度后的运维入口）。"""
+        if not self.enabled:
+            raise ValueError("embedding 未启用，无法重嵌向量")
+        rows = self.storage.get_all_memories()
+        if not rows:
+            return {"total": 0, "updated": 0, "dim": 0}
+        vecs = self.embed_many([str(r.get("content") or "") for r in rows])
+        dim = int(vecs[0].size) if vecs else 0
+        updated = 0
+        for row, vec in zip(rows, vecs):
+            self.storage.update_memory(row["id"], embedding=vec.astype("float32").tobytes())
+            updated += 1
+        return {"total": len(rows), "updated": updated, "dim": dim}

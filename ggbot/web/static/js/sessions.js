@@ -65,8 +65,9 @@ function setSessionOptions(rows) {
   state.sessions = Array.isArray(rows) ? rows : [];
   populateSessionSelects();
 }
-function setSessions(rows) {
+function setSessions(rows, total) {
   setSessionOptions(rows);
+  state.sessionsTotal = Number(total) || 0;
   renderSessionsPage();
 }
 
@@ -115,6 +116,12 @@ function renderSessions() {
     </button>`;
   }).join("");
   if (!rows.length) list.innerHTML = `<div class="empty">${q ? "没有匹配的会话" : "暂无会话"}</div>`;
+  const note = qs("#sessions-total");
+  if (note) {
+    const total = Number(state.sessionsTotal || state.sessions.length || 0);
+    const shown = state.sessions.length;
+    note.textContent = total > shown ? `仅显示最近 ${shown} 个会话，共 ${total} 个` : "";
+  }
   list.scrollTop = top;
 }
 

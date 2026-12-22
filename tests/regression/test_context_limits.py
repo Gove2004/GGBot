@@ -154,7 +154,7 @@ async def main():
     assert all(m["role"] != "system" for m in messages[1:]), "记忆拼进本轮 user，不另起 system 段"
     assert len(mem.queries) == 1 and mem.queries[0][0] == "现在几点了", "组装上下文按本轮内容检索一次"
     assert captured["base_len"] == 1 + 128, captured["base_len"]
-    # 日程驱动请求仍按完整上下文组装（面板实时上下文只在请求时现算，不保存请求快照）
+    # 日程驱动请求仍按完整上下文组装（即席上下文快照 live_snapshot 只在请求时现算，不保存快照）
     captured.clear()
     sched = {"id": 5, "due_ts": 1700000000, "content": "提醒喝水", "action": "叫小明喝水",
              "owner": "u1", "owner_name": "小明"}

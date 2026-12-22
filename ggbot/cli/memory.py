@@ -93,3 +93,19 @@ def cmd_memory_merge(memory: MemoryStore, threshold: float | None, yes: bool) ->
     r = memory.merge_similar(threshold)
     print(f"阈值 {r['threshold']} · 发现 {r['groups']} 组 · 新入队 {r['queued']} 组 · "
           f"待处理 {r['pending']} 条 · 当前共 {r['total']} 条")
+
+
+def cmd_memory_reindex(memory: MemoryStore, yes: bool) -> None:
+    """换过嵌入模型后按当前模型重嵌全部记忆向量。"""
+    status = memory.embed_status()
+    if not status.get("enabled"):
+        raise SystemExit("embedding 未启用（关键词模式），没有可重嵌的向量")
+    if not yes and not _confirm(
+            f"按当前模型 {status.get('model') or '（未命名）'} 重嵌全部 {status.get('total', 0)} 条记忆的向量？"):
+        print("已取消")
+        return
+    try:
+        out = memory.reindex_embeddings()
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"重嵌失败：{e}") from e
+    print(f"已重嵌 {out['updated']}/{out['total']} 条记忆（维度 {out['dim']}）")

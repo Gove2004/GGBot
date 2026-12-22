@@ -108,6 +108,9 @@ document.addEventListener("click", async (event) => {
     case "memory-merge-similar-save":
       saveMemoryMergeSimilar();
       break;
+    case "memory-more":
+      loadMoreMemories();
+      break;
     case "schedule-delete":
       deleteSchedule(id);
       break;

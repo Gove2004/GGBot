@@ -273,6 +273,7 @@
               <button class="btn ghost small" data-action="refresh-sessions">刷新</button>
             </div>
             <input id="sess-q" class="input search-input" placeholder="筛选会话 / 摘要…">
+            <p class="card-sub" id="sessions-total"></p>
             <div id="sessions-list" class="session-list"><div class="empty">加载中…</div></div>
           </aside>
           <div id="session-detail" class="card detail-pane">
@@ -300,6 +301,10 @@
           <ul id="mem-body" class="mem-list" aria-label="长期记忆">
             <li class="empty">加载中…</li>
           </ul>
+          <div class="schedule-foot">
+            <button class="btn ghost small hidden" id="mem-more" data-action="memory-more">载入更多</button>
+            <span id="mem-more-note" class="muted"></span>
+          </div>
         </div>
       </section>
 

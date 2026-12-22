@@ -8,6 +8,7 @@
    searched 是后端说的「这批按相关度检索」，只影响表头文案，列表始终平铺。 */
 function renderMemories(d) {
   state.memQueue = d.queue || null;
+  state.memOffset = (Number(d.offset) || 0) + (d.items || []).length;
   paintMemories(d.items || [], d.total, d.searched);
 }
 
@@ -52,6 +53,32 @@ function paintMemories(items, total, isSearch) {
   body.innerHTML = state.memItems.length
     ? state.memItems.map(memRow).join("")
     : `<li class="empty">${isSearch ? "没有匹配的记忆" : "暂无记忆"}</li>`;
+  const moreBtn = qs("#mem-more");
+  const note = qs("#mem-more-note");
+  const totalN = total == null ? state.memItems.length : Number(total);
+  const more = !isSearch && totalN > state.memItems.length;
+  if (moreBtn) moreBtn.classList.toggle("hidden", !more);
+  if (note) note.textContent = more ? `已载入 ${state.memItems.length} / 共 ${totalN} 条` : "";
+}
+
+async function loadMoreMemories() {
+  const btn = qs("#mem-more");
+  if (btn) { btn.disabled = true; btn.textContent = "载入中…"; }
+  try {
+    const params = new URLSearchParams({
+      limit: "200",
+      offset: String(state.memOffset || state.memItems.length || 0),
+    });
+    const d = await api(`/api/page/memory?${params}`);
+    const page = (d.memories && d.memories.items) || [];
+    if (!page.length) return;
+    state.memOffset = (state.memOffset || 0) + page.length;
+    paintMemories((state.memItems || []).concat(page), (d.memories || {}).total, false);
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "载入更多"; }
+  }
 }
 
 async function searchMemories() {

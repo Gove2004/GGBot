@@ -53,7 +53,7 @@ const PAGE_RENDER = {
   // 仪表盘的实时读数来自 shell，页面本身无需额外渲染（d.dash 仅占位对齐数据契约）
   dash: (d) => { void d.dash; },
   logs: (d) => renderLogs(d.logs),
-  sessions: (d) => setSessions(d.sessions),
+  sessions: (d) => setSessions(d.sessions, d.total),
   schedule: (d) => { setSessionOptions(d.sessions); renderSchedulePage(d.schedules); },
   memory: (d) => renderMemories(d.memories),
   emojis: (d) => renderEmojis(d.emojis),

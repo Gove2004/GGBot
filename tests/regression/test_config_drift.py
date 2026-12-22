@@ -51,6 +51,15 @@ example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
 allowed = set(ALLOWED_SETTINGS)
 template = set(leaves(example))
 
+# memory.merge 定案为默认开：模板值、fill_defaults 缺省值两处必须同口径
+from ggbot.core.config_schema import fill_defaults  # noqa: E402
+
+assert example["memory"]["merge"] is True, "模板里 memory.merge 应为 true"
+bare = {"appid": "x", "appsecret": "y"}
+fill_defaults(bare)
+assert bare["memory"]["merge"] is True and bare["memory"]["reconcile"] is False, bare["memory"]
+print("[PASS] memory.merge 默认为开（模板 = fill_defaults）")
+
 # 1) 白名单 ⊆ 模板
 missing = sorted(allowed - template)
 assert not missing, f"白名单路径不在 config.example.json: {missing}"

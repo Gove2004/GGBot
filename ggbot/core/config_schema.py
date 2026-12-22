@@ -227,9 +227,9 @@ def fill_defaults(data: dict) -> bool:
     if not isinstance(mem, dict):
         mem = data["memory"] = {}
         changed = True
-    # 弱模型默认只追加+去重：取代判定与相似合并默认关，相关记忆自动注入默认开。
-    # 存量配置只补缺键、不改已显式设过的值。
-    for key, default in (("reconcile", False), ("merge", False), ("inject", True)):
+    # 弱模型默认只追加+去重：取代判定默认关，相似合并与相关记忆自动注入默认开
+    # （写入即永久，靠后台不断综合模糊化）。存量配置只补缺键、不改已显式设过的值。
+    for key, default in (("reconcile", False), ("merge", True), ("inject", True)):
         if key not in mem:
             mem[key] = default
             changed = True

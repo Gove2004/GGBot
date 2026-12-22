@@ -44,19 +44,32 @@ class MergeMixin:
             return (kind, "session", sid)
         return (kind, "row", str(row.get("id") or id(row)))
 
+    def _pair_sim(self, a: dict, b: dict) -> float:
+        """两条记忆的相似度：同维向量用余弦，向量缺失/维度不一致（换过嵌入模型）退回关键词包含度。"""
+        if self.enabled:
+            ea, eb = a.get("embedding"), b.get("embedding")
+            if ea and eb:
+                va = np.frombuffer(ea, dtype=np.float32)
+                vb = np.frombuffer(eb, dtype=np.float32)
+                if va.size and va.size == vb.size:
+                    return self._score(va, float(np.linalg.norm(va)), vb)
+        ga = bigrams(a.get("content") or "")
+        gb = bigrams(b.get("content") or "")
+        return len(ga & gb) / min(len(ga), len(gb)) if ga and gb else 0.0
+
     def _similar_clusters(self, rows: list[dict], threshold: float | None,
                           now: datetime | None = None) -> tuple[float, list[list[dict]]]:
         """找出「相似到可以合并」的条目簇（面板预览与自动合并同一口径）。
 
         只在 `_merge_scope` 分出的组内比较：profile 必须有同一个稳定 id，
         session 事件必须在同一来源会话，避免把不同人的相似句子抹成一条。
-        阈值随总条数放宽，且对所有类别一视同仁（不再给 profile 夹 0.95 下限）。
+        阈值随总条数放宽，且对所有类别一视同仁（不再给 profile 夹 0.95 下限）；
+        换过嵌入模型的旧维向量不抛错，按关键词相似度参与。
         返回（实际阈值, 簇列表）；簇内按写入时间从新到旧排。
         """
-        vec_rows = [r for r in rows if r.get("embedding")] if self.enabled else list(rows)
         thr = threshold if threshold is not None else tidy_threshold(len(rows))
         groups: dict[tuple, list[dict]] = {}
-        for r in vec_rows:
+        for r in rows:
             groups.setdefault(self._merge_scope(r), []).append(r)
         clusters: list[list[dict]] = []
         for group in groups.values():
@@ -65,22 +78,9 @@ class MergeMixin:
                 continue
             cut = thr
             sims = [[0.0] * n for _ in range(n)]
-            if self.enabled:
-                mat = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in group])
-                norms = np.linalg.norm(mat, axis=1)
-                mat = mat / np.where(norms < 1e-9, 1.0, norms)[:, None]
-                raw = mat @ mat.T
-                for i in range(n):
-                    for j in range(i + 1, n):
-                        sims[i][j] = sims[j][i] = float(raw[i][j])
-            else:
-                grams = [bigrams(r.get("content") or "") for r in group]
-                for i in range(n):
-                    for j in range(i + 1, n):
-                        if not grams[i] or not grams[j]:
-                            continue
-                        sim = len(grams[i] & grams[j]) / min(len(grams[i]), len(grams[j]))
-                        sims[i][j] = sims[j][i] = sim
+            for i in range(n):
+                for j in range(i + 1, n):
+                    sims[i][j] = sims[j][i] = self._pair_sim(group[i], group[j])
             parent = list(range(n))
 
             def find(x: int) -> int:
@@ -116,18 +116,8 @@ class MergeMixin:
         thr, clusters = self._similar_clusters(rows, threshold, now)
         out = []
         for cluster in clusters:
-            pairs = []
-            for i in range(len(cluster)):
-                for j in range(i + 1, len(cluster)):
-                    a, b = cluster[i], cluster[j]
-                    if self.enabled and a.get("embedding") and b.get("embedding"):
-                        va = np.frombuffer(a["embedding"], dtype=np.float32)
-                        vb = np.frombuffer(b["embedding"], dtype=np.float32)
-                        sim = self._score(va, float(np.linalg.norm(va)), vb)
-                    else:
-                        ga, gb = bigrams(a.get("content") or ""), bigrams(b.get("content") or "")
-                        sim = len(ga & gb) / min(len(ga), len(gb)) if ga and gb else 0.0
-                    pairs.append(sim)
+            pairs = [self._pair_sim(cluster[i], cluster[j])
+                     for i in range(len(cluster)) for j in range(i + 1, len(cluster))]
             out.append({
                 "score": round(max(pairs), 3) if pairs else 0.0,
                 "kind": cluster[0].get("type") or "profile",

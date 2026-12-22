@@ -88,6 +88,14 @@ class SessionDAO:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def count_sessions(self) -> int:
+        """面板会话总数（排除内部系统/全局会话），用于截断提示。"""
+        with self._lock, self._conn() as c:
+            return c.execute(
+                "SELECT COUNT(*) FROM sessions WHERE id NOT IN (?, ?)",
+                ("global:timeline", "system:0000"),
+            ).fetchone()[0]
+
     def list_session_options(self, limit: int = 500) -> list[dict]:
         """只给面板下拉用的轻量会话清单：id / key / scene，不算消息计数与最后一条。
 

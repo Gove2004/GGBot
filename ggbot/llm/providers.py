@@ -137,11 +137,19 @@ class EmbeddingProvider:
         self.client = _openai_client(self.base_url, api_key, 10)
 
     def embed_batch(self, texts: list[str]) -> list[np.ndarray]:
-        """一次向量请求；返回顺序按服务商给的 index 排好。"""
+        """一次向量请求；返回顺序按服务商给的 index 排好。
+
+        必须和输入条数一一对应：部分网关对空文本/超长文本会悄悄漏行，
+        直接按位置落库会把下一条的向量错配给当前条。
+        """
         resp = self.client.embeddings.create(model=self.model, input=texts)
         rows = sorted(resp.data, key=lambda d: d.index)
         if not rows:
             raise RuntimeError("embedding 返回为空")
+        if len(rows) != len(texts):
+            raise RuntimeError(f"embedding 返回条数不匹配: 期望 {len(texts)}，实际 {len(rows)}")
+        if [int(r.index) for r in rows] != list(range(len(texts))):
+            raise RuntimeError("embedding 返回 index 不连续或不完整")
         return [np.array(r.embedding, dtype=np.float32) for r in rows]
 
 

@@ -137,61 +137,6 @@
 .mini-meta { display: flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-2); }
 .mini-text { margin-top: var(--s-1); color: var(--ink-body); font-size: var(--fs-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 实时上下文详情：系统提示词 / 工具 / messages */
-.ctx-pre {
-  margin: 0; padding: var(--s-3); border-radius: var(--radius-sm);
-  background: var(--recess); border: 1px solid var(--border-soft);
-  color: var(--ink-body); font-family: var(--mono); font-size: var(--fs-2);
-  line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere;
-}
-.ctx-prompt { max-height: 38vh; overflow: auto; }
-.ctx-fold { border-top: 1px solid var(--border-soft); padding-top: var(--s-3); }
-.ctx-fold > summary {
-  display: flex; align-items: center; gap: var(--s-2);
-  cursor: pointer; list-style: none; user-select: none;
-}
-.ctx-fold > summary::-webkit-details-marker { display: none; }
-.ctx-fold > summary h3 { margin: 0; }
-.ctx-fold > summary::before,
-.ctx-tool > summary::before {
-  content: ""; width: 5px; height: 5px; flex: 0 0 auto;
-  border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
-  transform: rotate(-45deg); transition: transform .15s ease;
-}
-.ctx-fold[open] > summary::before,
-.ctx-tool[open] > summary::before { transform: rotate(45deg); }
-.ctx-fold > .ctx-pre, .ctx-fold > .ctx-tools, .ctx-fold > .ctx-empty-inline { margin-top: var(--s-3); }
-.ctx-fold > .ctx-tools { margin-top: var(--s-2); }
-.ctx-kv {
-  display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--s-3);
-  padding: var(--s-2) 0; border-bottom: 1px solid var(--border-soft);
-  font-size: var(--fs-3);
-}
-.ctx-kv:last-of-type { border-bottom: 0; }
-.ctx-kv span { color: var(--muted); font-size: var(--fs-2); }
-.ctx-kv b { font-weight: 500; color: var(--ink-strong); overflow-wrap: anywhere; }
-.ctx-subhead { margin: var(--s-3) 0 var(--s-2); color: var(--muted); font-size: var(--fs-2); }
-.ctx-empty-inline { margin: 0; color: var(--faint); font-size: var(--fs-2); }
-.ctx-tools { display: flex; flex-direction: column; gap: var(--s-2); }
-.ctx-tool { border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--panel-solid); }
-.ctx-tool summary {
-  display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3);
-  cursor: pointer; list-style: none;
-}
-.ctx-tool summary::-webkit-details-marker { display: none; }
-.ctx-tool summary code { color: var(--ink-live); font-family: var(--mono); font-size: var(--fs-2); font-weight: 600; }
-.ctx-tool summary span { color: var(--muted); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-tool .ctx-pre { margin: 0 var(--s-3) var(--s-3); max-height: 260px; overflow: auto; }
-.ctx-messages { display: flex; flex-direction: column; gap: var(--s-2); }
-.ctx-msg { border: 1px solid var(--border-soft); border-left: 2px solid var(--idle); border-radius: var(--radius-sm); background: var(--panel-solid); }
-.ctx-msg.ctx-role-system { border-left-color: var(--info); }
-.ctx-msg.ctx-role-assistant { border-left-color: var(--live); }
-.ctx-msg.ctx-role-user { border-left-color: var(--amber); }
-.ctx-msg-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-3) 0; }
-.ctx-role { color: var(--muted); font-family: var(--mono); font-size: var(--fs-2); }
-.ctx-tool-id { color: var(--faint); font-family: var(--mono); font-size: var(--fs-2); }
-.ctx-msg .ctx-pre { margin: var(--s-2); background: transparent; border: 0; padding: 0; }
-
 /* ================= 分栏工作区 ================= */
 .master-detail .card { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .pane-head {
@@ -726,8 +671,7 @@ tr:hover .row-actions { opacity: 1; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
 /* ================= 分栏工作区 =================
- * 只有会话、日程需要「列表 + 详情」并排；其余页面各自选更合适的单页模式。
- * 上下文是单页实时读数（侧栏独立页），不分栏。 */
+ * 只有会话、日程需要「列表 + 详情」并排；其余页面各自选更合适的单页模式。 */
 .master-detail {
   display: grid;
   grid-template-columns: var(--list-w, clamp(300px, 26vw, 360px)) minmax(0, 1fr);
@@ -751,28 +695,6 @@ tr:hover .row-actions { opacity: 1; }
 .list-filter .input { flex: 1 1 120px; width: auto; min-width: 0; }
 .list-filter .sel { flex: 0 0 auto; width: auto; max-width: 118px; }
 .list-filter .btn { flex: 0 0 auto; }
-
-/* 上下文：单页实时读数（系统提示词 / 工具 / 状态 / messages），不设列表或分栏 */
-.ctx-picker { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: 0 var(--s-1); margin: var(--s-2) 0; }
-.ctx-picker .sel { flex: 0 0 auto; width: auto; max-width: 220px; }
-.ctx-page { padding: 0; display: flex; flex-direction: column; max-height: calc(100vh - 232px); min-height: 420px; overflow: hidden; }
-.ctx-page .pane-head { padding: var(--s-4) var(--s-5) 0; }
-.ctx-live { min-height: 0; }
-.ctx-live-body {
-  flex: 1; min-height: 0; overflow-y: auto;
-  padding: var(--s-3) var(--s-5) var(--s-5);
-  display: flex; flex-direction: column; gap: var(--s-4);
-}
-.ctx-live-body .modal-section { margin: 0; }
-/* token 分段：贴在统计行底部独占一行，等宽数字，不另起边框 */
-.ctx-token-parts {
-  flex-basis: 100%; padding-top: var(--s-1);
-  font-size: var(--fs-2); color: var(--muted);
-}
-.ctx-token-parts b {
-  font-family: var(--mono); font-variant-numeric: tabular-nums;
-  font-weight: 600; color: var(--ink-strong);
-}
 
 .detail-pane > [data-panel] { flex: 1; min-height: 0; }
 .detail-pane > .detail-inner { overflow: hidden; }

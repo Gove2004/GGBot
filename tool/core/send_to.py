@@ -80,6 +80,13 @@ class SendTo(Tool):
             return {"ok": False, "error": "目标为空"}
         sid = f"{scene}:{target}"
 
+        # 跨会话发送永远是主动消息：和正文/媒体的主动分支同一道闸门，被拦就不碰平台
+        blocked = self.rt.outbox.gate.block_reason(sid)
+        if blocked:
+            logger.warning("跨会话发送被拦 %s: %s", session_label(sid), blocked,
+                           extra={"session": session_label(sid)})
+            return {"ok": False, "error": f"发给 {to} 被拦：{blocked}（稍后再试）"}
+
         try:
             await self.rt.bot.send_text(target, text, scene, msg_id=None, msg_seq=1)
         except Exception as e:  # noqa: BLE001
@@ -87,6 +94,8 @@ class SendTo(Tool):
                            extra={"session": session_label(sid)})
             return {"ok": False,
                     "error": f"发给 {to} 失败：{e}（对方可能关了主动消息、未互加或触到主动配额）"}
+        # 发出一条记一条：频控口径与 outbound/send_media 一致，按条计数不是按轮
+        self.rt.outbox.gate.note(sid)
 
         tctx = {"session_id": sid, "target": target, "scene": scene,
                 "actor": ctx.get("actor") or {}}

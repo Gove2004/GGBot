@@ -12,6 +12,7 @@
     .venv\\Scripts\\python -m ggbot.cli memory edit <id> --content "新的内容"
     .venv\\Scripts\\python -m ggbot.cli memory delete <id> --yes
     .venv\\Scripts\\python -m ggbot.cli memory merge --yes
+    .venv\\Scripts\\python -m ggbot.cli memory reindex --yes
 
     .venv\\Scripts\\python -m ggbot.cli schedule list [--status all] [--session 群1A2B3C4D]
     .venv\\Scripts\\python -m ggbot.cli schedule show 12
@@ -30,7 +31,7 @@ from ggbot.cli.common import (  # noqa: F401
 )
 from ggbot.cli.memory import (  # noqa: F401
     cmd_memory_add, cmd_memory_delete, cmd_memory_edit, cmd_memory_list,
-    cmd_memory_merge, cmd_memory_purge, cmd_memory_search,
+    cmd_memory_merge, cmd_memory_purge, cmd_memory_reindex, cmd_memory_search,
 )
 from ggbot.cli.parser import build_parser
 from ggbot.cli.schedules import (  # noqa: F401
@@ -80,6 +81,8 @@ def main() -> None:
                                 args.subject, args.kind)
             elif args.mem_cmd == "merge":
                 cmd_memory_merge(memory, args.threshold, args.yes)
+            elif args.mem_cmd == "reindex":
+                cmd_memory_reindex(memory, args.yes)
         elif args.cmd == "schedule":
             sid = _resolve_session(storage, args.session) if getattr(args, "session", None) else None
             if args.schedule_cmd == "show":

@@ -80,7 +80,7 @@ class Presence:
 
 
 class StubExecutor:
-    """上下文页读工具 schema；其余页面的数据读取走同一对象的空工具表。"""
+    """面板读数走同一对象：工具 schema 按页面需要返回，其余数据读取用空工具表。"""
 
     def __init__(self, schemas):
         self._schemas = schemas
@@ -159,7 +159,7 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             attachments = [{"content_type": "image/png", "filename": "pixel.png",
                             "size": png.stat().st_size, "url": "",
                             "local_path": str(png), "asr_text": ""}]
-        # 最后一条保持 waiting：实时上下文以它为本轮待处理输入；其余已回消息进历史窗口
+        # 最后一条保持 waiting：会话页详情把它显示为待处理；其余已回消息进历史窗口
         state = {} if i == TOTAL - 1 else {"read_state": "read", "reply_state": "answered"}
         storage.add_message(SID, "user", "u1", f"e2e message {i}", sender_name="小明",
                             attachments=attachments, **state)

@@ -131,6 +131,19 @@ async def main():
     check("send_to_denied", res2.get("ok"), False)
     res3 = await ex.execute("send_to", {"to": "查无此人", "text": "hi"}, ctx)
     check("send_to_unknown", res3.get("ok"), False)
+    # 主动闸门：成功一条计一条，满了就拦下且不碰平台
+    check("send_to_gate_noted", len(ex.outbox.gate._turns.get("c2c:oid-yi") or []), 1)
+    cfg_gate = SimpleNamespace(db_path=db, temp_dir=ROOT / "temp", tool_dir=ROOT / "tool",
+                               reply={}, data={"permissions": {"default_level": 1}},
+                               presence={"proactive_enabled": True, "proactive_per_minute": 1})
+    bot_gate = FakeBot()
+    ex_gate = ToolExecutor(cfg_gate, storage, None, bot_gate)
+    g1 = await ex_gate.execute("send_to", {"to": "乙", "text": "第一条"}, ctx)
+    g2 = await ex_gate.execute("send_to", {"to": "乙", "text": "第二条"}, ctx)
+    check("send_to_gate_first_ok", g1.get("ok"), True)
+    check("send_to_gate_blocks_second", g2.get("ok"), False)
+    check("send_to_gate_blocked_not_sent", len(bot_gate.calls), 1)
+    check("send_to_gate_reason", "每分钟上限" in (g2.get("error") or ""), True)
 
     # 弱模型适配：抄上下文标签「昵称#短id」、只甩短 id、或整段会话 id 都要发得出去
     OID_BING = "A" * 32

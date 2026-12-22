@@ -53,7 +53,11 @@ class WriteMixin:
             blob = m.get("embedding")
             if not blob:
                 continue
-            sim = self._score(vec, qn, np.frombuffer(blob, dtype=np.float32))
+            v = np.frombuffer(blob, dtype=np.float32)
+            # 换过嵌入模型的旧维向量不参与打分：维度不一致时点积会直接抛 ValueError
+            if v.size != vec.size:
+                continue
+            sim = self._score(vec, qn, v)
             if sim >= need and (best is None or sim > best[1]):
                 best = (m, sim)
         return best
@@ -156,7 +160,10 @@ class WriteMixin:
             for m in rows:
                 if not m.get("embedding"):
                     continue
-                sim = self._score(vec, qn, np.frombuffer(m["embedding"], dtype=np.float32))
+                v = np.frombuffer(m["embedding"], dtype=np.float32)
+                if v.size != vec.size:
+                    continue  # 旧嵌入模型的向量：不参与近邻候选，退回关键词侧
+                sim = self._score(vec, qn, v)
                 if sim >= CANDIDATE_SCORE:
                     scored.append((sim, m))
             scored.sort(key=lambda x: -x[0])

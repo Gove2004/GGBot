@@ -14,7 +14,9 @@ SESSIONS_LIMIT = 500
 
 
 async def _ds_sessions(p, q: _Q) -> dict:
-    return {"sessions": await asyncio.to_thread(_live_sessions, p, SESSIONS_LIMIT)}
+    rows = await asyncio.to_thread(_live_sessions, p, SESSIONS_LIMIT)
+    total = await asyncio.to_thread(p.storage.count_sessions)
+    return {"sessions": rows, "total": total}
 
 
 async def _ds_session_options(p, q: _Q) -> dict:

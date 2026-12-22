@@ -6,8 +6,9 @@ archive_overflow_messages 条，每批 archive_batch_messages 条；一批一次
 等新消息再攒满才消化下一轮。归档跑在后台任务里，不阻塞本轮回复；同一会话同时只跑一个。
 批与批之间按 archive_interval_sec 限速（默认 60s，与记忆写入队列同节奏），免得启动追平
 积压时提炼调用连发把辅助模型打到 429。
-面板「并入记忆」走 `archive_all_global`：遍历各会话，同一条提炼/写入路径，但不受 overflow
-限制，一次把每个会话游标之后的全部历史消化完（消息本身保留，面板仍看得到）。
+`archive_all_global`（接口/CLI 触发）：遍历各会话，同一条提炼/写入路径，但不受 overflow
+限制，一次把每个会话游标之后的全部历史消化完（消息本身保留，会话页仍看得到）。
+提炼返回非法 JSON 视为失败（游标不推进、下轮重试），只有合法空数组才按「没有值得记的事」推进。
 长期记忆也按会话隔离：各会话提炼的事实带上来源会话，只在该会话里检索得到。
 """
 
@@ -32,6 +33,7 @@ class HistoryArchiver:
         self.memory = memory
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_error = ""
+        self._empty_streak = 0
         self._archive_progress = {
             "running": False, "ok": True, "error": "", "batches": 0, "messages": 0,
             "queued": 0, "cursor": 0, "started_at": 0.0, "finished_at": 0.0,
@@ -134,6 +136,7 @@ class HistoryArchiver:
             if res is None:
                 out["ok"] = False
                 out["error"] = self._last_error or "提炼或写入失败，剩下的历史未动"
+                self._empty_streak = 0
                 return False
             out["batches"] += 1
             out["messages"] += res["messages"]
@@ -158,6 +161,7 @@ class HistoryArchiver:
                 logger.warning("会话历史归档提炼失败 %s n=%d: %s", session_label(sid), len(batch), e)
                 return None
             if facts:
+                self._empty_streak = 0
                 for f in facts:
                     f["source_session"] = sid
                     if not f.get("session_id"):
@@ -169,6 +173,12 @@ class HistoryArchiver:
                     logger.warning("会话历史归档写入记忆失败 %s: %s", session_label(sid), e)
                     return None
                 tally["queued"] += out.get("queued", 0)
+            else:
+                # 合法空数组按「这批没有值得记的事实」推进游标，但连续多批为空要留痕
+                self._empty_streak += 1
+                if self._empty_streak >= 3:
+                    logger.warning("会话历史归档连续 %d 批提炼为空 %s（模型可能没按格式返回）",
+                                   self._empty_streak, session_label(sid))
         self.storage.set_archive_cursor(sid, batch[-1]["id"])
         logger.info("会话历史归档 %s %d 条消息 → 记忆队列 入队 %d 条（由后台每分钟处理）",
                     session_label(sid), len(batch), tally["queued"])

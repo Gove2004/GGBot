@@ -69,6 +69,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="合并相似度阈值；不填按记忆条数自动放宽（0.95 起，最低 0.80）")
     sp.add_argument("--yes", action="store_true")
 
+    sp = msub.add_parser("reindex", help="按当前嵌入模型重嵌全部记忆向量（换模型/换维度后用）")
+    sp.add_argument("--yes", action="store_true")
+
     sch = sub.add_parser("schedule", help="日程管理：查看 / 改 / 取消 / 清理历史")
     ssub = sch.add_subparsers(dest="schedule_cmd", required=True)
 

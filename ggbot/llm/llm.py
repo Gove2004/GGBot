@@ -31,6 +31,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class LLMParseError(LLMError):
+    """模型返回了无法解析的结构化内容（与「合法但为空」区分开）。"""
+
+
 class LLMClient:
     def __init__(self, cfg, models=None):
         self.cfg = cfg
@@ -58,6 +62,12 @@ class LLMClient:
                 except (TypeError, ValueError):
                     pass
         return 0
+
+    @classmethod
+    def _non_retryable(cls, err) -> bool:
+        """4xx（429 除外）是配置/参数错误，重试只会白白拉长回合。"""
+        status = cls._http_status(err)
+        return 400 <= status < 500 and status != 429
 
     @classmethod
     def _rate_limit_wait(cls, err, attempt: int, *, patient: bool) -> float | None:
@@ -103,6 +113,11 @@ class LLMClient:
                 return resp
             except Exception as e:  # noqa: BLE001
                 last_err = e
+                if self._non_retryable(e):
+                    logger.warning("LLM 调用失败（HTTP %d，不可重试）: %s",
+                                   self._http_status(e), e, extra=session_extra(session))
+                    raise LLMError(
+                        f"LLM 调用失败（HTTP {self._http_status(e)}，不可重试）: {e}") from e
                 logger.warning("LLM 调用失败（第 %d 次）: %s", attempt + 1, e,
                                extra=session_extra(session))
                 if attempt < retries - 1:
@@ -127,6 +142,11 @@ class LLMClient:
                 return resp
             except Exception as e:  # noqa: BLE001
                 last_err = e
+                if self._non_retryable(e):
+                    logger.warning("辅助模型调用失败（HTTP %d，不可重试）: %s",
+                                   self._http_status(e), e, extra=session_extra(session))
+                    raise LLMError(
+                        f"辅助模型调用失败（HTTP {self._http_status(e)}，不可重试）: {e}") from e
                 wait = self._rate_limit_wait(e, attempt, patient=True)
                 logger.warning("辅助模型调用失败（第 %d 次）: %s%s", attempt + 1, e,
                                f" · {wait:.0f}s 后重试" if wait is not None else "",
@@ -209,22 +229,40 @@ class LLMClient:
         return estimate_messages_tokens(messages)
 
     @staticmethod
-    def _json_array(raw: str) -> list:
-        """模型输出 → JSON 数组：剥掉代码块围栏，再退一步截取首尾方括号；都失败按空数组。"""
+    def _json_array(raw: str, *, strict: bool = False) -> list:
+        """模型输出 → JSON 数组：剥掉代码块围栏，再退一步截取首尾方括号。
+
+        strict=True 时解析失败抛 `LLMParseError`（归档/取代判定据此区分「没有事实」与「输出坏了」）；
+        非严格模式保留旧口径返回空数组。
+        """
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip(), flags=re.I | re.M).strip()
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
             start, end = raw.find("["), raw.rfind("]")
             if start < 0 or end <= start:
+                if strict:
+                    raise LLMParseError(f"模型输出不是合法 JSON 数组: {raw[:80]!r}")
                 return []
             try:
                 data = json.loads(raw[start : end + 1])
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as e:
+                if strict:
+                    raise LLMParseError(f"模型输出不是合法 JSON 数组: {raw[:80]!r}") from e
                 return []
         if isinstance(data, dict):
-            data = data.get("memories") or data.get("items") or data.get("results") or []
-        return data if isinstance(data, list) else []
+            picked = next((data.get(k) for k in ("memories", "items", "results")
+                           if isinstance(data.get(k), list)), None)
+            if picked is None:
+                if strict:
+                    raise LLMParseError(f"模型输出对象里没有数组字段: {raw[:80]!r}")
+                picked = []
+            data = picked
+        if not isinstance(data, list):
+            if strict:
+                raise LLMParseError(f"模型输出不是 JSON 数组: {type(data).__name__}")
+            return []
+        return data
 
     def extract_memories(self, text: str, max_items: int = 3,
                          session: str | None = None) -> list[dict]:
@@ -242,7 +280,7 @@ class LLMClient:
             session=session,
         )
         out: list[dict] = []
-        for item in self._json_array(resp.choices[0].message.content or ""):
+        for item in self._json_array(resp.choices[0].message.content or "", strict=True):
             if isinstance(item, str):
                 item = {"content": item}  # 模型退回旧形状（纯字符串数组）也收
             content = str(item.get("content") or "").strip()
@@ -277,7 +315,7 @@ class LLMClient:
             ],
             session=session,
         )
-        return [v for v in self._json_array(resp.choices[0].message.content or "")
+        return [v for v in self._json_array(resp.choices[0].message.content or "", strict=True)
                 if isinstance(v, dict)]
 
     def merge_memories(self, items: list[dict], session: str | None = None) -> str | None:

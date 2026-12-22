@@ -5,7 +5,7 @@
   （不受 overflow 限制、archive_enabled=false 也照做），消息保留、只推进该会话游标
 - 各会话独立：G 与 H 各自一条时间线、各自的游标，写入记忆时带各自来源会话
 - 中途写失败：409，已落地的批次算数，游标停在失败处
-- GET /api/page/context 返回按当前库现算的实时上下文（无 context 时为空结构）；会话页不含系统/全局
+- 会话页不含系统/全局；归档接口按当前库推进游标
 - DELETE /api/sessions/{sid}/context：只清该会话消息与出站记录，别的会话游标不动
 - DELETE /api/sessions/{sid}：会话行 + 消息 + 锚点 + 出站 + 该会话任务一起删，长期记忆保留
 - 未知会话 404、未登录 401
@@ -218,7 +218,8 @@ print("[PASS] archive_async", "start/status 后台跑完，完成后空任务成
 
 # ---- 6) 会话页只列真实会话 ----
 page = client.get("/api/page/sessions").json()
-assert set(page) == {"sessions"}, page
+assert set(page) == {"sessions", "total"}, page
+assert page["total"] == len(page["sessions"]) == 3, (page["total"], len(page["sessions"]))
 assert all(s["id"] not in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID) for s in page["sessions"]), page["sessions"][:2]
 assert any(s["id"] == G for s in page["sessions"]), page["sessions"][:2]
 for hidden_sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):

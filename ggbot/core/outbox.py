@@ -133,7 +133,7 @@ class ProactiveGate:
 
     @property
     def _p(self) -> dict:
-        return self.cfg.presence
+        return getattr(self.cfg, "presence", None) or {}
 
     def block_reason(self, sid: str) -> str | None:
         """返回拦截原因，None 表示可以主动发。上限填 0 = 不限。

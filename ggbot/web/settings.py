@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import HTTPException, Request
@@ -54,7 +55,7 @@ async def toggle_tool(name: str, body: ToolToggleIn, request: Request):
     tool = p.tool(name)
     if not tool.toggleable:
         raise HTTPException(status_code=400, detail="该工具随同组工具启停")
-    data = p.executor.toggle(name, body.enabled)
+    data = await asyncio.to_thread(p.executor.toggle, name, body.enabled)
     if data is None:
         raise HTTPException(status_code=404, detail="tool not found")
     logger.info("Web 工具启停 %s=%s", name, body.enabled)
@@ -69,7 +70,7 @@ async def set_tool_level(name: str, body: ToolLevelIn, request: Request):
             status_code=400,
             detail=f"工具门槛需在 1-{LEVEL_LOCKED} 之间（{LEVEL_LOCKED} = {LEVEL_LOCKED_NAME}）")
     tool = p.tool(name)
-    data = p.executor.set_level(name, body.level)
+    data = await asyncio.to_thread(p.executor.set_level, name, body.level)
     level = tool.required_level()
     logger.info("Web 工具门槛 %s = L%d%s", name, level,
                 f"（{LEVEL_LOCKED_NAME}）" if level >= LEVEL_LOCKED else "")
@@ -88,7 +89,8 @@ async def set_actor(body: ActorIn, request: Request):
     if not 0 <= int(body.level) <= LEVEL_MAX:
         raise HTTPException(status_code=400, detail=f"等级需在 0-{LEVEL_MAX} 之间")
     perms = p.perms()
-    row = perms.set_level(openid, body.level, note=body.note, name=body.name)
+    row = await asyncio.to_thread(
+        perms.set_level, openid, body.level, note=body.note, name=body.name)
     logger.info("Web 权限设置 %s = L%d %s", openid[:4], row.get("level"),
                 LEVEL_NAMES.get(clamp_level(row.get("level")), ""))
     return {"ok": True, "actor": row}
@@ -113,7 +115,7 @@ async def update_config(body: list[SettingIn], request: Request):
         set_level(cfg.data["web"]["log_level"])
     # 全部被拒时不要白白重写 config.json（也不该刷新 mtime 掩盖没改动）
     if updated:
-        cfg.save()
+        await asyncio.to_thread(cfg.save)
     logger.info("Web 配置更新: %s（拒绝 %d 项）", updated, len(rejected))
     return {
         "ok": True,
@@ -157,7 +159,7 @@ async def update_models(body: dict[str, dict], request: Request):
         if applied:
             updated[role] = applied
     if updated:
-        cfg.save()
+        await asyncio.to_thread(cfg.save)
     # 只记字段名，绝不把 api_key 写进日志
     logger.info("Web 模型配置更新: %s（拒绝 %d 项）", updated, len(rejected))
     return {
@@ -196,7 +198,7 @@ async def update_system_prompt(body: SystemPromptIn, request: Request):
         )
     if not p.cfg.set_by_path("models.chat.system_prompt", text):
         raise HTTPException(500, "配置里没有 models.chat 段，存不下系统提示词")
-    p.cfg.save()
+    await asyncio.to_thread(p.cfg.save)
     logger.info("Web 系统提示词: %s（%d 字）",
                 "自定义" if text.strip() else "回到内置默认", len(text))
     return system_prompt_payload(p)
