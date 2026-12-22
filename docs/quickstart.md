@@ -42,7 +42,7 @@ Copy-Item db\config.example.json db\config.json
 | `models.embedding.base_url` / `.api_key` / `.model` | 否 | 任意 OpenAI 兼容 `/embeddings`；缺任一项或 `enabled=false` 时记忆自动改用关键词检索，不影响启动 |
 | `memory.inject` | 否 | 每轮按本轮内容自动注入几条相关记忆（默认 true）；弱模型不主动调 `memory_search`，靠固定注入补上 |
 | `memory.reconcile` | 否 | worker 写入前的 LLM 取代判定开关（默认 false，弱模型只追加+去重）；开着才判 new/update/drop/retire。记忆无上限/无遗忘扫描，不再有 `max_memories` / `forget_after_days` / `sweep_every_writes` |
-| `memory.merge` | 否 | 后台 LLM 相似合并开关（默认 false）；开着才登记合并任务并由 worker 综合成一条 |
+| `memory.merge` | 否 | 后台 LLM 相似合并开关（默认 true）；worker 启动扫一次、每次写入后再扫，把相似簇不断综合成一条（记忆写入即永久，靠合并模糊化） |
 | `models.vision.base_url` / `.api_key` / `.model` | 否 | 任意支持图片输入的 OpenAI 兼容多模态模型；留空沿用 `models.chat` 三项（同厂商直接可用），`enabled=false` 时图片只保留 `[图片]` 占位 |
 | `web.token` | 建议 | 面板登录令牌；公网部署请改成强随机字符串。留空时面板只允许监听 `127.0.0.1`，绑定 `0.0.0.0` 等对外地址会直接拒绝启动 |
 | `permissions.default_level` | 否 | 未登记发送者的默认等级（默认 1：陌生人只能聊天，L2 工具要显式提级）；成员等级只在面板「用户」页手动设置，没有配置侧引导 |
