@@ -87,21 +87,21 @@ for f in js_files:
 print("v4.0 删除的 #mem-session 无残留")
 
 # 每个页面容器都在，且各页的渲染入口有对应节点（防止切页时对空节点写属性）
-NAV_PAGES = ("dash", "logs", "sessions", "schedule", "context", "memory", "emojis",
+NAV_PAGES = ("dash", "logs", "sessions", "schedule", "memory", "emojis",
              "settings", "persona", "permissions", "tools")
 for page in NAV_PAGES:
     assert f'id="page-{page}"' in html, f"缺少页面容器 #page-{page}"
 assert 'id="memory-pane"' not in html and 'id="context-pane"' not in html and "memory-tab" not in html, \
     "记忆页不再放上下文子视图，只保留长期记忆台账"
-assert 'id="page-memory"' in html and 'id="page-context"' in html, "上下文只放侧栏独立页"
-assert html.count("data-context-live") == 1, "实时上下文只在侧栏上下文页渲染一份"
+assert 'id="page-memory"' in html and 'id="page-context"' not in html, "上下文侧栏页已移除"
+assert html.count("data-context-live") == 0, "上下文实时视图已随侧栏页移除"
 print("[PASS] page containers")
 
-# 视图模式契约：只有会话 / 日程保留分栏；其余页面（含上下文）都是单页铺开
+# 视图模式契约：只有会话 / 日程保留分栏；其余页面都是单页铺开
 import re as _re  # noqa: E402
 
 SPLIT_PAGES = {"sessions", "schedule"}
-FLAT_PAGES = ("dash", "logs", "context", "memory", "emojis", "persona", "settings",
+FLAT_PAGES = ("dash", "logs", "memory", "emojis", "persona", "settings",
               "permissions", "tools")
 for page in FLAT_PAGES:
     m = _re.search(rf'<section id="page-{page}".*?</section>', html, _re.S)
@@ -110,8 +110,8 @@ for page in FLAT_PAGES:
 assert 'data-ws="context"' not in html, "上下文不该走 master-detail 三栏"
 assert 'id="context-list"' not in html and 'data-action="context-view"' not in html, \
     "上下文页不再保留请求列表选择器"
-assert 'id="context-session"' in html and 'class="ctx-picker"' in html, \
-    "上下文页应有按会话选择器"
+assert 'id="context-session"' not in html and 'class="ctx-picker"' not in html, \
+    "上下文侧栏页已移除，不该再留会话选择器"
 for page in SPLIT_PAGES:
     m = _re.search(rf'<section id="page-{page}".*?</section>', html, _re.S)
     assert f'data-ws="{page}"' in m.group(0), f"{page} 应保留列表 + 详情分栏"

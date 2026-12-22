@@ -87,12 +87,6 @@ document.addEventListener("click", async (event) => {
     case "session-more":
       loadOlderSessionMessages();
       break;
-    case "refresh-context":
-      reloadPage("context");
-      break;
-    case "context-archive":
-      archiveContextHistory();
-      break;
     case "session-delete":
       deleteSession(sid);
       break;
@@ -188,8 +182,6 @@ document.addEventListener("error", (event) => {
   if (box) box.classList.add("broken");
 }, true);
 
-/* 上下文页的会话选择器：换会话就按它重新现算（空 = 自动队首/最近活跃） */
-
 document.addEventListener("change", (event) => {
   if (event.target.id === "tool-cats") {
     state.toolCat = event.target.value;
@@ -255,8 +247,6 @@ document.addEventListener("DOMContentLoaded", () => {
       reloadPage("schedule");
     }, 350);
   });
-
-  qs("#context-session").addEventListener("change", () => reloadPage("context"));
 
   qs("#mem-q").addEventListener("keydown", (e) => { if (e.key === "Enter") searchMemories(); });
 

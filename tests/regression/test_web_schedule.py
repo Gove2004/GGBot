@@ -321,7 +321,7 @@ print(f"[PASS] asset_refs（{len(js_ref)} 个 js + {len(css_ref)} 个 css）")
 # ---- 14) 日程页在侧栏与页面注册表里都在（归在「对话」组，位置由 web_nav 钉） ----
 assert 'data-page="schedule"' in html and 'id="page-schedule"' in html
 assert 'data-page="task"' not in html and 'id="page-task"' not in html
-assert html.count('class="nav-item') == 11, "侧栏应是 11 项（对话含独立上下文页）"
+assert html.count('class="nav-item') == 10, "侧栏应是 10 项"
 for anchor in ("schedule-status", "schedule-session", "schedule-q", "schedule-body", "schedule-more",
                "schedule-count", "schedule-tip"):
     assert f'id="{anchor}"' in html, f"日程页缺 #{anchor}"

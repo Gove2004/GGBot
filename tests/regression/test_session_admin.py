@@ -216,7 +216,7 @@ for _ in range(200):
 assert st["messages"] == 0 and st["ok"] is True, st
 print("[PASS] archive_async", "start/status 后台跑完，完成后空任务成功返回")
 
-# ---- 6) 上下文页按当前库现算实时读数；会话页只列真实会话 ----
+# ---- 6) 会话页只列真实会话 ----
 page = client.get("/api/page/sessions").json()
 assert set(page) == {"sessions"}, page
 assert all(s["id"] not in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID) for s in page["sessions"]), page["sessions"][:2]
@@ -226,11 +226,7 @@ for hidden_sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
     assert hidden.status_code == 404, hidden.text
     assert client.delete(f"/api/sessions/{hidden_sid}").status_code == 404
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404
-ctx = client.get("/api/page/context").json()
-assert set(ctx) == {"sessions", "context"}, ctx.keys()
-assert ctx["context"]["messages"] == [] and ctx["context"]["pending_count"] == 0, ctx
-assert "requests" not in ctx["context"] and "selected" not in ctx["context"], ctx
-print("[PASS] context_page", "无 context 时返回空实时结构，会话页不含系统/全局")
+print("[PASS] sessions_page", "会话页不含系统/全局")
 
 # ---- 6b) 往更早翻：会话详情按 before_id 分段，顺序不乱 ----
 d1 = client.get(f"/api/sessions/{G}/messages", params={"limit": 15}).json()

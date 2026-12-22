@@ -75,10 +75,6 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><path d="M12 12.5V15l1.8 1.2"/></svg>
           <span>日程</span>
         </button>
-        <button class="nav-item" data-page="context">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
-          <span>上下文</span>
-        </button>
       </div>
 
       <div class="nav-group" role="group" aria-label="知识">
@@ -288,18 +284,7 @@
         </div>
       </section>
 
-      <!-- 上下文：选一个会话，现算它下一轮会发给模型的完整上下文 -->
-      <section id="page-context" class="page hidden">
-        <div class="ctx-picker">
-          <select id="context-session" class="sel small-input" title="选择要查看上下文的会话"></select>
-          <span class="muted">现算该会话下一轮会发给模型的完整上下文，不是历史请求</span>
-        </div>
-        <div class="ctx-live" data-context-live>
-          <div class="card ctx-page"><div class="empty">加载中…</div></div>
-        </div>
-      </section>
-
-      <!-- 记忆：长期记忆台账；实时上下文只放侧栏「上下文」页 -->
+      <!-- 记忆：长期记忆台账 -->
       <section id="page-memory" class="page hidden">
         <div class="card mem-ledger">
           <div class="pane-head">
@@ -503,7 +488,7 @@
             <div class="form-grid">
               <label class="field check-field"><input type="checkbox" class="chk" data-path="memory.inject" data-kind="bool"><span>每轮自动注入相关记忆</span></label>
               <label class="field check-field"><input type="checkbox" class="chk" data-path="memory.reconcile" data-kind="bool"><span>写入时 LLM 取代判定（弱模型建议关）</span></label>
-              <label class="field check-field"><input type="checkbox" class="chk" data-path="memory.merge" data-kind="bool"><span>后台 LLM 相似合并（弱模型建议关）</span></label>
+              <label class="field check-field"><input type="checkbox" class="chk" data-path="memory.merge" data-kind="bool"><span>后台 LLM 相似合并（不断综合模糊化）</span></label>
             </div>
           </div>
         </div>
@@ -657,7 +642,6 @@
 <script src="/static/js/nav.js"></script>
 <script src="/static/js/dash.js"></script>
 <script src="/static/js/sessions.js"></script>
-<script src="/static/js/context.js"></script>
 <script src="/static/js/memory.js"></script>
 <script src="/static/js/emojis.js"></script>
 <script src="/static/js/settings.js"></script>

@@ -13,7 +13,6 @@ const PAGE_META = {
   logs: "日志",
   sessions: "会话",
   schedule: "日程",
-  context: "上下文",
   memory: "记忆",
   emojis: "表情包",
   persona: "提示词",
@@ -41,8 +40,6 @@ const state = {
   stats: null,
   sessions: [],
   selectedSession: null,
-  context: null,
-  contextKey: null,
   sessionSeq: 0,
   sessionMeta: null,
   sessionMsgs: [],
@@ -77,7 +74,5 @@ const state = {
   scheduleStats: {},
   scheduleLimits: {},
   scheduleLimit: 0,
-  contextArchiving: false,
-  contextArchiveDone: 0,
 };
 

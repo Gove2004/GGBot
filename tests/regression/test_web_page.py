@@ -1,4 +1,4 @@
-"""页面读数契约：侧栏 11 页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
+"""页面读数契约：侧栏 10 页 = 后端的 PAGES = 前端的渲染表，一处不多一处不少。
 
 重构后面板只剩两条读路径（/api/shell 与 /api/page/<name>），好处是切一页只发一次请求，
 代价是「页面 → 数据集 → 渲染函数」这条链任何一环改名都不会报错：
@@ -112,16 +112,16 @@ def block_of(text, anchor):
     return text[start:text.index("\n};", start)]
 
 
-# ---- 1) 页面名单：侧栏 11 页 = 后端 11 个数据页 ----
+# ---- 1) 页面名单：侧栏 10 页 = 后端 10 个数据页 ----
 html = io.open(STATIC / "index.html", encoding="utf-8").read()
 nav_pages = re.findall(r'class="nav-item[^"]*"\s+[^>]*data-page="(\w+)"', html)
-if len(nav_pages) != 11:  # 属性顺序换了也不能看漏
+if len(nav_pages) != 10:  # 属性顺序换了也不能看漏
     nav_pages = re.findall(r'data-page="(\w+)"', html)
 all_pages = nav_pages
 meta_pages = re.findall(r'^\s{2}(\w+): "', block_of(read_js("util.js"), "const PAGE_META"), re.M)
 render_body = block_of(read_js("refresh.js"), "const PAGE_RENDER")
 render_pages = re.findall(r"^\s{2}(\w+): \(d\)", render_body, re.M)
-assert len(nav_pages) == len(set(nav_pages)) == 11, f"侧栏页面名单异常：{nav_pages}"
+assert len(nav_pages) == len(set(nav_pages)) == 10, f"侧栏页面名单异常：{nav_pages}"
 assert meta_pages == nav_pages, f"PAGE_META 的顺序没跟侧栏一致：{meta_pages}"
 assert sorted(render_pages) == sorted(all_pages), f"PAGE_RENDER 没覆盖全部侧栏页：{render_pages}"
 print(f"[PASS] 四处页面名单一致（侧栏 {len(nav_pages)} 页）")
@@ -166,39 +166,6 @@ storage.add_message(SID_B, "user", "u2", "berry history", sender_name="小红",
                     read_state="read", reply_state="answered")
 storage.add_message(SID_B, "user", "u2", "cherry private", sender_name="小红")
 
-presence.executor = SimpleNamespace(schemas=lambda: [{"type": "function", "function": {
-    "name": "send_text", "description": "发送正文", "parameters": {"type": "object"}}}])
-presence.context = ContextBuilder(
-    cfg, storage, SimpleNamespace(estimate_messages_tokens=lambda ms: sum(len(m["content"]) for m in ms)))
-
-ctx = client.get("/api/page/context").json()["context"]
-assert set(ctx) == {"ts", "session_id", "session", "system_prompt", "messages", "tools",
-                    "base_len", "tokens", "history_limit", "history_count",
-                    "pending_count", "waiting_total", "budget_tokens",
-                    "token_parts", "memory_hits"}, ctx.keys()
-assert ctx["session_id"] == SID_B and ctx["pending_count"] == 1 and ctx["waiting_total"] == 1, ctx
-assert ctx["history_count"] == 1 and ctx["history_limit"] == 128, ctx
-# token 分段与总量同一把尺：人设 + 历史 + 本轮 = 估算；无记忆门面时注入条数为 0
-assert set(ctx["token_parts"]) == {"prompt", "history", "tail"}, ctx["token_parts"]
-assert sum(ctx["token_parts"].values()) == ctx["tokens"], (ctx["token_parts"], ctx["tokens"])
-assert ctx["memory_hits"] == 0, ctx["memory_hits"]
-assert ctx["system_prompt"] and ctx["messages"][0] == {"role": "system", "content": ctx["system_prompt"]}
-assert "berry history" in ctx["messages"][1]["content"], ctx["messages"][:2]
-assert "apple 你好" not in json.dumps(ctx["messages"], ensure_ascii=False), "按会话隔离：别群历史不进"
-assert "cherry private" in ctx["messages"][-1]["content"] and "你收到了一条新消息" in ctx["messages"][-1]["content"]
-assert ctx["tools"][0]["name"] == "send_text" and ctx["tools"][0]["description"] == "发送正文", ctx["tools"]
-assert ctx["tokens"] > 0 and "requests" not in ctx and "selected" not in ctx, ctx
-# 按会话检视器：?session_id= 看指定会话的上下文，别群历史与别群本轮都不进
-ctx_a = client.get(f"/api/page/context?session_id={SID_A}").json()["context"]
-assert ctx_a["session_id"] == SID_A, ctx_a
-assert "apple 你好" in json.dumps(ctx_a["messages"], ensure_ascii=False), ctx_a["messages"]
-assert "cherry private" not in json.dumps(ctx_a["messages"], ensure_ascii=False), "选 A 不该混入 B 的本轮"
-# 上下文页同时给会话下拉数据（真实会话，不含系统/全局）
-ctx_page = client.get("/api/page/context").json()
-assert "sessions" in ctx_page and {SID_A, SID_B} <= {s["id"] for s in ctx_page["sessions"]}, ctx_page.keys()
-assert all(s["id"] not in ("global:timeline", "system:0000") for s in ctx_page["sessions"])
-presence.executor = None
-
 # 会话页只列真实会话：系统与全局都不出现在列表里
 sessions = client.get("/api/page/sessions").json()["sessions"]
 assert all(s["id"] not in ("global:timeline", "system:0000") for s in sessions), sessions
@@ -209,26 +176,7 @@ assert any(m["attachments"] and m["attachments"][0]["url"].startswith("/media/")
 for hidden_sid in ("global:timeline", "system:0000"):
     assert client.get(f"/api/sessions/{hidden_sid}/messages").status_code == 404, hidden_sid
     assert client.delete(f"/api/sessions/{hidden_sid}/context").status_code == 404, hidden_sid
-context_js = read_js("context.js")
-assert "timeline" not in context_js, "上下文页不再是全局时间线列表"
-assert "token_parts" in context_js and "ctx-token-parts" in context_js, "上下文页应展示 token 分段"
-assert "预算" in context_js and "注入记忆" in context_js, "上下文页应展示预算占比与注入记忆条数"
-assert 'data-action="context-archive"' in context_js and "/api/context/archive" in context_js, \
-    "上下文页应提供「并入记忆」按钮并调用全局归档接口"
-assert "context-list" not in context_js and "ctx-picker" not in context_js and "requests" not in context_js, \
-    "上下文页不该再是请求快照列表"
-events_js = read_js("events.js")
-assert 'case "context-archive"' in events_js and "context-more" not in events_js, \
-    "事件表应接上「并入记忆」且不残留旧上下文动作"
-assert "context-view" not in events_js, "上下文页不再有请求选择动作"
-# 按会话检视器接线：静态会话选择器 + 参数带 session_id + 下拉填充 + change 重拉
-assert 'id="context-session"' in html, "上下文页应有会话选择器"
-assert "衔接段" not in context_js, "tail_bridge 已删，不该再有衔接段徽章"
-refresh_js = read_js("refresh.js")
-assert "context:" in refresh_js and "session_id" in refresh_js, "上下文页参数应带 session_id"
-assert "#context-session" in read_js("sessions.js"), "会话下拉应填充上下文选择器"
-assert "#context-session" in events_js, "上下文会话选择器应接 change 事件"
-print("[PASS] context live snapshot (system/tools/life/messages) + hidden sessions")
+print("[PASS] sessions list + hidden sessions")
 
 # ---- 3) 未知页 404：拼错的页名要响，不能静默给一张空页 ----
 r = client.get("/api/page/nope")
@@ -307,20 +255,12 @@ print(f"[PASS] 读只剩 {len(gets)} 条 GET，写入 {len(writes)} 条按资源
 # 浏览器后台标签会把长寿命 setInterval 节流到分钟级，实测数不出秒数，只能在测试里钉住这份节奏
 live = dict(re.findall(r"(\w+): (\d+)",
                        re.search(r"const PAGE_LIVE = \{[^}]*\}", read_js("refresh.js")).group(0)))
-assert live == {"schedule": "5000", "context": "5000", "logs": "1000"}, \
-    f"会自己变的页只有这三张：{live}"
+assert live == {"schedule": "5000", "logs": "1000"}, \
+    f"会自己变的页只有这两张：{live}"
 poll = read_js("poll.js")
 assert "refreshShell()" in poll and "}, 1000)" in poll, "外壳不是每秒一次"
 assert "PAGE_LIVE[state.page]" in poll, "页面定时器没吃 PAGE_LIVE，切页就是白等"
 assert "memoryTab" not in poll and "memory-tab" not in poll, "记忆页不再有上下文子视图轮询"
-context_js = read_js("context.js")
-events_js = read_js("events.js")
-assert 'data-action="context-archive"' in context_js and 'case "context-archive"' in events_js, \
-    "上下文页缺少并入记忆按钮或事件接线"
-assert "/api/context/archive/start" in context_js and "/api/context/archive/status" in context_js, \
-    "并入记忆按钮应走后台任务与轮询接口，避免长请求超时"
-assert 'data-fold-key="prompt"' in context_js and 'data-fold-key="tools"' in context_js \
-    and "contextSnapshotKey" in context_js, "系统提示词与工具应可折叠，且轮询不重置折叠/滚动状态"
 css_pages = (ROOT / "ggbot/web/static/css/pages.css").read_text(encoding="utf-8")
 assert ".log-wrap" in css_pages and "overflow-y: auto" in css_pages[css_pages.index(".log-wrap"): css_pages.index(".log-wrap") + 240], \
     "日志控制台容器应自己纵向滚动"

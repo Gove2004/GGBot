@@ -6,7 +6,7 @@
 一份数据一个名字（sessions / memories / schedules…），多页共用的那份只有一份实现。
 
 一页要读哪几份数据全在 PAGES 这张表里；前端 PAGE_META 有同名条目才拉得到数据。
-实现按领域拆在 query / sessions / context / logs / datasets 子模块，本文件只留路由表与对外导入面。
+实现按领域拆在 query / sessions / logs / datasets 子模块，本文件只留路由表与对外导入面。
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from fastapi import HTTPException, Request
 
 from ggbot.web.guards import panel_of, protected_router
 
-from .context import _ds_context
 from .datasets import (
     _ds_dash, _ds_emojis, _ds_memories, _ds_permissions, _ds_schedules,
     _ds_settings, _ds_system_prompt, _ds_tools,
@@ -40,7 +39,6 @@ PAGES: dict[str, list] = {
     "dash": [_ds_dash],
     "logs": [_ds_logs],
     "sessions": [_ds_sessions],
-    "context": [_ds_session_options, _ds_context],
     "schedule": [_ds_session_options, _ds_schedules],
     # 记忆页没有会话筛选/下拉，不必为了隐藏的会话列表付一次全量 list_sessions
     "memory": [_ds_memories],

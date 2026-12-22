@@ -1,4 +1,4 @@
-"""浏览器冒烟（Playwright）：登录 → 实时上下文 → 会话详情 → 手机断点。
+"""浏览器冒烟（Playwright）：登录 → 记忆台账 → 会话详情 → 手机断点。
 
 不在 run_regression 的自动发现范围（tests/regression/test_*.py），需要先装好
 playwright 与 chromium：
@@ -210,22 +210,6 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
                   page.locator('[data-action="memory-tab"]').count() == 0
                   and page.locator("#page-memory [data-context-live]").count() == 0
                   and page.is_visible("#page-memory .mem-ledger"))
-
-            page.click('.nav-item[data-page="context"]')
-            page.wait_for_selector("#page-context .ctx-live-body", timeout=10000)
-            check("context sidebar page", page.is_visible("#page-context")
-                  and not page.is_visible("#page-memory")
-                  and page.locator("#page-context .master-detail").count() == 0
-                  and page.locator(".ctx-pick").count() == 0
-                  and page.locator("#context-session").count() == 1)
-            detail_text = page.locator("#page-context [data-context-live]").inner_text()
-            check("context archive button", page.is_visible('[data-action="context-archive"]'))
-            check("context live tag", "实时" in detail_text and "上下文" in detail_text)
-            check("context pending input", "你收到了一条新消息" in detail_text
-                  and "e2e message 229" in detail_text)
-            check("context history", "e2e message 228" in detail_text)
-            check("context system prompt", "你是测试人设" in detail_text)
-            check("context tools", "send_text" in detail_text and "工具 · 1 个" in detail_text)
 
             # 提示词页：人设编辑器 + 只读内置提示词库（三组八条，原生 details 折叠）
             page.click('.nav-item[data-page="persona"]')
