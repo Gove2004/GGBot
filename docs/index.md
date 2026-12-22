@@ -19,7 +19,7 @@
 | 出故障了，按症状排查 | [故障排除](troubleshooting.md) |
 | 知道某个行为**为什么**这么定 | [设计取舍](../MEMORY.md) |
 | 追溯历史缺陷与修复 | [历史审查](../REVIEW.md) |
-| 看还没落地的设计稿 | [上线驱动 + 预写日记 v5.4](ai-system-v5.md) · [日程模块设计稿](schedule-module-design.md) |
+| 看历史设计稿（预写日记已移除） | [上线驱动 v5.4](ai-system-v5.md) · [日程模块设计稿](schedule-module-design.md) |
 
 ---
 

@@ -70,11 +70,10 @@ ggbot/
 │   ├── schedule/         日程域：rules.py 时间/周期规则 + engine.py 增删查/巡检/清理
 │   └── presence/         消息流主循环
 │       ├── manager.py      装配 + 生命周期 + 面板快照
-│       ├── window.py       在场编排（唯一调度模型）：全局在线窗口 + 会话队列 + 任务队列
+│       ├── window.py       在场编排（唯一调度模型）：按会话独立的在线窗口 + 会话队列 + 任务队列
 │       ├── decision.py     发言决策与回合执行
 │       ├── context.py      上下文组装
 │       ├── archiver.py     满窗归档进记忆
-│       ├── day_script.py   预写日记读取 / 生成 / 当前块
 │       └── trigger.py      回合触发器
 ├── llm/                模型层：providers / models / llm / vision / memory/ 包 / tokens / usage / memory_types
 ├── prompts/            提示词文案常量（identity / schedule / context / memory / vision / tools）
@@ -148,7 +147,7 @@ deploy/                 服务器部署脚本与 systemd 模板
 
 - **不在** `run_regression` 的自动发现范围（它在 `tests/e2e/`）。
 - 脚本自己起临时 SQLite + 本机 uvicorn（随机端口），不碰线上数据。
-- 覆盖：登录、侧栏「上下文」页（单页实时读数：系统提示词、工具、当前状态与日程、待处理输入与历史窗口）、记忆页只保留长期记忆台账（无上下文子视图）、会话页只列真实会话、390px 手机断点下列表 / 详情互斥与返回、会话详情翻页、无页面 JS 报错。
+- 覆盖：登录、侧栏「上下文」页（单页实时读数：系统提示词、工具、待处理输入与历史窗口）、记忆页只保留长期记忆台账（无上下文子视图）、会话页只列真实会话、390px 手机断点下列表 / 详情互斥与返回、会话详情翻页、无页面 JS 报错。
 - 需要 Playwright 与 Chromium 已安装；CI 的 `test.yml` 单独跑这一项。
 
 ### 新增用例

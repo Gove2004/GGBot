@@ -33,7 +33,6 @@
                    "model": "", "batch_size": 32 }
   },
   "memory": { "reconcile": false, "merge": false, "inject": true },
-  "life": { "enabled": true, "role": "neutral" },
   "behavior": {
     "presence": { "wake_interval_min": 60,
                   "online_window_min": 1, "online_extend_per_turn_min": 1,
@@ -58,11 +57,11 @@
 ```
 
 > 这份就是 `db/config.example.json` 加上注释；两处说法不一致时以模板和代码里的默认值为准。
-> `behavior.presence` 只有一套语义（全局在线窗口）：分钟键 `wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min`、轮转键 `session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` 与闸门键 `reply_gate_enabled` / `stale_min` / `wake_on_private` / `wake_on_at_message` / `wake_on_name`。旧版逐会话作息（`mode` / `start_online` / `online_duration_sec` / `offline_interval_sec` / `renew_*` / `wake_on_c2c`）已整体移除，存量配置里残留的这些键不再被读。
+> `behavior.presence` 只有一套语义（按会话独立的在线窗口）：分钟键 `wake_interval_min` / `online_window_min` / `online_extend_per_turn_min` / `online_max_min`、轮转键 `session_turn_gap_min_sec` / `session_turn_gap_max_sec` / `max_unread_per_turn` 与闸门键 `reply_gate_enabled` / `stale_min` / `wake_on_private` / `wake_on_at_message` / `wake_on_name`。旧版逐会话作息（`mode` / `start_online` / `online_duration_sec` / `offline_interval_sec` / `renew_*` / `wake_on_c2c`）已整体移除，存量配置里残留的这些键不再被读。
 >
 > `proactive_*` 三项（允许主动发送 / 每分钟 / 每日上限）默认开、6 次/分钟、1000 条/天；`self_names`（她认得的名字，默认「童心然」）/ `wake_on_name`（默认开）两项同样模板与面板都已带；旧配置缺这些键时启动自动回填默认值。
 >
-> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；历史消息统一为三段式 `会话|用户|消息`（不注入时间前缀，不再有格式开关）。`life.enabled`（默认开）控制预写日记，写作不设次数上限；`life.role` 是预留的角色设定键。
+> `models.chat.context.history_slide_ratio`（模板 0.5）是历史滑窗比例的预留键，当前窗口按 `max_history_messages` 条数截断，不按比例压缩；历史消息统一为三段式 `会话|用户|消息`（不注入时间前缀，不再有格式开关）。AI 每日日程自我编排（预写日记 / `life` 配置段 / `day_script` / `diary_*` 工具）已整体移除，存量 `life` 段与 `kind='plan'` 日程由迁移 `0007_remove_life_plan` 清理；用户-facing 的任务/提醒日程（`kind='task'`）保留。
 
 请求参数按所用服务商的支持情况填写（`models.chat.request`，`models.aux.request` 浅合并覆盖）：`temperature` / `top_p` / `max_tokens` / `stop` 原样透传；`thinking`（`enabled` / `disabled`）按服务商映射：Agnes（`agnes-*` 模型或 `agnes-ai.cn` 端点）发 `chat_template_kwargs.enable_thinking`，其余 OpenAI 兼容网关经 `extra_body` 发 `thinking.type`，不支持的厂商留空即可。`reasoning_effort`、`top_k`、`presence_penalty`、`frequency_penalty` 当前不透传；请求固定非流式。`base_url` 是否带 `/v1` 取决于服务商。
 
@@ -86,7 +85,7 @@
 |---|---|---|
 | 立即开窗 | `presence.wake_on_at_message` / `wake_on_private` / `wake_on_name` + `self_names` / 任务到点 | @ 本机器人、私聊消息、正文喊名字（默认「童心然」）、日程到点都会立即开窗；名字列表留空 = 不认名字，只认 @。日程到点不直接抢一轮，而是把任务触发排进窗口队列，优先于积压批次、与消息批次串行 |
 | 窗口时长 | `presence.online_window_min`（默认 1）/ `online_extend_per_turn_min`（默认 1）/ `online_max_min`（默认 60） | 开窗初始 1 分钟；每完成一次**会话回复**（真发出去一条）延长 1 分钟；单次开窗最长 60 分钟。不是每条消息都续，也不是每次模型请求都续 |
-| 自然唤醒 | `presence.wake_interval_min`（默认 60） | 离线时普通消息只入库；每隔 60 分钟尝试开一次窗。生成/读取预写日记后若处于睡眠时段，这次跳过 |
+| 自然唤醒 | `presence.wake_interval_min`（默认 60） | 离线时普通消息只入库；每隔 60 分钟（整点）尝试开一次窗 |
 | 会话轮转 | `presence.session_turn_gap_min_sec` / `session_turn_gap_max_sec`（默认 5 / 10） | 窗口内每轮只处理一个会话，处理完随机等 5–10 秒再挑下一个；同一会话不并发 |
 | 每轮读几条 | `presence.max_unread_per_turn`（默认 30，0 = 不限） | 每次挑中一个会话，把这轮待处理消息作为本轮输入；0 时按积压上限读全，真正的截断交给上下文 `token_budget` |
 | 回复闸门 | `presence.reply_gate_enabled`（默认 true）/ `stale_min`（默认 120） | 纯表情、纯收尾语（「嗯」「好的」「哈哈」等）整批跳过；最新一条已超过 120 分钟的积压也跳过，不白调模型。@ 与私聊不受闸门限制 |
@@ -121,7 +120,7 @@ stateDiagram-v2
 
 > **上下文满了会怎样**：历史**按会话独立**，每个会话只装「该会话归档游标（`sessions.archived_upto`）之后」的最近 `max_history_messages`（默认 1024）条，更早的消息仍在库里，只是不进本次请求——128k 的预算装这一千条足够，所以**没有会话摘要这一层了**（`sessions.summary` 与 `summary_threshold_tokens` 已移除，SCHEMA 里没有摘要列）。窗口装满的那一轮，本轮在后台把**该会话窗口里最旧的 `archive_overflow_messages`（默认 512）条**交给 LLM 分批提炼成长期记忆（`memories`）：每批 `archive_batch_messages`（默认 64）条各提炼写入一次（默认正好 8 批），提炼出来的是结构化事实（每条带 kind=profile/event、subject 是谁、自带截止期的填 expires_in_days），写入前先和库里相关的旧条目比——同一件事的新说法改写旧那条、被推翻的直接作废，每批落地后推进该会话游标。游标一动，这批消息就不再是历史，窗口当场从 1024/1024 回到 512/1024，再由新消息一条条攒满——这样留在窗口里的那一半尾巴逐字节不动，缓存前缀只在消化那一次整体失效，而不是每条消息都往后挪一格。消化量钳在 `max_history_messages - archive_batch_messages` 以内，缩窗后至少还剩一批历史；某一批没提炼成或记忆库写不进就停在原地，下一轮从同一批重试，最后一批允许不满；归档在后台任务里跑，不阻塞本轮回复，同一会话同时只跑一个归档任务。批与批之间按 `archive_interval_sec`（默认 60s，与记忆写入队列同节奏）限速：提炼要调辅助模型，启动追平积压时若一批批紧贴连发会把免费档模型打到 429，歇一下再消化下一批；设 0 不限速。游标远落在窗口之前时（比如归档关过一阵，或连续几批没落地），先从最旧一条批批往记忆补，追上窗口才重新开始缩窗。`你收到了一条新消息` 始终完整保留，不会被截断。面板「上下文」页的「并入记忆」走 `archive_all_global`：遍历各真实会话，把每个会话游标之后的历史一直消化到最新一条，消息保留、只推进各会话游标，与满窗自动归档用的是同一条路径；面板走 `POST /api/context/archive/start` + `GET /api/context/archive/status` 后台任务与进度轮询，不阻塞 HTTP 长连接。长期记忆也按会话隔离：各会话提炼的事实带上来源会话，只在该会话里检索得到，别群互不可见。
 
-> **上下文按缓存顺序拼**：一次请求 = `tools` 数组（全量下发）+ messages，messages 里是「首条 system = 静态人设 → 当前预写日记（`life.enabled` 时注入）→ 本会话历史（每条为 `会话|用户|消息`，不注入时间前缀）→ 你收到了一条新消息」，权限越低的成员也拿到同一份工具列表。`tools` 与人设这两段跨会话逐字节一致（「静态人设」就是 `models.chat.system_prompt`，面板「提示词」页改它——改一次这段就变一次，前缀随之失效一轮，所以别拿它当"每轮变量"用）；历史按时间追加，同一会话两次请求之间开头的一大段完全相同——只有尾巴在变，厂商的 prompt 缓存才复用得上。长期记忆按本轮内容自动检索几条注入（`memory.inject`，默认开）：弱模型不会主动调 `memory_search`，固定注入补上——按本轮消息正文（日程到点用指令）检索 top-3（`MEMORY_MIN_SCORE=0.35`、5 秒超时、最多 2 条并发，槽满/超时/无命中就跳过），拼进最后一条 user 的【相关记忆】段、排在新消息头之前，每行带归属/类别/时间或到期、正文截到 160 字。模型仍可调 `memory_search` 做更针对性的回忆（记忆按会话隔离，只在本会话里检索，别群记的这里查不到；无来源会话的全局条目处处可见），工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/ts/expires_at` 元信息、正文按需截断；检索只读、不记命中也不做淡出。到期条目由各自的 `expires_at` 控制，命中强化与遗忘扫描已移除。历史**按会话独立**：每条带 `群聊xxxxxxxx|昵称#id|正文` 这样的会话/用户标签（助手的话标 `我`），不注入时间前缀，上限仍 `max_history_messages`（默认 1024）；assemble 只装本会话的消息，别群一条都不进，时间顺序保留，不需要尾部衔接。不再注入「其它会话最近动态」摘要。归档消化只看该会话游标（见上条）。日志里 `LLM 请求 … (工具 x | 历史 y | 新增 z)` 的「历史」= 人设 + 历史消息（即缓存前缀），「新增」= 本轮 + 工具往返。
+> **上下文按缓存顺序拼**：一次请求 = `tools` 数组（全量下发）+ messages，messages 里是「首条 system = 静态人设 → 本会话历史（每条为 `会话|用户|消息`，不注入时间前缀）→ 你收到了一条新消息」，权限越低的成员也拿到同一份工具列表。`tools` 与人设这两段跨会话逐字节一致（「静态人设」就是 `models.chat.system_prompt`，面板「提示词」页改它——改一次这段就变一次，前缀随之失效一轮，所以别拿它当"每轮变量"用）；历史按时间追加，同一会话两次请求之间开头的一大段完全相同——只有尾巴在变，厂商的 prompt 缓存才复用得上。长期记忆按本轮内容自动检索几条注入（`memory.inject`，默认开）：弱模型不会主动调 `memory_search`，固定注入补上——按本轮消息正文（日程到点用指令）检索 top-3（`MEMORY_MIN_SCORE=0.35`、5 秒超时、最多 2 条并发，槽满/超时/无命中就跳过），拼进最后一条 user 的【相关记忆】段、排在新消息头之前，每行带归属/类别/时间或到期、正文截到 160 字。模型仍可调 `memory_search` 做更针对性的回忆（记忆按会话隔离，只在本会话里检索，别群记的这里查不到；无来源会话的全局条目处处可见），工具返回每条带 `kind/subject/subject_id/source_session/source_msg_id/ts/expires_at` 元信息、正文按需截断；检索只读、不记命中也不做淡出。到期条目由各自的 `expires_at` 控制，命中强化与遗忘扫描已移除。历史**按会话独立**：每条带 `群聊xxxxxxxx|昵称#id|正文` 这样的会话/用户标签（助手的话标 `我`），不注入时间前缀，上限仍 `max_history_messages`（默认 1024）；assemble 只装本会话的消息，别群一条都不进，时间顺序保留，不需要尾部衔接。不再注入「其它会话最近动态」摘要。归档消化只看该会话游标（见上条）。日志里 `LLM 请求 … (工具 x | 历史 y | 新增 z)` 的「历史」= 人设 + 历史消息（即缓存前缀），「新增」= 本轮 + 工具往返。
 
 > **平台发送通道（一律先试可回，再退主动）**：每条消息都尽量走被动回复——它不占主动额度、也不受主动频控。锚点是「这条会话最近一条还能回的消息」：本轮批次里有可回的消息就用它，批次里一条都没有就回看库里窗口内最近一条（时间上按 `messages.ts` 比较，同一个锚点的 `msg_seq` 记在 `reply_anchors` 里接着上次往下排、重启也续得上，重复的 `msg_id`+`msg_seq` 平台会拒）。窗口与次数按 2026-10 官方文档口径写在代码里（`ggbot/core/outbox.py` 的 `PASSIVE_WINDOWS`）：群里一条消息 5 分钟内最多回 5 次，单聊 60 分钟最多 4 次；锚点过期或回满次数，这一轮才改主动发送（群主动 2026-06-22 起全量开放，群主需开启「机器人主动在群聊内发言」，20 条/分钟；本地再按 `proactive_per_minute`（默认 20）/`proactive_per_day`（默认 0，不限）闸门，超限这轮直接不回复）。事件来源上只有两处区别：**群全量事件（`GROUP_MESSAGE_CREATE`）的可回标记只带 `msg_id`、不带 `event_id`**——它的消息 id 官方文档写明能被动回复，跟着一起传的 `event_id` 反被平台拒（40034027），所以那条路径入库时 `passive_ok=1` 而 `event_id` 为空；@事件与私聊事件两个 id 都带。被动请求真被平台拒了（过期、次数用满）时，`ggbot/core/outbound.py` 会去掉引用改主动发送重发一次，日志留一条 `被动回复失败，降级主动发送: …`、`sends` 里落下被拒与降级那两行，消息不会因为锚点判断失误而丢掉。**日程到点跑的那一轮走的是同一条出站**：`PresenceManager.run_schedule` 开的回合和聊天回合共用锚点、msg_seq 与主动闸门，被拦下就返回 `blocked`，由巡检留着下一轮重试。
 
@@ -164,7 +163,7 @@ stateDiagram-v2
 
 `tool/base.py` 是插件基座；每个 **toolset 自包含**在项目根的 `tool/<分类>/` 下——代码、`config.json`、持久化数据（索引 / 素材 / 参考音频）同目录，整个文件夹可原样复制到另一台机器。启动时由 `ToolRegistry` 自动发现 `tool/` 的子包——每个模块暴露 `get_tools(rt)`，返回若干 `Tool` 实例，注册表按所在子包自动打上 `category`。新增能力 = 在某个分类下新增一个模块，无需改动注册表或提示词模板；新增分类 = 新建一个含插件模块的子包。
 
-现在的十个分类就是十条能力域：`core`（回合控制：`silence`）、`memory`（记忆读写）、`media`（富媒体：语音克隆）、`emoji`（表情库：挑图、收藏、浏览）、`life`（生活：预写时间线读取与改写）、`schedule`（日程：一次性与周期，到点先记录、再决定是否唤醒）、`kvdb`（简单存储：给日程汇报留数据）、`web`（联网：搜索、抓取、当前时间）、`email`（邮件）、`admin`（权限管理）。
+现在的九个分类就是九条能力域：`core`（回合控制：`silence`）、`memory`（记忆读写）、`media`（富媒体：语音克隆）、`emoji`（表情库：挑图、收藏、浏览）、`schedule`（日程：一次性与周期，到点先记录、再决定是否唤醒）、`kvdb`（简单存储：给日程汇报留数据）、`web`（联网：搜索、抓取、当前时间）、`email`（邮件）、`admin`（权限管理）。
 
 内置人设的【怎么行动】段会明确要求：说话就是把话写在回复正文里（系统按行代发，正文通道不是模型眼里的工具），情绪配表情、亲密场景可发语音、到点才做的事排成 schedule 并把这次的读数存进 kv、值得记住的事主动 `memory_add`；不想接话就显式调 `silence`（什么都不发、本轮直接结束），比硬凑一句好——反过来，模型写出的正文一律会被当成一次说话发出去，不管本轮有没有调用过工具；所以提示词里也点明「写在正文里的"不说话"字样同样会被当成一句话发出去」，唯一的不接话动作是调 `silence`（真写成 `[SILENCE]` 这样的标志时，运行时按沉默处理，绝不把这串字符发进群）；模型凭空调用注册表里没有的名字（含已经不是工具的 `send_text`）会被拒绝，回一条「未知工具」。工具怎么用、什么时候用只写在各自的 `description` 里（`prompt_hint` 与 system 里的「工具提示」段落已去掉：下发列表本身就是稳定前缀，提示词写进 schema 才进得了缓存，也省掉一段每轮重复的注入）——人设里只留跨工具的回合语义（正文=说话、媒体只能靠工具发、到点的事要排 schedule 并留读数），因为那是拼上下文的规则，不是某个工具的用法。迁移旧工具时应按当前项目重写触发场景，而不是只保留功能描述。
 
@@ -176,8 +175,6 @@ stateDiagram-v2
 | media | `send_voice` | MiMo 声音克隆 TTS（参考音频克隆音色，L2） | `media/audio/config.json`、`media/audio/voice_ref.wav` |
 | emoji | `send_emoji` | 用一句话说明想表达什么（`query`），向量在素材库里找最贴的一张发出去；低于 `min_score` 就没有贴合的，改用说话 | `emoji/config.json`、`emoji/index.json`、`emoji/vectors.json`、`emoji/` 里的图片本体 |
 | emoji | `list_emoji` / `save_emoji` | 按同一套检索查看可用素材 / 收藏用户投喂的图（收藏时由识图自动写描述） | 与 `send_emoji` 同组（不单独启停） |
-| life | `diary_at` | 查某天某个时间在做什么（读预写日记） | 无默认配置；由 `life.*` 统一控制，`life.enabled=false` 时不下发 |
-| life | `diary_write` | 把刚发生的事写进今天的日记；不设次数上限 | 同上（与 `diary_at` 同一开关） |
 | schedule | `schedule_add` | 排日程（L4 心腹）：到点按 `what` **真去做一件事**，不是念一句台词——那一轮会跑完整的模型 + 工具，能 `fetch` / `search` 查网页、`kv_get` / `kv_set` 比上次再决定要不要汇报。`when` 认 `+30m` / `18:30` / `10-30 18:30` / `2026-10-30 18:30`，`repeat` 认 `daily` / `weekdays` / `weekly` / `monthly` / `every:30m`（不填就是一次性），`times` 只在填了 `repeat` 时生效（0 或不填=一直排到被取消）；到点就在排它的那个会话里说话，要知会谁把名字写进 `what` 就行 | `schedule/config.json`（巡检间隔、过期宽限、每会话在飞条数、最远天数、正文长度、`every:` 最短间隔、连着失败几次就停、周期项最多排几场、历史保留） |
 | schedule | `schedule_self` | AI 给自己排一条稍后再做的事（L4 心腹）：写库时 `source=ai`、`origin=ai_inline`，到点同样跑一轮，用来「现在说不清、过会儿再查一遍再决定说不说」。不是替用户排提醒（那用 `schedule_add`） | 与 `schedule_add` 同组（不单独启停） |
 | schedule | `schedule_list` / `schedule_del` | 看本会话挂着哪些日程（默认只列待触发，带编号、「还有多久」，周期项带「每天/每30分…」与已跑几场，连着失败的带上次数与原因）/ 按编号或唯一关键词取消（置 `cancelled`，行仍留在历史里；周期项一取消就是整条停下；只能撤自己设的那条） | 与 `schedule_add` 同组（不单独启停） |
@@ -188,7 +185,7 @@ stateDiagram-v2
 | email | `send_email` | SMTP 发邮件（文本/HTML + 附件，L3） | `email/config.json` |
 | admin | `admin_manage` | 权限管理（L5）：`grant` / `revoke` / `list` / `help`，支持昵称 / 4 位 id / openid | 无（首次停用才生成 config） |
 
-> **已下线的工具**：`send_image` / `send_video`（转发现成的图或视频）、`clear_context`（清空本会话上下文）、`generate_image`（Agnes 文生图）与 `bash`（宿主机命令）都删了——生图与宿主机 shell 不属于"人"会做的事：图从表情库与用户投喂来，要在服务器上动手就直接 SSH。要清上下文由面板/启动参数做。`remind_*` 在 v3.4 重做成 `task_*`；26.12.3 的不兼容迁移后统一为 `schedule_add` / `schedule_list` / `schedule_del`，旧 `task` 工具目录、`tasks` / `life_days` 表与旧 `/api/tasks`、生活页一并删除。旧名字留在 `config.levels` 里不会有害，但也不再被读。
+> **已下线的工具**：`send_image` / `send_video`（转发现成的图或视频）、`clear_context`（清空本会话上下文）、`generate_image`（Agnes 文生图）与 `bash`（宿主机命令）都删了——生图与宿主机 shell 不属于"人"会做的事：图从表情库与用户投喂来，要在服务器上动手就直接 SSH。要清上下文由面板/启动参数做。`remind_*` 在 v3.4 重做成 `task_*`；26.12.3 的不兼容迁移后统一为 `schedule_add` / `schedule_list` / `schedule_del`，旧 `task` 工具目录、`tasks` / `life_days` 表与旧 `/api/tasks`、生活页一并删除。`diary_at` / `diary_write`（预写日记）与 `day_script` 模块也随 AI 每日日程自我编排整体移除（迁移 `0007_remove_life_plan` 清存量）。旧名字留在 `config.levels` 里不会有害，但也不再被读。
 
 > **发正文不是工具**：模型把话写在回复正文里，运行时逐行拆成消息调 `ggbot/core/outbound.py` 的正文通道发出（换行自动拆多条，msg_seq 递增；群聊正文里的 `@昵称` 会转成真 @，正文以 `[引用 关键词]` 开头会引用对应消息）。它不在 `tool/` 下、不进注册表与面板、也不下发给模型，所以工具列表里没有「发消息」这一项，模型不会调完工具又说一遍。
 
@@ -265,10 +262,10 @@ stateDiagram-v2
 
 ### 日程（schedule）
 
-v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.12.3 起统一收敛到 `schedules` 一张表：载荷是**正文 + 要做的事**，跑的是完整的一轮（模型 + 工具），所以「每天 18 点看下这个网站的价格，变了才告诉我」这类约定现在真能兑现。`plan`（预写时间线）与 `task`（到点要做的事）只靠 `kind` 区分，读、写、巡检、清理都走同一套 DAO。
+v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.12.3 起统一收敛到 `schedules` 一张表：载荷是**正文 + 要做的事**，跑的是完整的一轮（模型 + 工具），所以「每天 18 点看下这个网站的价格，变了才告诉我」这类约定现在真能兑现。现在只有 `task`（到点要做的事）一种日程；预写时间线 `plan` 已随 AI 每日日程自我编排整体移除，读、写、巡检、清理仍走同一套 DAO。
 
 - 配置 `tool/schedule/config.json`：`scan_interval_sec`（默认 15，巡检间隔，也就是触发精度）/ `miss_grace_sec`（默认 300，错过这么久就不跑这一场）/ `max_pending`（默认 50，每会话同时在飞的条数）/ `max_days`（默认 30，第一次触发最远能约几天后）/ `max_content_chars`（默认 500）/ `min_interval_sec`（默认 60，`every:` 规则的下限——每场都要跑一次模型，太密就是烧钱）/ `max_failures`（默认 5，连着失败这么多次就置 `failed` 退场）/ `max_repeat_times`（默认 100，周期项最多排几场）/ `keep_history_days`（默认 30，已了结的行留几天）/ `max_rows`（默认 1000，表里总行数上限）/ `sweep_interval_sec`（默认 21600，巡检循环顺带清理历史的间隔）
-- **真相在 SQLite 的 `schedules` 表**：`kind`（`task` 到点要做 / `plan` 预写时间线）、`source`/`origin`（谁排的）、会话、排日程的人（`owner` / `owner_name`）、`content` 正文、`action` 到点给模型的指令、`start_ts`/`end_ts`/`due_ts`、状态 `pending`/`running`/`done`/`cancelled`/`expired`/`failed`，周期三项 `repeat`（`''`/`daily`/`weekdays`/`weekly`/`monthly:D`/`every:30m`）、`times`（排几场，`0`=不限）、`fired_count`（已跑几场），失败记账两项 `fail_count`、`last_error`。进程里只有一个巡检循环：`main.py` 启动后每 `scan_interval_sec` 扫一次到期行，重启不丢已排好的日程。旧 `tasks` / `life_days` 在首次启动时按同一事务迁进 `schedules`，随后 `DROP TABLE`；此后代码里不再有旧表与旧字段的读写路径
+- **真相在 SQLite 的 `schedules` 表**：`kind`（`task` 到点要做；旧 `plan` 预写时间线已移除）、`source`/`origin`（谁排的）、会话、排日程的人（`owner` / `owner_name`）、`content` 正文、`action` 到点给模型的指令、`start_ts`/`end_ts`/`due_ts`、状态 `pending`/`running`/`done`/`cancelled`/`expired`/`failed`，周期三项 `repeat`（`''`/`daily`/`weekdays`/`weekly`/`monthly:D`/`every:30m`）、`times`（排几场，`0`=不限）、`fired_count`（已跑几场），失败记账两项 `fail_count`、`last_error`。进程里只有一个巡检循环：`main.py` 启动后每 `scan_interval_sec` 扫一次到期行，重启不丢已排好的日程。旧 `tasks` / `life_days` 在首次启动时按同一事务迁进 `schedules`，随后 `DROP TABLE`；此后代码里不再有旧表与旧字段的读写路径
 - **到点跑的是完整回合，不是复读台词**：巡检调 `PresenceManager.run_schedule` → 组装上下文（尾部加一段 `【日程到点】`，带上日程编号、触发时刻和当初写的正文）→ agent 循环。模型在那一轮里可以 `fetch` / `search` 抓网页、`kv_get` 取上次、`kv_set` 存这次，再决定说不说；触发时刻直接写在输入里，模型存带日期的键时不必再为「今天几号」多跑一次 `time`
 - **权限主体是排日程的人，不是模型**：`run_schedule` 先按 `owner` 解析等级，降到 0（禁止）就不再开回合，返回 `denied`；这一轮里工具调用按他的等级校验——别人后来在群里怎么说都改不了这条日程的能做什么。
 - **一场跑完按结果落账**（`run_schedule` 的返回值就是记账口径）：`sent`（真发出去了）与 `silence`（模型跑完判断没什么可说，比如数据没变）都算跑过一场；`blocked`（锚点用尽且主动被频控拦住）这一场什么都没做，留着下一轮重试，超宽限自然转 `expired`；`error`（模型请求失败或工具报错）与 `denied` 各记一次失败，连着失败 `max_failures` 次就置 `failed` 停下——不再占着 `pending` 反复烧请求。
@@ -282,7 +279,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 - **没有「通知对象」这一栏**：日程到点就在排它的那个会话里说话；要跨会话知会谁，模型在日程回合里调 `send_to`（L3）把话真送到对方单聊或别的群（v3.7）。只在本群点谁则把名字写进 `what`，模型在正文里写 `@昵称` 时由正文通道换成真 @（`storage.find_sender_openid`：先本会话发言者，再别处同名，最后 `actors` 已登记成员，查不到就保持原样；弱模型把上下文标签「昵称#短id」整段抄来或只甩一个短 id 也接得住——`#短id` 拆成 tag 精确定位，纯短 id 按 openid 前缀反查，命中多个不猜）。@ 因此只是「正文里点了谁」的结果，不是日程自带的一栏
 - 取消只能撤自己设的那条（L5 归属者除外），已经跑完的一次性日程取消不了；取消周期项等于整条日程停下（已跑过的场次留在历史里）；关键词对上多条时报候选让模型说清编号
 - **新建只在对话里**：`when` / `repeat` 的解析只有 `core/schedule/rules.py` 那一份，面板的「改」只改下一次到期（浏览器算出的绝对 unix 秒）和正文，不理解 `when`/`repeat`，所以面板和 CLI 都不给新建入口
-- 面板「日程」页上半是今天的时间线（`plan` 块，只记录不唤醒；当前时段整行暖色高亮，不挂「此刻」小标签），下半按「已经过点 / 今天触发 / 这周之内 / 以后 / 历史」分组，带全局统计（含 `failed`）、会话与状态与关键词筛选、逐行删除、批量清理历史；**排日程仍然只有对话里那三个工具**（面板那一页的口径见「日志与 Web 运维」）
+- 面板「日程」页按「已经过点 / 今天触发 / 这周之内 / 以后 / 历史」分组，带全局统计（含 `failed`）、会话与状态与关键词筛选、逐行删除、批量清理历史；**排日程仍然只有对话里那三个工具**（面板那一页的口径见「日志与 Web 运维」）
 
 ### 简单存储（kvdb）
 
@@ -309,7 +306,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 | 等级 | 名称 | 默认可调用 |
 |---|---|---|
 | 0 | 禁止 | 消息直接丢弃，不回复、不入库 |
-| 1 | 受限 | `send_emoji`、`list_emoji`、`silence`、`memory_search`、`time`、`diary_at`、`diary_write` |
+| 1 | 受限 | `send_emoji`、`list_emoji`、`silence`、`memory_search`、`time` |
 | 2 | 普通 | 加上 `memory_add`、`save_emoji`、`search`、`fetch`、`send_voice`、`kv_set` / `kv_get` / `kv_list` / `kv_del`（键值库只是在本地表里写几行，不花钱也不越权） |
 | 3 | 特权 | 加上 `send_email`（发邮件）、`send_to`（跨会话主动带话） |
 | 4 | 心腹 | 加上 `schedule_add` / `schedule_self` / `schedule_list` / `schedule_del`（到点跑的是完整一轮，会真发请求，也能替你把事做出去——收到心腹一档） |
@@ -327,7 +324,7 @@ v3.4 把「到点发一句写好的话」重做成「到点办一件事」，26.
 
 - **6 = 永久锁**：任何发送者都达不到，该工具不再出现在任何人的 schema 里，执行期也会拒绝——想恢复只能改回 1–5。
 - 门槛为 0 或 7 会被拒绝（`0` 不是封闭语义，封闭请用停用或 6）。
-- **上下文成本**：下发 `门槛 ≤ 5` 的全部启用工具（当前这一版全开是 **22 个 schema**：silence / send_to / memory_search / memory_add / send_voice / send_emoji / list_emoji / save_emoji / diary_at / diary_write / schedule_add / schedule_self / schedule_list / schedule_del / kv_set / kv_get / kv_list / kv_del / search / fetch / time / send_email），排序固定为 `(门槛, 分类, 名称)`，所以每个会话每一轮的 tools 数组逐字节一致——它和静态人设一起构成请求前缀，厂商的 prompt 缓存才复用得上。等级差异只体现在能不能调用，不影响列表内容。发正文的通道不是 Tool，不占 schema、也不参与等级判断——等级 1 照样能正常说话。
+- **上下文成本**：下发 `门槛 ≤ 5` 的全部启用工具（当前这一版全开是 **20 个 schema**：silence / send_to / memory_search / memory_add / send_voice / send_emoji / list_emoji / save_emoji / schedule_add / schedule_self / schedule_list / schedule_del / kv_set / kv_get / kv_list / kv_del / search / fetch / time / send_email），排序固定为 `(门槛, 分类, 名称)`，所以每个会话每一轮的 tools 数组逐字节一致——它和静态人设一起构成请求前缀，厂商的 prompt 缓存才复用得上。等级差异只体现在能不能调用，不影响列表内容。发正文的通道不是 Tool，不占 schema、也不参与等级判断——等级 1 照样能正常说话。
 - **`AI_HIDDEN`（不下发给模型）**：`admin_manage` 仍在代码与面板里，可以启停、改门槛，但不会进 tools 数组——按成员调整等级不是“人”会做的事。面板工具页把它们标成“仅运维”。
 
 ### 执行期授权
@@ -402,17 +399,17 @@ flowchart LR
 ```
 system     人设（models.chat.system_prompt，留空用内置默认；只放长期不变的规则与输出规范）
 history    本会话历史（该会话游标之后最近 max_history_messages 条，`会话|用户|消息`，不注入时间前缀；只追加不重写）
-user       本轮输入：可选【当前状态】预写日记块 + 日程到点指令 或 新消息（时间、状态、本轮内容都只在最后一条）
+user       本轮输入：【相关记忆】+ 日程到点指令 或 新消息（本轮内容都只在最后一条）
 ```
 
-历史**按会话独立**：窗口里全是本会话的消息，按时间顺序铺进上下文，别群一条都不进，因此不再需要跨会话过滤、也不需要在尾部重复衔接（`tail_bridge` 已删）。**每轮会变的内容不放在前缀里**：预写日记块（`life.enabled`）以前是在历史前注入的独立 system 消息，内容一变就会截断后面的历史缓存；现在与日程到点/新消息一起拼进最后一条 user，历史消息本身不改写。长期记忆按本轮内容自动检索几条注入（`memory.inject`），同样拼进最后一条 user 的【相关记忆】段。Tool 层由 LLM 的 function calling 实现，插件在项目根 `tool/<分类>/` 下自动发现，启用的工具不分等级一律下发。这一轮里四件事各有归属，细节不在这里复述：
+历史**按会话独立**：窗口里全是本会话的消息，按时间顺序铺进上下文，别群一条都不进，因此不再需要跨会话过滤、也不需要在尾部重复衔接（`tail_bridge` 已删）。**每轮会变的内容不放在前缀里**：日程到点/新消息与自动注入的相关记忆一起拼进最后一条 user，历史消息本身不改写（AI 每日日程自我编排的预写日记块已整体移除，不再有【当前状态】注入）。长期记忆按本轮内容自动检索几条注入（`memory.inject`），拼进最后一条 user 的【相关记忆】段。Tool 层由 LLM 的 function calling 实现，插件在项目根 `tool/<分类>/` 下自动发现，启用的工具不分等级一律下发。这一轮里四件事各有归属，细节不在这里复述：
 
 - **说话**：模型只有回复正文一条通道，运行时按行经 `ggbot/core/outbound.py` 代发；不想接话得显式调 `silence`，正文里写成 `[沉默]` / `[调用 silence 工具]` / `[调用 silence 工具：没话接]`（括号里再补一句理由也认）这类标志或调用说明同样按沉默收轮、不发送，夹在真话里则连理由一起剔除；出站前会把中文短句之间的空格收成中文标点，英文/数字与 `@昵称` 附近空格保持原样（见「Tool 管理」与「关键行为」）。
 - **记账**：这批消息的 `reply_state`（已回 / 回复失败 / 没接话）+ `sends` 表里每一次发送尝试的回执（见「关键行为」的两条时间线）。
 - **鉴权**：身份只取自消息发送者的 openid，门槛在执行器分发时校验——下发列表多也换不来权限（见「权限与工具门槛」）。
 - **记忆**：`memory_add`、归档提炼都只入限速队列，由后台 worker 每分钟最多处理一条；默认追加+去重（`reconcile`/`merge` 默认关，开着才走 LLM 取代判定与相似综合合并）；每轮按本轮内容自动注入几条相关记忆（`inject`），`memory_search` 是只读检索，不做命中强化（见「记忆管理」）。
 
-system prompt 是一份按 Agnes Prompt 建议组织的静态说明（整段存 `models.chat.system_prompt`，面板「提示词」页可改，留空即回到 `ggbot/prompts/identity.py` 里的内置默认；提示词文案统一住在 `ggbot/prompts/`，业务代码只引用常量；「提示词」页同时把人设之外的内置提示词全文按「对话上下文 / 记忆后台 / 识图」分组只读展示，识图提示词在设置页可改），不含任何每轮变量，分六块：角色与目标、说话方式与输出通道、输入格式、工具与办事、边界、验收。她叫**童心然**，群里就是个普通女生；问怎么称呼就应这个名，不自我介绍、不编年龄住处、被追问是不是机器人就岔开。输入格式写明历史行的 `会话|用户|消息`（都是本会话的记录）与 `【当前状态】/【相关记忆】/【日程到点】` 系统标注的区分；说话规则收成「正文是唯一通道、一行一句、媒体靠工具、沉默用 silence」；工具用法只写触发场景，细节交给各自的 `description`。后台的记忆提炼与取代判定提示词同样拆成两层：固定角色、口径、约束与 JSON 输出规范放 system（稳定前缀，可复用缓存），本轮的聊天记录或记忆条目放 user 末尾。
+system prompt 是一份按 Agnes Prompt 建议组织的静态说明（整段存 `models.chat.system_prompt`，面板「提示词」页可改，留空即回到 `ggbot/prompts/identity.py` 里的内置默认；提示词文案统一住在 `ggbot/prompts/`，业务代码只引用常量；「提示词」页同时把人设之外的内置提示词全文按「对话上下文 / 记忆后台 / 识图」分组只读展示，识图提示词在设置页可改），不含任何每轮变量，分六块：角色与目标、说话方式与输出通道、输入格式、工具与办事、边界、验收。她叫**童心然**，群里就是个普通女生；问怎么称呼就应这个名，不自我介绍、不编年龄住处、被追问是不是机器人就岔开。输入格式写明历史行的 `会话|用户|消息`（都是本会话的记录）与 `【相关记忆】/【日程到点】` 系统标注的区分；说话规则收成「正文是唯一通道、一行一句、媒体靠工具、沉默用 silence」；工具用法只写触发场景，细节交给各自的 `description`。后台的记忆提炼与取代判定提示词同样拆成两层：固定角色、口径、约束与 JSON 输出规范放 system（稳定前缀，可复用缓存），本轮的聊天记录或记忆条目放 user 末尾。
 
 ---
 
@@ -431,7 +428,6 @@ GGBot/
 │   │                    #     vectors.json（向量缓存）与 usage.json（发过几次）同目录、运行时长出来的，gitignored
 │   ├── media/           #   富媒体（send_voice）
 │   │   └── audio/       #     send_voice：config.json（MiMo key）+ voice_ref.wav（参考音频）
-│   ├── life/            #   diary_at / diary_write（预写日记读取与改写；由 life.* 统一控制，无独立 config.json）
 │   ├── schedule/        #   schedule_add / schedule_self / schedule_list / schedule_del（schedule.py 只放 schema 壳，转调 core/schedule 引擎）+ config.json（巡检间隔 / 过期宽限 / 上限 / every 下限 / 失败上限 / 历史保留）
 │   ├── kvdb/            #   kv_set / kv_get / kv_list / kv_del + _kv_store.py + config.json（每会话键数与长度上限、列表截断）+ kv.db（按键值库，gitignored）
 │   ├── web/             #   search / fetch：web.py 只留两个 Tool 壳，实现按域拆 _ssrf / _html / _fetch / _browser / _search / _quota（下划线开头不被工具发现扫到）+ config.json（元宝 api_key / mode / 每日次数 / 抓取上限）+ search_usage.json（当天用了几次，gitignored）
@@ -479,12 +475,11 @@ GGBot/
 │   │   ├── schedule/     #   日程域（领域行为，不是工具插件）：rules.py when/周期规则唯一实现 + engine.py 增删查/巡检/清理引擎
 │   │   └── presence/     #   消息流主循环，按职责切块，各块只依赖自己那一份知识、可单独测
 │   │       ├── manager.py    #     装配 + 生命周期（2s 一次 tick）+ 面板快照
-│   │       ├── window.py     #     在场编排（唯一调度模型）：全局在线窗口、会话排队（P0/P1/P2）、任务队列、每轮读几条、回复闸门、睡眠判断
+│   │       ├── window.py     #     在场编排（唯一调度模型）：按会话独立的在线窗口、会话排队（P0/P1/P2）、任务队列、每轮读几条、回复闸门
 │   │       ├── trigger.py    #     统一触发：一批消息 / 一条日程都先变成一份 TurnTrigger
 │   │       ├── decision.py   #     发言决策：说不说、走哪条通道、结果记回哪几列（回合内与日程共用一条出站）
-│   │       ├── context.py    #     上下文组装：静态人设 + 当前预写日记 + 历史窗口 + 本轮消息；记忆走工具
+│   │       ├── context.py    #     上下文组装：静态人设 + 历史窗口 + 本轮消息；相关记忆自动注入
 │   │       ├── archiver.py   #     满窗归档：把窗口最旧一段后台分批提炼进记忆并推进游标
-│   │       ├── day_script.py #     预写日记：生成 / 读取 / 当前块 / 睡眠判断（纯规则 + 日期种子，不调模型）
 │   ├── llm/
 │   │   ├── providers.py  #   模型角色 → OpenAI client（chat / embedding；单次请求，不重试不记账）
 │   │   ├── models.py     #   ModelSet：从 config.models 解析 chat / aux / embedding
