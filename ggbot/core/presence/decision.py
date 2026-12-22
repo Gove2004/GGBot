@@ -48,6 +48,12 @@ class TurnDecider:
             self._session_locks[sid] = lock
         return lock
 
+    def forget_session(self, sid: str) -> None:
+        """会话清空/删除时回收空闲锁；正在跑回合的锁等它结束后自然不再被新回合取到。"""
+        lock = self._session_locks.get(sid)
+        if lock is not None and not lock.locked():
+            self._session_locks.pop(sid, None)
+
     # ---------- 统一回合 ----------
 
     async def run(self, trigger: TurnTrigger) -> TurnStatus:
@@ -66,16 +72,24 @@ class TurnDecider:
                 return TurnStatus.DENIED
         elif not trigger.msgs:
             return TurnStatus.SILENCE
+        from ggbot.util.logging_setup import bind_turn_id, new_turn_id, reset_turn_id
+
         async with self._lock_for(sid):
-            ctx, blocked = self._open_turn(sid, trigger.msgs)
-            if ctx is None:
-                if trigger.kind is TurnKind.SCHEDULE:
-                    logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
-                else:
-                    logger.debug("在线普通消息批次跳过回复（%s）%d 条", blocked, len(trigger.msgs),
-                                 extra={"session": label})
-                return TurnStatus.BLOCKED
-            return await self._execute(trigger, ctx)
+            turn_id = new_turn_id()
+            token = bind_turn_id(turn_id)
+            try:
+                ctx, blocked = self._open_turn(sid, trigger.msgs)
+                if ctx is None:
+                    if trigger.kind is TurnKind.SCHEDULE:
+                        logger.debug("日程 #%d 被拦（%s），下一轮再试", rid, blocked, extra={"session": label})
+                    else:
+                        logger.debug("在线普通消息批次跳过回复（%s）%d 条", blocked, len(trigger.msgs),
+                                     extra={"session": label})
+                    return TurnStatus.BLOCKED
+                ctx["turn_id"] = turn_id
+                return await self._execute(trigger, ctx)
+            finally:
+                reset_turn_id(token)
 
     async def _execute(self, trigger: TurnTrigger, ctx: dict) -> TurnStatus:
         """跑完 agent 循环并按结果落账。任何失败只落状态，不向上抛。

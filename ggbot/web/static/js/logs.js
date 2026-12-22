@@ -3,9 +3,12 @@
 /* ================= 日志 ================= */
 const LOG_BADGE = { DEBUG: "lv-debug", INFO: "lv-info", WARNING: "lv-warning", ERROR: "lv-error", CRITICAL: "lv-critical" };
 
-/* 一条日志的稳定标识：轮询回来按它判断新旧批次是否连续追加 */
+/* 一条日志的稳定标识：轮询回来按它判断新旧批次是否连续追加。
+   带文件偏移时用偏移兜底：同内容同毫秒的两行（例如批量重试打出的相同报错）也各有各的 key，
+   点详情不会总命中第一条。 */
 function logKey(l) {
-  return `${l.ts}|${l.level}|${l.session || ""}|${l.content || ""}`;
+  const base = `${l.ts}|${l.level}|${l.session || ""}|${l.content || ""}`;
+  return l.offset != null ? `${l.offset}|${base}` : base;
 }
 
 function logRowHtml(l) {

@@ -171,7 +171,7 @@ def _logs_snapshot(log_file, level: str, session: str, needle: str, n: int) -> d
     filtered = bool(session or needle)
     return {
         "rows": [{"ts": x["ts"][:23], "level": x["level"], "session": x["session"],
-                  "content": x["content"]} for x in selected],
+                  "content": x["content"], "offset": x["end"]} for x in selected],
         "total": len(matched) if filtered else len(selected),
     }
 

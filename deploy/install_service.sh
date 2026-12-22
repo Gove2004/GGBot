@@ -17,6 +17,7 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
+ensure_service_user
 apply_unit
 systemctl enable ggbot.service
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 from pathlib import Path
@@ -15,6 +16,11 @@ from ggbot.util.session import session_label
 from .message import AT_TAG_RE
 
 logger = logging.getLogger("ggbot.bot")
+
+
+def _encode_file(path: Path) -> str:
+    """同步读取并 base64 编码；由 to_thread 调用，避免大附件阻塞事件循环。"""
+    return base64.b64encode(path.read_bytes()).decode()
 
 
 class SendMixin:
@@ -43,18 +49,22 @@ class SendMixin:
                 logger.warning("群 markdown @ 消息被拒，退回普通文本: %s", e,
                                extra={"session": session_label(f"group:{target}")})
                 content = display or AT_TAG_RE.sub("", content).strip()
-        if scene == "group":
-            resp = await self.api.post_group_message(
-                group_openid=target, msg_type=0, content=content,
-                msg_id=msg_id, msg_seq=msg_seq, event_id=event_id,
-                message_reference=message_reference,
-            )
-        else:
-            resp = await self.api.post_c2c_message(
-                openid=target, msg_type=0, content=content,
-                msg_id=msg_id, msg_seq=msg_seq, event_id=event_id,
-                message_reference=message_reference,
-            )
+        try:
+            if scene == "group":
+                resp = await self.api.post_group_message(
+                    group_openid=target, msg_type=0, content=content,
+                    msg_id=msg_id, msg_seq=msg_seq, event_id=event_id,
+                    message_reference=message_reference,
+                )
+            else:
+                resp = await self.api.post_c2c_message(
+                    openid=target, msg_type=0, content=content,
+                    msg_id=msg_id, msg_seq=msg_seq, event_id=event_id,
+                    message_reference=message_reference,
+                )
+        except Exception:
+            runtime.send_failed()
+            raise
         runtime.outbound()
         return resp
 
@@ -89,6 +99,7 @@ class SendMixin:
             runtime.outbound()
             return True, display
         except Exception as e:  # noqa: BLE001
+            runtime.send_failed()
             logger.exception("富媒体发送失败", extra={"session": session_label(f"{scene}:{target}")})
             return False, f"富媒体发送失败: {e}"
 
@@ -97,7 +108,7 @@ class SendMixin:
         """上传富媒体到 QQ，返回 media 对象（file_uuid/file_info/ttl）。"""
         payload: dict = {"file_type": file_type, "srv_send_msg": False}
         if local is not None:
-            payload["file_data"] = base64.b64encode(local.read_bytes()).decode()
+            payload["file_data"] = await asyncio.to_thread(_encode_file, local)
             payload["file_name"] = name
         else:
             payload["url"] = url

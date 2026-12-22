@@ -1,25 +1,25 @@
-# 一次性安装（在服务器上执行）：把本单元装进 systemd 并接管开机自启。
-#
-#   sudo bash deploy/install_service.sh
-#
-# 之后日常重启/部署都用 deploy/deploy_server.sh，不再需要 start_linux.sh。
 [Unit]
-Description=GGBot (QQ bot + Web panel)
+Description=GGBot QQ 群聊机器人
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
+# 专用非 root 用户运行；install_service.sh / deploy_server.sh 负责创建并授予 db/temp/tool 写权限
+User=ggbot
+Group=ggbot
 WorkingDirectory=/root/GGBot
-# 不带 --log-level：日志等级只由 db/config.json 的 web.log_level 决定（面板可改、保存即热生效）。
-# 启动参数会盖掉配置——那样面板选了 DEBUG 也筛不出东西，等级就有两个口径了
 ExecStart=/root/GGBot/.venv/bin/python main.py
 Restart=on-failure
 RestartSec=5
-Environment=PYTHONIOENCODING=utf-8
-# systemd 服务的 soft nofile 默认只有 1024，一个 SQLite 连接吃掉 db + -wal 两个 fd，
-# 会话一多就顶满（面板 accept 报 Errno 24）。hard 上限是 524288，这里抬到 65535。
 LimitNOFILE=65535
+# 加固项：禁止提权、独立 /tmp、系统目录只读（项目目录与运行时数据不受影响）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/root/GGBot/db /root/GGBot/temp /root/GGBot/tool
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

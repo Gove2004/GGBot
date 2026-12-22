@@ -151,6 +151,13 @@ class ContextBuilder:
         self._memory_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory")
         self._memory_slots = threading.BoundedSemaphore(2)
 
+    def close(self) -> None:
+        """停机收口：不再接新检索并释放记忆检索线程池（不等待在途网络请求）。"""
+        pool = getattr(self, "_memory_pool", None)
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+            self._memory_pool = None
+
     # ---------- 配置现读 ----------
 
     @property
@@ -186,11 +193,14 @@ class ContextBuilder:
         query = (text or "").strip()
         if not query or self.memory is None or not self.inject_enabled:
             return None
+        pool = getattr(self, "_memory_pool", None)
+        if pool is None:
+            return None
         if not self._memory_slots.acquire(blocking=False):
             logger.debug("记忆检索并发已满，跳过本次注入")
             return None
         try:
-            return self._memory_pool.submit(self._memory_job, query, sid)
+            return pool.submit(self._memory_job, query, sid)
         except Exception:  # noqa: BLE001 - 提交失败要把槽还回去
             self._memory_slots.release()
             raise
@@ -373,15 +383,16 @@ class ContextBuilder:
         estimate = getattr(self.llm, "estimate_messages_tokens", None)
         if callable(estimate):
             try:
-                tokens = int(estimate(messages) or 0)
-                # 分段口径与总量同一把尺：人设 / 历史（缓存前缀去掉首条人设）/ 本轮尾巴
+                # 分段口径与总量同一把尺，直接由三段相加得到总量，少估一遍整份 messages
                 token_parts = {
                     "prompt": int(estimate(messages[:1]) or 0),
                     "history": int(estimate(messages[1:base_len]) or 0),
                     "tail": int(estimate(messages[base_len:]) or 0),
                 }
+                tokens = sum(token_parts.values())
             except Exception:  # noqa: BLE001 - 估算失败只影响读数
                 tokens = 0
+                token_parts = {"prompt": 0, "history": 0, "tail": 0}
         memory_hits = sum(1 for ln in memory.splitlines() if ln.startswith("- "))
         return {
             "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),

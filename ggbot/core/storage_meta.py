@@ -133,6 +133,10 @@ CREATE INDEX IF NOT EXISTS idx_messages_ts ON messages(ts);
 -- @昵称 反查 openid 会按 sender_name 过滤；不建索引时消息表一大就线性扫
 CREATE INDEX IF NOT EXISTS idx_messages_sender_name ON messages(sender_name);
 CREATE INDEX IF NOT EXISTS idx_memories_subject_id ON memories(subject_id);
+-- 面板/CLI/合并按会话、类别、主题过滤记忆；只有 subject_id 索引时其余维度随条目增长走全表扫
+CREATE INDEX IF NOT EXISTS idx_memories_session_id ON memories(session_id);
+CREATE INDEX IF NOT EXISTS idx_memories_type ON memories(type);
+CREATE INDEX IF NOT EXISTS idx_memories_subject ON memories(subject);
 CREATE INDEX IF NOT EXISTS idx_memory_jobs_status ON memory_jobs(status, id);
 CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(name);
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, due_ts);

@@ -73,15 +73,26 @@ class SessionDAO:
         with self._lock, self._conn() as c:
             rows = c.execute(
                 f"""
+                WITH agg AS (
+                    SELECT session_id,
+                           COUNT(*) AS message_count,
+                           SUM(CASE WHEN reply_state='{REPLY_BACKLOG}' THEN 1 ELSE 0 END)
+                               AS waiting_count,
+                           MAX(ts) AS last_ts,
+                           MAX(id) AS last_id
+                    FROM messages
+                    GROUP BY session_id
+                )
                 SELECT s.id, s.key, s.scene, s.created_at, s.updated_at,
-                       (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.id) AS message_count,
-                       (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.id
-                          AND m.reply_state='{REPLY_BACKLOG}') AS waiting_count,
-                       (SELECT MAX(m.ts) FROM messages m WHERE m.session_id=s.id) AS last_ts,
-                       (SELECT m.content FROM messages m WHERE m.session_id=s.id ORDER BY m.id DESC LIMIT 1) AS last_message,
-                       (SELECT m.role FROM messages m WHERE m.session_id=s.id ORDER BY m.id DESC LIMIT 1) AS last_role
+                       COALESCE(agg.message_count, 0) AS message_count,
+                       COALESCE(agg.waiting_count, 0) AS waiting_count,
+                       agg.last_ts AS last_ts,
+                       lm.content AS last_message,
+                       lm.role AS last_role
                 FROM sessions s
-                ORDER BY COALESCE((SELECT MAX(m.ts) FROM messages m WHERE m.session_id=s.id), s.updated_at) DESC
+                LEFT JOIN agg ON agg.session_id = s.id
+                LEFT JOIN messages lm ON lm.id = agg.last_id
+                ORDER BY COALESCE(agg.last_ts, s.updated_at) DESC
                 LIMIT ?
                 """,
                 (limit,),
@@ -115,13 +126,21 @@ class SessionDAO:
             row = c.execute(
                 f"""
                 SELECT s.id, s.key, s.scene, s.created_at, s.updated_at,
-                       (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.id) AS message_count,
-                       (SELECT COUNT(*) FROM messages m WHERE m.session_id=s.id
-                          AND m.reply_state='{REPLY_BACKLOG}') AS waiting_count,
-                       (SELECT MAX(m.ts) FROM messages m WHERE m.session_id=s.id) AS last_ts
-                FROM sessions s WHERE s.id=?
+                       COALESCE(agg.message_count, 0) AS message_count,
+                       COALESCE(agg.waiting_count, 0) AS waiting_count,
+                       agg.last_ts AS last_ts
+                FROM sessions s
+                LEFT JOIN (
+                    SELECT session_id,
+                           COUNT(*) AS message_count,
+                           SUM(CASE WHEN reply_state='{REPLY_BACKLOG}' THEN 1 ELSE 0 END)
+                               AS waiting_count,
+                           MAX(ts) AS last_ts
+                    FROM messages WHERE session_id=? GROUP BY session_id
+                ) agg ON agg.session_id = s.id
+                WHERE s.id=?
                 """,
-                (session_id,),
+                (session_id, session_id),
             ).fetchone()
         return dict(row) if row else None
 

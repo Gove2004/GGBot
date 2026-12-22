@@ -6,10 +6,13 @@ Panel.onboard 传进来；Web 层不直接 import ggbot.qq（架构守卫要求�
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import HTTPException, Request
 
 from ggbot.web.guards import panel_of, protected_router
 
+logger = logging.getLogger("ggbot.web")
 router = protected_router()
 
 
@@ -26,7 +29,9 @@ async def onboard_start(request: Request):
     try:
         return await svc.start()
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"创建扫码任务失败：{exc}") from exc
+        # 异常细节只进服务端日志，502 响应不回原始异常文本，避免向面板泄露内部路径/堆栈信息
+        logger.exception("创建 QQ 扫码任务失败")
+        raise HTTPException(status_code=502, detail="创建扫码任务失败，请稍后重试") from exc
 
 
 @router.get("/api/qq/onboard/status")

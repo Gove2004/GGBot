@@ -27,6 +27,10 @@ class RuntimeStats:
         self.llm_timed_calls = 0
         self.llm_last_ms: int | None = None
         self.llm_max_ms = 0
+        self.llm_failures = 0
+        self.send_failures = 0
+        self.memory_queue_pending = 0
+        self.waiting = 0
 
     def _touch(self) -> None:
         self.last_activity_ts = time.time()
@@ -42,6 +46,26 @@ class RuntimeStats:
         with self._lock:
             self.sent += 1
             self._touch()
+
+    def llm_failed(self) -> None:
+        """一次逻辑 LLM 调用最终失败（不可重试或重试耗尽），按调用计一次。"""
+        with self._lock:
+            self.llm_failures += 1
+            self._touch()
+
+    def send_failed(self) -> None:
+        with self._lock:
+            self.send_failures += 1
+            self._touch()
+
+    def set_backlog(self, *, memory_queue_pending: int | None = None,
+                    waiting: int | None = None) -> None:
+        """DB 侧积压读数由 shell 快照写入，供 runtime.snapshot 与其他指标一起展示。"""
+        with self._lock:
+            if memory_queue_pending is not None:
+                self.memory_queue_pending = max(0, int(memory_queue_pending))
+            if waiting is not None:
+                self.waiting = max(0, int(waiting))
 
     def tool(self) -> None:
         with self._lock:
@@ -88,6 +112,10 @@ class RuntimeStats:
                 "llm_avg_ms": avg_ms,
                 "llm_last_ms": self.llm_last_ms,
                 "llm_max_ms": self.llm_max_ms if self.llm_timed_calls else None,
+                "llm_failures": self.llm_failures,
+                "send_failures": self.send_failures,
+                "memory_queue_pending": self.memory_queue_pending,
+                "waiting": self.waiting,
             }
 
 

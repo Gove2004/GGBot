@@ -98,6 +98,8 @@
   background: var(--recess);
 }
 .rt-item span { display: block; color: var(--muted); font-size: var(--fs-2); white-space: nowrap; }
+.rt-item.warn { border-color: rgba(var(--amber-ch), .45); }
+.rt-item.warn strong { color: var(--amber); }
 .rt-item strong {
   display: block; margin-top: var(--s-1); font-family: var(--mono); font-variant-numeric: tabular-nums;
   font-size: var(--fs-6); font-weight: 700; color: var(--ink-strong); letter-spacing: -.3px; overflow-wrap: anywhere;

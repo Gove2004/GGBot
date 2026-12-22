@@ -23,14 +23,37 @@
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import logging.handlers
 import re
+import secrets
 from pathlib import Path
 
 from ggbot.util.session import SYSTEM_LABEL
 
 FMT = "%(asctime)s | %(levelname)-5s | %(session)-10s | %(message)s"
+
+# 当前异步/线程上下文的回合短 ID：由 TurnDecider 在回合开始时生成并绑定，
+# 同一回合的入站→上下文→LLM→工具→出站日志都自动带 `[回合 xxxxxx]` 前缀，
+# 不改四列日志格式（旧日志与解析器完全兼容），面板/文件里可以直接串成一条链路。
+_TURN_ID: contextvars.ContextVar[str] = contextvars.ContextVar("ggbot_turn_id", default="")
+
+
+def new_turn_id() -> str:
+    return secrets.token_hex(3)
+
+
+def bind_turn_id(turn_id: str):
+    return _TURN_ID.set(turn_id)
+
+
+def reset_turn_id(token) -> None:
+    _TURN_ID.reset(token)
+
+
+def current_turn_id() -> str:
+    return _TURN_ID.get()
 
 # 第三方库降噪（它们只在自身 logger 上输出 DEBUG，改代码管不到，只能限等级）
 NOISY_LOGGERS = (
@@ -65,6 +88,10 @@ class SessionFormatter(logging.Formatter):
                 record.session = extract_session(record.getMessage())
             except Exception:  # noqa: BLE001
                 record.session = SYSTEM_LABEL
+        tid = current_turn_id()
+        if tid:
+            record.msg = f"[回合 {tid}] {record.getMessage()}"
+            record.args = ()
         return super().format(record)
 
 

@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import aiohttp
 
@@ -102,30 +103,40 @@ class MediaMixin:
             logger.info("Temp清理: 移除 %d 个过期文件（>%.0fh）", removed, ttl_hours)
         return removed
 
-    @staticmethod
-    async def _download_to(url: str, path: Path, max_bytes: int) -> int:
-        """流式下载到 path，超过 max_bytes 直接中止并清理半截文件。"""
+    def _get_media_session(self) -> aiohttp.ClientSession:
+        """附件下载复用同一 ClientSession，避免每个附件都新建连接池/SSL 上下文。"""
+        session = getattr(self, "_media_session", None)
+        if session is None or session.closed:
+            session = aiohttp.ClientSession()
+            self._media_session = session
+        return session
+
+    async def _download_to(self, url: str, path: Path, max_bytes: int) -> int:
+        """流式下载到 path，超过 max_bytes 直接中止并清理半截文件。只接受 http(s) 链接。"""
+        parsed = urlparse(str(url or ""))
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("附件下载仅支持 http(s) 链接")
         total = 0
-        async with aiohttp.ClientSession() as s:
-            async with s.get(url, timeout=aiohttp.ClientTimeout(total=60)) as r:
-                r.raise_for_status()
-                try:
-                    declared = int(r.headers.get("Content-Length") or 0)
-                except ValueError:
-                    declared = 0
-                if declared and declared > max_bytes:
-                    raise RuntimeError(
-                        f"附件超过 {max_bytes // 1048576}MB 上限（{declared} bytes）")
-                f = await asyncio.to_thread(path.open, "wb")
-                try:
-                    async for chunk in r.content.iter_chunked(64 * 1024):
-                        total += len(chunk)
-                        if total > max_bytes:
-                            raise RuntimeError(f"附件超过 {max_bytes // 1048576}MB 上限")
-                        await asyncio.to_thread(f.write, chunk)
-                except Exception:
-                    await asyncio.to_thread(f.close)
-                    await asyncio.to_thread(path.unlink, True)
-                    raise
+        s = self._get_media_session()
+        async with s.get(url, timeout=aiohttp.ClientTimeout(total=60)) as r:
+            r.raise_for_status()
+            try:
+                declared = int(r.headers.get("Content-Length") or 0)
+            except ValueError:
+                declared = 0
+            if declared and declared > max_bytes:
+                raise RuntimeError(
+                    f"附件超过 {max_bytes // 1048576}MB 上限（{declared} bytes）")
+            f = await asyncio.to_thread(path.open, "wb")
+            try:
+                async for chunk in r.content.iter_chunked(64 * 1024):
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise RuntimeError(f"附件超过 {max_bytes // 1048576}MB 上限")
+                    await asyncio.to_thread(f.write, chunk)
+            except Exception:
                 await asyncio.to_thread(f.close)
+                await asyncio.to_thread(path.unlink, missing_ok=True)
+                raise
+            await asyncio.to_thread(f.close)
         return total

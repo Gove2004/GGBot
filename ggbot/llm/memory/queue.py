@@ -7,7 +7,10 @@ import logging
 import threading
 import time
 
-from .rules import META_LAST_WORK, WORK_INTERVAL_SEC, WORK_MAX_ATTEMPTS
+from .rules import (
+    MERGE_SCAN_INTERVAL_SEC, META_LAST_WORK, META_MERGE_SCAN,
+    WORK_INTERVAL_SEC, WORK_MAX_ATTEMPTS,
+)
 
 logger = logging.getLogger("ggbot.memory")
 
@@ -33,6 +36,23 @@ class QueueMixin:
         if lock is None:
             lock = self._work_lock = threading.Lock()
         return lock
+
+    def _scan_similar_merges(self, now: float | None = None,
+                             force: bool = False) -> dict | None:
+        """相似合并扫描降频：默认两次扫描至少隔 MERGE_SCAN_INTERVAL_SEC（10 分钟），
+        启动时 force 扫一次。返回 None 表示本次限频跳过。"""
+        ts = float(time.time() if now is None else now)
+        if not force:
+            raw = self.storage.get_meta(META_MERGE_SCAN)
+            try:
+                last = float(raw) if raw else 0.0
+            except (TypeError, ValueError):
+                last = 0.0
+            if last and 0 <= ts - last < MERGE_SCAN_INTERVAL_SEC:
+                return None
+        out = self.enqueue_similar_merges()
+        self.storage.set_meta(META_MERGE_SCAN, str(ts))
+        return out
 
     def run_due(self, now: float | None = None) -> dict | None:
         """若距离上次处理已满 60 秒且队列有待办，处理队首一条；否则返回 None。"""
@@ -65,7 +85,10 @@ class QueueMixin:
                         res["written"], res["updated"], res["dropped"], res["retired"], pending)
                     if res["written"] or res["updated"] or res["retired"]:
                         try:
-                            self.enqueue_similar_merges()
+                            out = self._scan_similar_merges(now=ts)
+                            if out and out.get("queued"):
+                                logger.info("记忆相似合并扫描：发现 %d 组，新入队 %d 组",
+                                            out.get("groups", 0), out.get("queued", 0))
                         except Exception as e:  # noqa: BLE001
                             logger.warning("记忆相似合并扫描失败: %s", e)
                     res.update({"kind": "write", "job_id": job_id, "status": "done"})
@@ -108,8 +131,8 @@ class QueueMixin:
         def loop() -> None:
             if scan_on_start:
                 try:
-                    out = self.enqueue_similar_merges()
-                    if out.get("queued"):
+                    out = self._scan_similar_merges(force=True)
+                    if out and out.get("queued"):
                         logger.info("记忆相似合并扫描：发现 %d 组，新入队 %d 组",
                                     out.get("groups", 0), out.get("queued", 0))
                 except Exception as e:  # noqa: BLE001

@@ -43,6 +43,21 @@ class QQBot(InboundMixin, MediaMixin, SendMixin, botpy.Client):
         self.vision = VisionClient(config)
         self._seen: OrderedDict[str, None] = OrderedDict()
         self._max_seen = 5000
+        self._media_session = None
+
+    async def close(self):
+        """收尾：先关复用的附件下载连接池，再交给 botpy 关闭网关连接。"""
+        session = getattr(self, "_media_session", None)
+        if session is not None and not session.closed:
+            try:
+                await session.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._media_session = None
+        try:
+            await super().close()
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------- 事件 ----------
 

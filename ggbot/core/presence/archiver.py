@@ -18,7 +18,6 @@ import asyncio
 import logging
 import time
 
-from ggbot.core.config import retention_policy
 from ggbot.core.presence.context import fmt_archive
 from ggbot.util.session import SYSTEM_SESSION_ID, session_label
 
@@ -125,9 +124,10 @@ class HistoryArchiver:
         while True:
             if left is not None and left <= 0:
                 return True
-            cursor = self.storage.get_archive_cursor(sid)
+            cursor = await asyncio.to_thread(self.storage.get_archive_cursor, sid)
             n = size if left is None else min(size, left)
-            batch = self.storage.get_archive_batch(sid, cursor, before_id, n)
+            batch = await asyncio.to_thread(
+                self.storage.get_archive_batch, sid, cursor, before_id, n)
             if not batch:
                 return True
             if left is not None:
@@ -179,21 +179,10 @@ class HistoryArchiver:
                 if self._empty_streak >= 3:
                     logger.warning("会话历史归档连续 %d 批提炼为空 %s（模型可能没按格式返回）",
                                    self._empty_streak, session_label(sid))
-        self.storage.set_archive_cursor(sid, batch[-1]["id"])
+        await asyncio.to_thread(self.storage.set_archive_cursor, sid, batch[-1]["id"])
         logger.info("会话历史归档 %s %d 条消息 → 记忆队列 入队 %d 条（由后台每分钟处理）",
                     session_label(sid), len(batch), tally["queued"])
-        self._trim_retention()
         return tally
-
-    def _trim_retention(self) -> None:
-        """归档推进游标后按保留策略清一次旧消息（默认关闭，失败不影响归档）。"""
-        try:
-            removed = self.storage.trim_messages(**retention_policy(self.cfg))
-        except Exception as e:  # noqa: BLE001
-            logger.warning("消息保留策略清理失败: %s", e)
-            return
-        if removed:
-            logger.info("消息保留策略清理 %d 条（已归档、非待处理）", removed)
 
     # ---------- 面板「并入记忆」：遍历各会话 ----------
 
@@ -204,11 +193,11 @@ class HistoryArchiver:
     async def _archive_all_loop(self, out: dict, progress: dict | None = None) -> dict:
         """遍历各真实会话，把每个会话游标之后的全部历史分批消化；out 原地更新，
         前端轮询与同步接口看到的是同一套计数。某会话某批失败就停在那里。"""
-        for s in self.storage.list_sessions(limit=1000):
+        for s in await asyncio.to_thread(self.storage.list_sessions, 1000):
             sid = str(s.get("id") or "")
             if not sid or sid == SYSTEM_SESSION_ID:
                 continue
-            before = self.storage.last_message_id(sid) + 1
+            before = await asyncio.to_thread(self.storage.last_message_id, sid) + 1
             ok = await self._archive_session(sid, before, None, out)
             out["cursor"] = out["messages"]
             if progress is not None:

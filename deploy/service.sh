@@ -33,6 +33,30 @@ apply_unit() {
   echo "[unit] 已按项目目录 ${root} 写入 ${dest} 并 daemon-reload"
 }
 
+SERVICE_USER=ggbot
+SERVICE_GROUP=ggbot
+
+# 创建专用非 root 服务用户，并把运行时目录交给它写。
+# 默认项目在 /root/GGBot：给 /root 加 o+x（只允许穿过，不能列目录），否则 ggbot 进不去项目目录。
+ensure_service_user() {
+  local root=${1:-$(pwd -P)} parent
+  if [ "$(id -u)" -ne 0 ]; then
+    return 0
+  fi
+  if ! getent group "$SERVICE_GROUP" >/dev/null 2>&1; then
+    groupadd --system "$SERVICE_GROUP"
+  fi
+  if ! id "$SERVICE_USER" >/dev/null 2>&1; then
+    useradd --system --gid "$SERVICE_GROUP" --home-dir "$root" --shell /usr/sbin/nologin "$SERVICE_USER"
+  fi
+  parent=$(dirname "$root")
+  if [ "$parent" = "/root" ] && [ -d /root ]; then
+    chmod o+x /root
+  fi
+  mkdir -p "$root/db" "$root/temp" "$root/tool"
+  chown -R "$SERVICE_USER:$SERVICE_GROUP" "$root/db" "$root/temp" "$root/tool" 2>/dev/null || true
+}
+
 # 面板该不该探：打印 "on <端口>" 或 "off <端口>"。
 # 配置文件还没生成（第一次启动才从模板复制）或读不懂时按默认值算：面板开、端口 11028
 web_probe() {

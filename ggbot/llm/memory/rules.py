@@ -24,6 +24,9 @@ TIDY_PER = 50  # 每多 50 条放宽 0.01
 WORK_INTERVAL_SEC = 60
 WORK_MAX_ATTEMPTS = 3
 META_LAST_WORK = "memory_worker_last_ts"
+# 相似合并扫描降频：每次写入成功都全库扫一遍 O(N²) 不划算，默认至少间隔 10 分钟
+MERGE_SCAN_INTERVAL_SEC = 600
+META_MERGE_SCAN = "memory_merge_last_scan_ts"
 
 
 def tidy_threshold(count: int) -> float:

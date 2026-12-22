@@ -57,6 +57,43 @@ class MergeMixin:
         gb = bigrams(b.get("content") or "")
         return len(ga & gb) / min(len(ga), len(gb)) if ga and gb else 0.0
 
+    def _pairwise_sims(self, group: list[dict]) -> list[list[float]]:
+        """组内两两相似度：按向量维度分桶，每桶一次矩阵乘法算完余弦；
+        无向量或维度不一致的配对退回关键词包含度（与 `_pair_sim` 同口径）。"""
+        n = len(group)
+        sims: list[list[float | None]] = [[None] * n for _ in range(n)]
+        grams = [bigrams(r.get("content") or "") for r in group]
+        for i in range(n):
+            sims[i][i] = 1.0
+        if self.enabled:
+            buckets: dict[int, list[tuple[int, np.ndarray]]] = {}
+            for i, row in enumerate(group):
+                blob = row.get("embedding")
+                if not blob:
+                    continue
+                v = np.frombuffer(blob, dtype=np.float32)
+                if not v.size:
+                    continue
+                norm = float(np.linalg.norm(v))
+                buckets.setdefault(int(v.size), []).append(
+                    (i, v / norm if norm >= 1e-9 else v))
+            for items in buckets.values():
+                if len(items) < 2:
+                    continue
+                mat = np.stack([v for _, v in items])
+                cos = mat @ mat.T
+                for a in range(len(items)):
+                    for b in range(a + 1, len(items)):
+                        i, j = items[a][0], items[b][0]
+                        sims[i][j] = sims[j][i] = float(cos[a, b])
+        for i in range(n):
+            for j in range(i + 1, n):
+                if sims[i][j] is None:
+                    ga, gb = grams[i], grams[j]
+                    sims[i][j] = sims[j][i] = (
+                        len(ga & gb) / min(len(ga), len(gb)) if ga and gb else 0.0)
+        return [[float(v or 0.0) for v in row] for row in sims]
+
     def _similar_clusters(self, rows: list[dict], threshold: float | None,
                           now: datetime | None = None) -> tuple[float, list[list[dict]]]:
         """找出「相似到可以合并」的条目簇（面板预览与自动合并同一口径）。
@@ -77,10 +114,7 @@ class MergeMixin:
             if n < 2:
                 continue
             cut = thr
-            sims = [[0.0] * n for _ in range(n)]
-            for i in range(n):
-                for j in range(i + 1, n):
-                    sims[i][j] = sims[j][i] = self._pair_sim(group[i], group[j])
+            sims = self._pairwise_sims(group)
             parent = list(range(n))
 
             def find(x: int) -> int:
@@ -112,7 +146,7 @@ class MergeMixin:
     def similar_groups(self, threshold: float | None = None) -> dict:
         """「合并相似」的预览：只识别，不改库。"""
         now = datetime.now()
-        rows = self.storage.get_all_memories()
+        rows, _mat, _pos = self._memory_snapshot()
         thr, clusters = self._similar_clusters(rows, threshold, now)
         out = []
         for cluster in clusters:
@@ -144,7 +178,7 @@ class MergeMixin:
             return {"threshold": 0.0, "scanned": 0, "groups": 0, "queued": 0,
                     "pending": self.storage.memory_job_pending_count(), "disabled": True}
         now = datetime.now()
-        rows = self.storage.get_all_memories()
+        rows, _mat, _pos = self._memory_snapshot()
         thr, clusters = self._similar_clusters(rows, threshold, now)
         queued = 0
         for cluster in clusters:

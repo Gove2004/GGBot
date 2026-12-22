@@ -32,7 +32,14 @@ async def shell(request: Request):
     out = await asyncio.to_thread(_stats_snapshot, p.storage)
     out["online_sessions"] = live.get("online_sessions", 0)
     out["state"] = live.get("state", "offline")
-    out["runtime"] = runtime.snapshot()
+    rt = runtime.snapshot()
+    try:
+        rt["memory_queue_pending"] = await asyncio.to_thread(p.storage.memory_job_pending_count)
+    except Exception:  # noqa: BLE001
+        rt["memory_queue_pending"] = 0
+    rt["waiting"] = int(out.get("waiting") or 0)
+    runtime.set_backlog(memory_queue_pending=rt["memory_queue_pending"], waiting=rt["waiting"])
+    out["runtime"] = rt
     out["env"] = await asyncio.to_thread(p.env)
     return {"status": live, "stats": out}
 

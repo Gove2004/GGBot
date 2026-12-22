@@ -386,7 +386,8 @@ class WindowOrchestrator:
         全局窗口的在线态与倒计时由仪表盘单独显示，不再往每个会话行里塞同一份假在线态。
         """
         now = time.monotonic()
-        rows = self.storage.list_sessions(60)
+        # 仪表盘只需要会话 id 与运行态；列表页用的消息计数/最后一条正文不在这里取
+        rows = self.storage.list_session_options(60)
         backlog = {r["session_id"]: r for r in self.storage.backlog_sessions()}
         out = []
         for r in rows:

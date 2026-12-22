@@ -112,6 +112,9 @@ archive_mem = StubMemory()
 archiver = HistoryArchiver(cfg, storage, llm, archive_mem)
 presence = Presence(archiver)
 client = TestClient(server.create_app(cfg, storage, mem, presence))
+# 后台归档任务要跨请求存活（真实 uvicorn 只有一个常驻事件循环），不能每个请求各起一个临时 portal
+client.__enter__()
+atexit.register(client.__exit__, None, None, None)
 anon = TestClient(server.create_app(cfg, storage, mem, presence))
 
 

@@ -33,6 +33,8 @@ from ggbot.util.logging_setup import setup_logging
 
 ROOT_DIR = Path(__file__).resolve().parent
 BOT_RETRY_SEC = 15.0
+RETENTION_SWEEP_SEC = 3600.0  # 保留策略复查周期：与 temp 清理同为每小时一次
+DB_BACKUP_KEEP = 5  # 重置前自动备份保留最近 N 份，老快照按时间轮换删除
 
 
 def _qq_credentials(cfg: Config) -> tuple[str, str] | None:
@@ -136,6 +138,13 @@ def _backup_db(db_path: Path) -> Path | None:
     finally:
         dst.close()
         src.close()
+    # 参照迁移备份轮换：只留最近 DB_BACKUP_KEEP 份，旧的 .bak-* 删掉，免得重置多次后占满磁盘
+    olds = sorted(Path(db_path).parent.glob(f"{Path(db_path).name}.bak-*"))
+    for stale in olds[:-DB_BACKUP_KEEP]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
     return bak
 
 
@@ -243,10 +252,18 @@ async def main(cfg: Config | None = None) -> None:
         n = storage.reset_chat_data()
         log.info("聊天数据已清理: messages=%d sessions=%d（记忆保留）", n["messages"], n["sessions"])
 
-    # 启动时按保留策略清一次：只删已归档且非待处理的旧消息，默认配置不清理
-    trimmed = storage.trim_messages(**retention_policy(cfg))
-    if trimmed:
-        log.info("消息保留策略清理 %d 条（已归档、非待处理）", trimmed)
+    # 保留策略不再只在启动/归档时顺带跑：独立周期任务，archive_enabled=false 也照常清理
+    async def _retention_loop():
+        while True:
+            try:
+                trimmed = await asyncio.to_thread(storage.trim_messages, **retention_policy(cfg))
+                if trimmed:
+                    log.info("消息保留策略清理 %d 条（已归档、非待处理）", trimmed)
+            except Exception as e:  # noqa: BLE001 - 周期任务失败不退出，下一拍再试
+                log.warning("消息保留策略清理失败: %s", e)
+            await asyncio.sleep(RETENTION_SWEEP_SEC)
+
+    retention_task = asyncio.create_task(_retention_loop())
 
     from ggbot.llm.models import ModelSet
 
@@ -310,7 +327,7 @@ async def main(cfg: Config | None = None) -> None:
         await _bot_supervisor(cfg, intents, executor, presence, storage, log)
     finally:
         await presence.stop()
-        for task in (schedule_scan, cleanup_task, web_task):
+        for task in (schedule_scan, cleanup_task, retention_task, web_task):
             await _cancel_and_wait(task)
         memory.stop_worker()
         storage.close()

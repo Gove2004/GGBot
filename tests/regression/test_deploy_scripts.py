@@ -238,11 +238,31 @@ check("直接 import 的第三方都在探测里", not missing, f"缺探测：{s
 
 # ---------- 8. unit 的口径 ----------
 service_text = (ROOT / "deploy" / "ggbot.service").read_text(encoding="utf-8")
+deploy_sh = (ROOT / "deploy" / "deploy_server.sh").read_text(encoding="utf-8")
 exec_start = next((ln for ln in service_text.splitlines() if ln.startswith("ExecStart=")), "")
 check("ExecStart 不带 --log-level（等级只由配置决定）", "--log-level" not in exec_start, exec_start)
 check("unit 是 Restart=on-failure", "Restart=on-failure" in service_text)
+# 专用非 root 用户 + systemd 加固项
+check("unit 用专用非 root 用户", "User=ggbot" in service_text and "Group=ggbot" in service_text)
+check("unit 加固：禁止提权/独立 tmp/系统只读",
+      "NoNewPrivileges=true" in service_text and "PrivateTmp=true" in service_text
+      and "ProtectSystem=full" in service_text)
+check("unit ReadWritePaths 随项目目录渲染",
+      "ReadWritePaths=/root/GGBot/db /root/GGBot/temp /root/GGBot/tool" in service_text)
+service_sh_text = (ROOT / "deploy" / "service.sh").read_text(encoding="utf-8")
+install_sh_text = (ROOT / "deploy" / "install_service.sh").read_text(encoding="utf-8")
+check("service.sh 负责创建服务用户并授权运行时目录",
+      "ensure_service_user" in service_sh_text and "useradd --system" in service_sh_text
+      and "chown -R" in service_sh_text)
+check("install_service.sh 安装前创建服务用户", "ensure_service_user" in install_sh_text)
+check("deploy_server.sh 重启前创建服务用户", "ensure_service_user" in deploy_sh)
+check("deploy_server.sh 部署成功保存上一版快照", "snapshot_release" in deploy_sh
+      and ".deploy_prev" in deploy_sh and "code.tar.gz" in deploy_sh)
+check("deploy_server.sh 探活失败自动回滚并重启上一版",
+      "rollback_prev" in deploy_sh and "回滚到上一版" in deploy_sh)
+check("rsync 清单保护 .deploy_prev 快照目录", "- .deploy_prev/" in rules
+      and "- .deploy_prev.tmp/" in rules and not is_sent(".deploy_prev/code.tar.gz"))
 # deploy_server.sh 探活失败时不能再去 tail nohup 时代的旧文件当 systemd 的现场
-deploy_sh = (ROOT / "deploy" / "deploy_server.sh").read_text(encoding="utf-8")
 check("systemd 分支看 journal 不是 stdout.log", "journalctl -u ggbot.service" in deploy_sh)
 m = re.search(r"else\n(.*?)tail -40 temp/logs/stdout\.log", deploy_sh, re.S)
 check("nohup 分支才 tail stdout.log", m is not None)

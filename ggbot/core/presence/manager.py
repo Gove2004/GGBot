@@ -74,6 +74,7 @@ class PresenceManager:
             self._loop_task = None
         await self.inbound.stop()
         await self.archiver.cancel_all()
+        self.context.close()
 
     async def _loop(self) -> None:
         """作息主循环：任何一次 tick 失败都不能让后台任务退出。
@@ -108,6 +109,8 @@ class PresenceManager:
     async def forget_session(self, sid: str) -> None:
         """丢弃会话运行态（清空上下文/重置后调用），不影响其他会话。"""
         await self.inbound.forget_session(sid)
+        self.decision.forget_session(sid)
+        self.outbox.forget_session(sid)
 
     # ---------- 面板状态 ----------
 

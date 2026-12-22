@@ -93,6 +93,26 @@ class RetrievalMixin:
                 self._vec_rev = rev
             return self._vec_rows, self._vec_mat, self._vec_pos
 
+    def _matrix_sims(self, vec) -> dict[str, float] | None:
+        """用缓存后的归一化矩阵一次算出 query 与所有同维记忆的余弦；维度对不上返回 None。
+
+        写路径的候选/去重与合并扫描共用这一份缓存，不再逐行 frombuffer/求范数；
+        维度不一致（换过嵌入模型）时由调用方退回逐行跳过异维向量或关键词路径。
+        """
+        if vec is None:
+            return None
+        _, mat, pos = self._memory_snapshot()
+        if mat is None:
+            return None
+        v = np.asarray(vec, dtype=np.float32)
+        if not v.size or mat.shape[1] != v.shape[0]:
+            return None
+        qn = float(np.linalg.norm(v))
+        if qn < 1e-9:
+            return None
+        sims = mat @ (v / qn)
+        return {mid: float(sims[i]) for mid, i in pos.items()}
+
     # ---------- 检索 ----------
 
     def _keyword_scores(self, query: str, rows: list[dict]) -> list[tuple[float, dict]]:

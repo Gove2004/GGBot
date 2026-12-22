@@ -157,6 +157,11 @@ class ProactiveGate:
             return "主动消息每日上限"
         return None
 
+    def forget(self, sid: str) -> None:
+        """会话清空/删除时回收该会话的闸门运行态（当前分钟窗口 / 当日锚点）。"""
+        self._turns.pop(sid, None)
+        self._day.pop(sid, None)
+
     def note(self, sid: str) -> None:
         """记一条真正发出去的主动消息（正文/媒体都要叫，一轮拆几段就算几条）。"""
         self._turns.setdefault(sid, []).append(time.monotonic())
@@ -173,6 +178,10 @@ class Outbox:
         self.storage = storage
         self.anchors = AnchorLedger(storage)
         self.gate = ProactiveGate(cfg)
+
+    def forget_session(self, sid: str) -> None:
+        """清空/删除会话时一起回收闸门字典，避免长跑进程按会话缓慢膨胀。"""
+        self.gate.forget(sid)
 
     def target_for(self, sid: str) -> tuple[str, str]:
         """会话发送目标：从 sessions.key 反查完整 openid，查不到才退回按 id 推导。"""

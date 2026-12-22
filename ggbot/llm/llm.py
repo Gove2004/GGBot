@@ -116,6 +116,7 @@ class LLMClient:
                 if self._non_retryable(e):
                     logger.warning("LLM 调用失败（HTTP %d，不可重试）: %s",
                                    self._http_status(e), e, extra=session_extra(session))
+                    runtime.llm_failed()
                     raise LLMError(
                         f"LLM 调用失败（HTTP {self._http_status(e)}，不可重试）: {e}") from e
                 logger.warning("LLM 调用失败（第 %d 次）: %s", attempt + 1, e,
@@ -123,6 +124,7 @@ class LLMClient:
                 if attempt < retries - 1:
                     wait = self._rate_limit_wait(e, attempt, patient=False)
                     time.sleep(wait if wait is not None else 1.5 * (attempt + 1))
+        runtime.llm_failed()
         raise LLMError(f"LLM 调用重试耗尽: {last_err}")
 
     def _aux_chat(self, messages: list, session: str | None = None, retries: int = 6):
@@ -145,6 +147,7 @@ class LLMClient:
                 if self._non_retryable(e):
                     logger.warning("辅助模型调用失败（HTTP %d，不可重试）: %s",
                                    self._http_status(e), e, extra=session_extra(session))
+                    runtime.llm_failed()
                     raise LLMError(
                         f"辅助模型调用失败（HTTP {self._http_status(e)}，不可重试）: {e}") from e
                 wait = self._rate_limit_wait(e, attempt, patient=True)
@@ -153,6 +156,7 @@ class LLMClient:
                                extra=session_extra(session))
                 if attempt < retries - 1:
                     time.sleep(wait if wait is not None else 1.5 * (attempt + 1))
+        runtime.llm_failed()
         raise LLMError(f"辅助模型调用重试耗尽: {last_err}")
 
     def _request_parts(self, messages: list, tools, base_len: int | None) -> tuple[int, int, int]:

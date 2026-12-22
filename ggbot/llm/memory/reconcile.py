@@ -1,0 +1,233 @@
+"""记忆取代判定：向量近邻/同人候选池、LLM 取代裁决与身份守卫。
+
+从 write.py 拆出来（原 442 行）：写入侧只保留直写、去重、入队与落库，
+需要读候选池/调取代判定的部分都在这里，均复用检索层的 `_memory_snapshot` 矩阵缓存。
+"""
+
+from __future__ import annotations
+
+import logging
+
+import numpy as np
+
+from .rules import (
+    CANDIDATE_K, CANDIDATE_SCORE, DEDUP_SCORE, SUBJECT_POOL,
+    bigrams, subject_matches,
+)
+
+logger = logging.getLogger("ggbot.memory")
+
+
+class ReconcileMixin:
+    def _nearest(self, vec: np.ndarray, kind: str, subject: str | None,
+                 session_id: str | None, min_score: float,
+                 rows: list[dict] | None = None,
+                 subject_id: str | None = None) -> tuple[dict, float] | None:
+        """同类同归属里最相似的一条（写入去重用）。
+
+        按会话隔离：给了 session_id 就只在该会话里去重，profile 与 event 都不跨群归并；
+        同名但 id 不同的两条永远不合并。
+        """
+        if subject is None and session_id is None:
+            return None
+        pool = rows if rows is not None else self.storage.get_all_memories()
+        need = max(min_score, DEDUP_SCORE) if kind == "profile" else min_score
+        # 优先用检索层缓存的归一化矩阵；维度对不上（旧模型向量/换模型）再逐行跳过异维
+        sims = self._matrix_sims(vec)
+        q = vec.astype(np.float32) if sims is None else None
+        qn = float(np.linalg.norm(q)) if q is not None else 0.0
+        best: tuple[dict, float] | None = None
+        for m in pool:
+            if (m.get("type") or "profile") != kind:
+                continue
+            if session_id:
+                msid = m.get("source_session") or m.get("session_id")
+                if msid != session_id:
+                    continue
+            if subject is None:
+                if (m.get("session_id") or None) != (session_id or None):
+                    continue
+                if m.get("subject"):
+                    continue
+            elif not subject_matches(subject_id, subject, m):
+                continue
+            if sims is not None:
+                sim = sims.get(m["id"])
+                if sim is None:
+                    continue
+            else:
+                blob = m.get("embedding")
+                if not blob:
+                    continue
+                v = np.frombuffer(blob, dtype=np.float32)
+                # 换过嵌入模型的旧维向量不参与打分：维度不一致时点积会直接抛 ValueError
+                if v.size != q.size:
+                    continue
+                sim = self._score(q, qn, v)
+            if sim >= need and (best is None or sim > best[1]):
+                best = (m, sim)
+        return best
+
+    def _text_near(self, content: str, kind: str, subject: str | None,
+                   session_id: str | None, rows: list[dict],
+                   thr: float, subject_id: str | None = None) -> tuple[dict, float] | None:
+        """关键词模式下的"同一条"判定：同作用域同类同归属里 bigram 包含度 ≥ thr 的最相似一条。
+
+        没配向量时原来写入完全不去重、合并直接跳过，重复只增不减；包含度用较小集合做分母，
+        "小明喜欢喝奶茶" 与 "小明喜欢喝奶茶，尤其冰的" 算同一条的新说法。归属同样先看稳定 id。
+        """
+        grams = bigrams(content)
+        if not grams:
+            return None
+        best: tuple[dict, float] | None = None
+        for m in rows:
+            if (m.get("type") or "profile") != kind:
+                continue
+            if session_id:
+                msid = m.get("source_session") or m.get("session_id")
+                if msid != session_id:
+                    continue
+            if subject is None:
+                if (m.get("session_id") or None) != (session_id or None):
+                    continue
+                if m.get("subject"):
+                    continue
+            elif not subject_matches(subject_id, subject, m):
+                continue
+            g = bigrams(m.get("content") or "")
+            if not g:
+                continue
+            sim = len(grams & g) / min(len(grams), len(g))
+            if sim >= thr and (best is None or sim > best[1]):
+                best = (m, sim)
+        return best
+
+    def _candidates(self, fact: dict, vec, rows: list[dict]) -> list[dict]:
+        """一条新事实的相关旧条目：整本台账里的向量近邻 + 同一个人最近的档案/事件。
+
+        同 subject 按时间倒序取：档案是滚动更新的，拿库序前几条会把旧状态送给模型、
+        最新那条反而看不到，于是"新说法改写旧说法"改不到点子上，重复越攒越多。
+        """
+        subject = fact.get("subject")
+        subject_id = fact.get("subject_id")
+        sid = fact.get("source_session") or fact.get("session_id")
+        if sid:
+            rows = [r for r in rows if self._visible(r, sid)]
+        same_subject = sorted(
+            (r for r in rows if subject and subject_matches(subject_id, subject, r)),
+            key=lambda r: r.get("ts") or "", reverse=True)[:SUBJECT_POOL]
+        if vec is not None:
+            sims = self._matrix_sims(vec)
+            scored = []
+            if sims is not None:
+                for m in rows:
+                    sim = sims.get(m["id"])
+                    if sim is not None and sim >= CANDIDATE_SCORE:
+                        scored.append((sim, m))
+            else:
+                q = np.asarray(vec, dtype=np.float32)
+                qn = float(np.linalg.norm(q))
+                for m in rows:
+                    if not m.get("embedding"):
+                        continue
+                    v = np.frombuffer(m["embedding"], dtype=np.float32)
+                    if v.size != q.size:
+                        continue  # 旧嵌入模型的向量：不参与近邻候选，退回关键词侧
+                    sim = self._score(q, qn, v)
+                    if sim >= CANDIDATE_SCORE:
+                        scored.append((sim, m))
+            scored.sort(key=lambda x: -x[0])
+            near = [m for _, m in scored[:CANDIDATE_K]]
+        else:
+            near = [m for _, m in self._keyword_scores(fact["content"], rows)[:CANDIDATE_K]]
+        seen, out = set(), []
+        for m in same_subject + near:
+            if m["id"] not in seen:
+                seen.add(m["id"])
+                out.append(m)
+        return out
+
+    def _reconcile(self, facts: list[dict], pools: list[list[dict]]) -> dict[int, dict] | None:
+        """一批一次判定：把新事实与各自看到的旧条目交给 LLM，回来一套处置。"""
+        if self.llm is None:
+            return None
+        olds: dict[int, dict] = {}
+        number_of: dict[str, int] = {}
+        for pool in pools:
+            for m in pool:
+                if m["id"] not in number_of:
+                    n = len(olds) + 1
+                    olds[n] = m
+                    number_of[m["id"]] = n
+        if not olds:
+            return None
+        items = [{"i": i + 1, "content": f["content"], "kind": f["kind"],
+                  "subject": f.get("subject") or ""}
+                 for i, f in enumerate(facts)]
+        old_items = [{"n": n, "content": o["content"], "kind": o.get("type") or "profile",
+                      "subject": o.get("subject") or ""} for n, o in sorted(olds.items())]
+        try:
+            verdicts = self.llm.reconcile_memories(items, old_items)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("记忆取代判定失败，退回直写: %s", e)
+            return None
+        out: dict[int, dict] = {}
+        for v in verdicts:
+            if not isinstance(v, dict):
+                continue
+            try:
+                i = int(v.get("i")) - 1
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= i < len(facts):
+                continue
+            # target 是模型给的旧条目编号：非数字（"abc"、true、"旧1"）一律当没给，
+            # 不能把 int() 的 ValueError 抛到外面——那会让这条记忆彻底写不进去。
+            try:
+                target = int(v.get("target")) if v.get("target") not in (None, "") else None
+            except (TypeError, ValueError):
+                target = None
+            retire = []
+            for n in v.get("retire") or []:
+                try:
+                    if int(n) in olds:
+                        retire.append(olds[int(n)]["id"])
+                except (TypeError, ValueError):
+                    continue
+            out[i] = {
+                "action": str(v.get("action") or "new"),
+                "target_id": olds[target]["id"] if target in olds else None,
+                "content": str(v.get("content") or "").strip(),
+                "retire": retire,
+            }
+        return out
+
+    # ---------- 身份守卫（模型给的作废/改写目标必须真的属于这个人/会话） ----------
+
+    def _retire_allowed(self, f: dict, row: dict) -> bool:
+        """retire 只能落在本条的候选池里，且必须和本条是同一个人/同一会话。"""
+        if f["subject"]:
+            same = subject_matches(f["subject_id"], f["subject"], row)
+            if not same and not f["subject_id"] and not row.get("subject_id"):
+                # 旧数据没有稳定 id：显式作废仍允许按同名，但必须同来源会话，
+                # 否则 A 群的小明会把 B 群另一个小明的旧条目作废
+                same = ((f["subject"] == (row.get("subject") or ""))
+                        and (row.get("source_session") or row.get("session_id"))
+                        == (f["source_session"] or f["session_id"]))
+            return bool(same)
+        return (row.get("source_session") or row.get("session_id")) == (
+            f["source_session"] or f["session_id"])
+
+    def _same_person_target(self, f: dict, target_row: dict) -> bool:
+        """模型偶尔会把 update 指到向量相近的另一个人身上：身份对不上就绝不允许改写。"""
+        fid = f["subject_id"] or None
+        tid = target_row.get("subject_id") or None
+        if fid or tid:
+            return fid == tid
+        if f["kind"] == "profile":
+            # 两边都没有稳定 id：只有同来源会话的同名档案才允许改写，别群同名的人不能碰
+            return ((f["subject"] or "") == (target_row.get("subject") or "")
+                    and (target_row.get("source_session") or target_row.get("session_id"))
+                    == (f["source_session"] or f["session_id"]))
+        # event 候选池已按来源会话筛过，同类同会话即可
+        return True

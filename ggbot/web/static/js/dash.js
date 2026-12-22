@@ -96,6 +96,17 @@ function renderStats(d) {
   qs("#rt-tools").textContent = fmtNum(rt.tool_calls);
   qs("#rt-llm").textContent = fmtNum(rt.llm_calls);
   qs("#rt-vision").textContent = fmtNum(rt.vision_calls);
+  const warnAt = (id, warn, title) => {
+    const el = qs(id);
+    if (!el) return;
+    const item = el.closest ? el.closest(".rt-item") : null;
+    if (item && item.classList) item.classList.toggle("warn", !!warn);
+    if (title && item) item.title = title;
+  };
+  qs("#rt-llm-fail").textContent = fmtNum(rt.llm_failures);
+  qs("#rt-send-fail").textContent = fmtNum(rt.send_failures);
+  warnAt("#rt-llm-fail", Number(rt.llm_failures) > 0, "本次启动以来最终失败的 LLM 调用次数");
+  warnAt("#rt-send-fail", Number(rt.send_failures) > 0, "本次启动以来发送失败的消息/富媒体次数");
   qs("#rt-tokens").textContent = fmtNum(rt.tokens);
   // 输入/输出合成一格：两个数分开摆只是把同一件事说了两遍，明细留在 title 里
   const io = qs("#rt-io");
@@ -117,6 +128,11 @@ function renderStats(d) {
   qs("#rt-started").textContent = fmtClockTs(rt.started_at);
   qs("#rt-last").textContent = fmtClockTs(rt.last_activity_ts);
   qs("#rt-sessions").textContent = fmtNum(rt.sessions);
+  qs("#rt-mem-pending").textContent = fmtNum(rt.memory_queue_pending);
+  qs("#rt-waiting").textContent = fmtNum(rt.waiting);
+  warnAt("#rt-mem-pending", Number(rt.memory_queue_pending) > 20,
+    "记忆写入/合并队列待处理超过 20 条：worker 每分钟只处理一条");
+  warnAt("#rt-waiting", Number(rt.waiting) > 0, "还有消息等待回复");
   renderEnv(d.env);
   renderData(d);
 }
