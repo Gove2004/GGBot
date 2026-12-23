@@ -83,6 +83,9 @@ document.addEventListener("click", async (event) => {
     case "schedule-view":
       openScheduleDetail(id);
       break;
+    case "session-archive":
+      await archiveSession(sid);
+      break;
     case "session-clear":
       await busy(el, () => clearSession(sid));
       break;

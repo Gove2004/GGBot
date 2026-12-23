@@ -118,6 +118,38 @@ async def context_archive_status(request: Request):
     return archiver.archive_status()
 
 
+@router.post("/api/sessions/{sid}/archive/start")
+async def session_archive_start(sid: str, request: Request):
+    """会话详情「归入记忆」起点：后台把这个会话游标之后的全部历史提炼进记忆，立刻返回。"""
+    p = panel_of(request)
+    if sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
+        raise HTTPException(status_code=404, detail="session not found")
+    if not await asyncio.to_thread(p.storage.get_session, sid):
+        raise HTTPException(status_code=404, detail="session not found")
+    archiver = getattr(p.presence, "archiver", None)
+    if archiver is None:
+        raise HTTPException(status_code=503, detail="归档未就绪（Presence 未装配）")
+    out = archiver.start_archive_session(sid)
+    if not out.get("ok"):
+        raise HTTPException(status_code=409, detail=out.get("error") or "归档未就绪")
+    logger.info("Web 会话归入记忆 %s 开始（后台任务）", session_label(sid))
+    return out
+
+
+@router.get("/api/sessions/{sid}/archive/status")
+async def session_archive_status(sid: str, request: Request):
+    """读取某个会话「归入记忆」任务进度（完成后保留最后一次结果）。"""
+    p = panel_of(request)
+    if sid in (GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
+        raise HTTPException(status_code=404, detail="session not found")
+    if not await asyncio.to_thread(p.storage.get_session, sid):
+        raise HTTPException(status_code=404, detail="session not found")
+    archiver = getattr(p.presence, "archiver", None)
+    if archiver is None:
+        raise HTTPException(status_code=503, detail="归档未就绪（Presence 未装配）")
+    return archiver.session_archive_status(sid)
+
+
 @router.post("/api/context/archive")
 async def context_archive(request: Request):
     """遍历各会话，把每个会话游标之后的历史一次性提炼进长期记忆。

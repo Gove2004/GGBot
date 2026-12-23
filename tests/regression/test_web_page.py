@@ -234,7 +234,8 @@ gets = {rt.path for rt in route_list(app) if "GET" in rt.methods}
 writes = {rt.path for rt in route_list(app) if rt.methods & {"POST", "PUT", "DELETE"}}
 assert gets == {"/", "/api/auth", "/api/shell", "/api/page/{name}",
                 "/api/context/archive/status",
-                "/api/sessions/{sid}/messages", "/api/qq/onboard/status",
+                "/api/sessions/{sid}/messages", "/api/sessions/{sid}/archive/status",
+                "/api/qq/onboard/status",
                 "/media/{exp}/{sig}/{rel:path}",
                 "/emoji/{rel:path}"}, sorted(gets)
 for gone in ("/api/status", "/api/stats", "/api/messages", "/api/logs", "/api/memories",

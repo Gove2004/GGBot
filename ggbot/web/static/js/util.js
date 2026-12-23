@@ -62,6 +62,8 @@ const state = {
   sessionMsgs: [],
   sessionTotal: 0,
   sessionHasMore: false,
+  sessionArchiving: null,   // 会话详情「归入记忆」在途进度：{ sid, running, messages, queued }
+  sessionArchiveTimer: 0,
   memItems: [],
   memQueue: null,
   memOffset: 0,

@@ -8,7 +8,8 @@
 - 会话页不含系统/全局；归档接口按当前库推进游标
 - DELETE /api/sessions/{sid}/context：只清该会话消息与出站记录，别的会话游标不动
 - DELETE /api/sessions/{sid}：会话行 + 消息 + 锚点 + 出站 + 该会话任务一起删，长期记忆保留
-- 未知会话 404、未登录 401
+- POST /api/sessions/{sid}/archive/start + GET .../archive/status：会话详情「归入记忆」只消化该会话，
+  不动别的会话游标；空游标成功；失败游标不动；归档在跑时 409；未知/隐藏会话 404、未登录 401
 """
 
 import atexit
@@ -241,6 +242,78 @@ ids = [m["id"] for m in d2["messages"] + d1["messages"]]
 assert len(d2["messages"]) == 15 and ids == sorted(ids) and len(set(ids)) == 30, ids
 assert d2["messages"][-1]["id"] < d1["messages"][0]["id"], "before_id 取的是更早的一段"
 print("[PASS] message_paging", "会话详情能按 before_id 载入更早")
+
+# ---- 6c) 会话详情「归入记忆」：只消化给定会话，别的会话游标不动 ----
+K = "group:SESSARCH0001"
+L = "group:SESSARCH0002"
+ids_k = seed(K, 40)
+seed(L, 7)
+cursor_l_before = storage.get_archive_cursor(L)
+cursor_g_before = storage.get_archive_cursor(G)
+before_calls = len(llm.calls)
+assert anon.post(f"/api/sessions/{K}/archive/start").status_code == 401
+assert anon.get(f"/api/sessions/{K}/archive/status").status_code == 401
+for gone_sid in ("group:NOPE", GLOBAL_SESSION_ID, SYSTEM_SESSION_ID):
+    assert client.post(f"/api/sessions/{gone_sid}/archive/start").status_code == 404, gone_sid
+    assert client.get(f"/api/sessions/{gone_sid}/archive/status").status_code == 404, gone_sid
+
+
+def archive_one(sid):
+    r = client.post(f"/api/sessions/{sid}/archive/start")
+    assert r.status_code == 200, r.text
+    assert r.json()["running"] is True and r.json()["sid"] == sid, r.text
+    st = r.json()
+    for _ in range(400):
+        st = client.get(f"/api/sessions/{sid}/archive/status").json()
+        if not st["running"] and st.get("finished_at"):
+            break
+        time.sleep(0.01)
+    return st
+
+
+st = archive_one(K)
+assert st["ok"] is True and (st["batches"], st["messages"], st["queued"]) == (3, 40, 3), st
+assert st["sid"] == K and st["running"] is False
+assert len(llm.calls) == before_calls + 3, "40 条 / 每批 16 = 3 次提炼（16+16+8）"
+assert archive_mem.batches[-1][1] == K, "批次来源应写 K"
+assert storage.get_archive_cursor(K) == ids_k[-1], "游标推进到 K 最新一条"
+assert storage.get_session(K)["message_count"] == 40, "归入记忆不删消息"
+assert storage.get_archive_cursor(L) == cursor_l_before, "归入 K 不动 L 的游标"
+assert storage.get_archive_cursor(G) == cursor_g_before, "归入 K 不动 G 的游标"
+assert storage.get_session(L)["message_count"] == 7
+assert not archiver._tasks, "单会话归档结束后不留占位"
+print("[PASS] archive_session_one", "K 的 40 条只走自己的游标，G/L 不动")
+
+st = archive_one(K)
+assert st["ok"] is True and (st["batches"], st["messages"], st["queued"]) == (0, 0, 0), st
+print("[PASS] archive_session_empty")
+
+st0 = client.get(f"/api/sessions/{L}/archive/status").json()
+assert st0["running"] is False and st0["messages"] == 0 and st0["ok"] is True, st0
+# 归档在跑（该会话自动归档或全局归档占住）时拒绝再点：409；状态也能看出 running
+orig_running = archiver._running
+archiver._running = lambda key=None: True
+try:
+    r = client.post(f"/api/sessions/{L}/archive/start")
+    assert r.status_code == 409 and "正在运行" in r.json()["detail"], r.text
+    assert client.get(f"/api/sessions/{L}/archive/status").json()["running"] is True
+finally:
+    archiver._running = orig_running
+print("[PASS] archive_session_busy")
+
+# 中途写入失败：状态里 ok=False 带原因，游标停在失败处，消息原样留着；重试补完
+ids_l2 = seed(L, 20)
+archive_mem.fail = True
+st = archive_one(L)
+assert st["ok"] is False and "写入记忆失败" in st["error"], st
+assert st["running"] is False and st["messages"] == 0, st
+assert storage.get_archive_cursor(L) == cursor_l_before, "失败游标不动"
+assert storage.get_session(L)["message_count"] == 27, "失败不删消息"
+archive_mem.fail = False
+st = archive_one(L)
+assert st["ok"] is True and st["messages"] == 27, st
+assert storage.get_archive_cursor(L) == ids_l2[-1], "重试后游标补到最新"
+print("[PASS] archive_session_failure", "失败 ok=False 游标不动，重试补完")
 
 # ---- 7) 清空单个会话：只删该会话消息与出站，别的会话游标不动 ----
 cursor_before = storage.get_archive_cursor(H)

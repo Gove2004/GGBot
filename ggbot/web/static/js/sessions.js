@@ -163,6 +163,9 @@ function paintSessionDetail(keep) {
   const msgs = state.sessionMsgs || [];
   const total = Number(state.sessionTotal || 0);
   const hasMore = !!state.sessionHasMore;
+  const archSid = s.id || sid;
+  const arch = state.sessionArchiving;
+  const archOn = !!(arch && arch.sid === archSid && arch.running);
   pane.innerHTML = `<div class="detail-inner">
     <div class="detail-head">
       <div>
@@ -170,6 +173,7 @@ function paintSessionDetail(keep) {
         <div class="sid-line">${esc(s.id || sid)}</div>
       </div>
       <div class="row-actions">
+        <button class="btn small" data-action="session-archive" data-sid="${esc(archSid)}"${archOn ? " disabled" : ""}>${archOn ? `归入中 ${arch.messages || 0} 条…` : "归入记忆"}</button>
         <button class="btn danger small" data-action="session-clear" data-sid="${esc(s.id || sid)}">清空消息</button>
         <button class="btn danger small" data-action="session-delete" data-sid="${esc(s.id || sid)}">删除会话</button>
       </div>
@@ -278,8 +282,83 @@ async function deleteSession(sid) {
   try {
     const r = await api(`/api/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
     toast(`已删除会话：${r.messages || 0} 条消息 · ${r.schedules || 0} 条日程`, "success");
+    if (state.sessionArchiving && state.sessionArchiving.sid === sid) stopSessionArchive(true);
     state.selectedSession = null;
     if (state.page === "sessions") await reloadPage("sessions");
     refreshShell();
   } catch (err) { toast(err.message, "error"); }
+}
+
+/* 把该会话游标之后的全部历史提炼进长期记忆：消息本身保留，只推进该会话的归档游标。
+ * 后台任务由后端起、每 1.5s 读一次状态；轮询只改按钮文案，不整块重画详情（保留翻过的更早消息与滚动位置）。 */
+/* 状态里只记当前这一个归档（换会话再归档上一份轮询会在下一轮自行退出）；
+ * 删会话时按需掐掉定时器并清状态，避免删完还去读一个不存在的会话 */
+function stopSessionArchive(clearState) {
+  if (clearState) {
+    if (state.sessionArchiveTimer) { clearTimeout(state.sessionArchiveTimer); state.sessionArchiveTimer = 0; }
+    state.sessionArchiving = null;
+  }
+}
+
+function paintSessionArchiveBtn() {
+  const btn = qs('#session-detail [data-action="session-archive"]');
+  if (!btn) return;
+  const cur = state.sessionArchiving;
+  const on = !!(cur && cur.sid === btn.dataset.sid && cur.running);
+  btn.disabled = on;
+  btn.textContent = on ? `归入中 ${cur.messages || 0} 条…` : "归入记忆";
+}
+
+async function archiveSession(sid) {
+  const ok = await confirmAction("归入记忆",
+    "把这个会话归档游标之后的聊天记录提炼进长期记忆；消息本身保留，只推进该会话的归档游标。条数多或触发模型限流时会自动等待重试，可放着让它跑完。",
+    "归入");
+  if (!ok) return;
+  const btn = qs('#session-detail [data-action="session-archive"]');
+  if (btn) btn.disabled = true;
+  let st;
+  try {
+    st = await api(`/api/sessions/${encodeURIComponent(sid)}/archive/start`, { method: "POST" });
+  } catch (err) {
+    toast(err.message, "error");
+    paintSessionArchiveBtn();
+    return;
+  }
+  state.sessionArchiving = {
+    sid, running: true, messages: Number(st.messages || 0), queued: Number(st.queued || 0),
+  };
+  paintSessionArchiveBtn();
+  const poll = async () => {
+    const cur = state.sessionArchiving;
+    if (!cur || cur.sid !== sid) return;
+    let s;
+    try {
+      s = await api(`/api/sessions/${encodeURIComponent(sid)}/archive/status`);
+    } catch (err) {
+      if (state.sessionArchiving !== cur) return;  // 过期轮询别把后来会话的状态清掉
+      stopSessionArchive(true);
+      paintSessionArchiveBtn();
+      toast(err.message, "error");
+      return;
+    }
+    if (state.sessionArchiving !== cur) return;  // 轮询期间被删会话/重开，丢弃过期读数
+    cur.messages = Number(s.messages || 0);
+    cur.queued = Number(s.queued || 0);
+    cur.running = !!s.running && !Number(s.finished_at || 0);
+    if (cur.running) {
+      paintSessionArchiveBtn();
+      state.sessionArchiveTimer = setTimeout(poll, 1500);
+      return;
+    }
+    stopSessionArchive(true);
+    paintSessionArchiveBtn();
+    if (s.ok) {
+      toast(cur.messages ? `已归入 ${cur.messages} 条消息 → 入队 ${cur.queued} 条记忆` : "没有新消息需要归入",
+        "success");
+    } else {
+      toast(s.error || "归入记忆失败", "error");
+    }
+    refreshShell();
+  };
+  state.sessionArchiveTimer = setTimeout(poll, 1500);
 }

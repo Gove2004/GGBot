@@ -355,6 +355,9 @@ with tempfile.TemporaryDirectory(prefix="ggbot_e2e_") as td:
             page.click(f'.session-item[data-sid="{SID}"]')
             page.wait_for_selector("#page-sessions .master-detail.show-detail", timeout=10000)
             page.wait_for_selector("#session-detail .chat", timeout=10000)
+            check("session detail actions",
+                  page.locator("#session-detail .row-actions button").count() == 3
+                  and page.locator('#session-detail [data-action="session-archive"]').inner_text().strip() == "归入记忆")
             check("mobile detail visible", page.is_visible("#session-detail .chat"))
             check("mobile topbar back mode",
                   page.locator("#m-back.is-back").count() == 1

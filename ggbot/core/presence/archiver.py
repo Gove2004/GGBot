@@ -8,6 +8,8 @@ archive_overflow_messages 条，每批 archive_batch_messages 条；一批一次
 积压时提炼调用连发把辅助模型打到 429。
 `archive_all_global`（接口/CLI 触发）：遍历各会话，同一条提炼/写入路径，但不受 overflow
 限制，一次把每个会话游标之后的全部历史消化完（消息本身保留，会话页仍看得到）。
+`start_archive_session`（面板会话详情「归入记忆」）：同一个按会话路径，只消化给定会话游标
+之后的全部历史，后台跑、按会话记进度；与全局归档 / 该会话的自动归档互斥。
 提炼返回非法 JSON 视为失败（游标不推进、下轮重试），只有合法空数组才按「没有值得记的事」推进。
 长期记忆也按会话隔离：各会话提炼的事实带上来源会话，只在该会话里检索得到。
 """
@@ -37,6 +39,7 @@ class HistoryArchiver:
             "running": False, "ok": True, "error": "", "batches": 0, "messages": 0,
             "queued": 0, "cursor": 0, "started_at": 0.0, "finished_at": 0.0,
         }
+        self._single_progress: dict[str, dict] = {}
 
     # ---------- 配置现读 ----------
 
@@ -258,6 +261,58 @@ class HistoryArchiver:
     def archive_status(self) -> dict:
         st = dict(self._archive_progress)
         if st.get("running") and not self._running(self.ALL_KEY):
+            st["running"] = False
+        return st
+
+    # ---------- 面板会话详情「归入记忆」：只消化给定会话 ----------
+
+    def start_archive_session(self, sid: str) -> dict:
+        """后台起一个只消化该会话历史的后台任务并立即返回，由状态接口轮询进度。
+
+        走与全局归档同一条按会话消化路径（不受 overflow 限制，一直消化到最新一条）；
+        该会话的自动归档或全局归档在跑时拒绝（不并跑），自己已在跑就返回当前进度。
+        """
+        blank = {"running": False, "sid": sid, **self._blank_progress()}
+        if self.memory is None or self.llm is None:
+            return {**blank, "ok": False, "error": "记忆或模型未就绪"}
+        if not sid:
+            return {**blank, "ok": False, "error": "缺少会话 id"}
+        if self._busy(sid):
+            cur = self._single_progress.get(sid)
+            if cur and cur.get("running"):
+                return {**cur, "ok": True, "already_running": True}
+            return {**blank, "ok": False, "error": "归档正在运行，稍后再试"}
+        progress = {"running": True, "sid": sid, **self._blank_progress()}
+        self._single_progress[sid] = progress
+        self._spawn(sid, self._archive_session_job(sid, progress))
+        return {**progress}
+
+    async def _archive_session_job(self, sid: str, progress: dict) -> None:
+        try:
+            before = await asyncio.to_thread(self.storage.last_message_id, sid) + 1
+            await self._archive_session(sid, before, None, progress)
+        except asyncio.CancelledError:
+            progress["ok"] = False
+            progress["error"] = "归档已取消"
+            raise
+        except Exception as e:  # noqa: BLE001 - 后台任务不能悄悄死掉
+            progress["ok"] = False
+            progress["error"] = f"归档异常：{e}"
+            logger.exception("会话归入记忆后台任务异常: %s", e)
+        finally:
+            progress["cursor"] = progress["messages"]
+            progress["running"] = False
+            progress["finished_at"] = time.time()
+
+    def session_archive_status(self, sid: str) -> dict:
+        """会话详情「归入记忆」的进度读数；没点过时给空读数（自动归档在跑也算 running）。"""
+        cur = self._single_progress.get(sid)
+        if cur is None:
+            st = {"running": self._busy(sid), "sid": sid, **self._blank_progress()}
+            st["started_at"] = 0.0
+            return st
+        st = dict(cur)
+        if st.get("running") and not self._running(sid):
             st["running"] = False
         return st
 
