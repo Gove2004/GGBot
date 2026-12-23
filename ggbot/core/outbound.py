@@ -15,6 +15,7 @@ from ggbot.util.logging_setup import clip
 from ggbot.util.session import session_label
 from ggbot.util.text import (
     AT_NAME_RE,
+    CHAT_HEAD_RE,
     PLACEHOLDER_INLINE_RE,
     PLACEHOLDER_RE,
     QUOTE_RE,
@@ -100,6 +101,17 @@ class Outbound:
         # 避免出现"A 空行 B"式的整段回复
         segments = [strip_context_tags(s.strip()) for s in re.split(r"\n+", display) if s.strip()]
         segments = [s for s in segments if s] or [display]
+        # 模型偶尔把「昵称 23:38：」这种聊天记录头当一条消息发（弱模型发过多次，还会入库
+        # 喂回历史越学越像）：整段只剩记录头的行不发，也不入库；和正文混在一起时只剔掉那几行。
+        heads = [s for s in segments if CHAT_HEAD_RE.match(s)]
+        if heads:
+            segments = [s for s in segments if not CHAT_HEAD_RE.match(s)]
+            if not segments:
+                logger.warning("正文只有聊天记录头，已拦截不发送: %s", clip(heads[0], 40), extra=extra)
+                return {"ok": False,
+                        "error": "正文只有「昵称 时间：」这种聊天记录头；别写它，直接说要说的话"}
+            logger.warning("正文夹带聊天记录头已剔除: %s（余文照常发送）",
+                           " ".join(dict.fromkeys(heads)), extra=extra)
         reply_cfg = getattr(self.cfg, "reply", {}) or {}
         gap = max(0.0, float(reply_cfg.get("segment_gap_sec", 2) or 0))
         # 段数封顶：每段之间要睡 gap 秒、每段各记一次主动条数。模型写二十行就是二十条消息

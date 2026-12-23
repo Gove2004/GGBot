@@ -21,6 +21,7 @@ from datetime import datetime
 
 from ggbot.util.media import media_kind_label
 from ggbot.util.session import SYSTEM_SESSION_ID, oid4, session_label
+from ggbot.util.text import is_chat_head_line
 
 from ggbot.prompts.context import MEMORY_BLOCK, NEW_MESSAGE_PREFIX
 from ggbot.prompts.identity import SYSTEM_TEMPLATE
@@ -34,6 +35,17 @@ MEMORY_MIN_SCORE = 0.35
 MEMORY_TIMEOUT_SEC = 5.0
 # 单条记忆正文截断：太短会把事实拦腰切断，模型拿到半句没法用
 MEMORY_LINE_CHARS = 160
+
+
+def _is_junk_history(h: dict) -> bool:
+    """历史里整条只剩「昵称 23:38：」这种聊天记录头的消息不进上下文。
+
+    弱模型会把串台的记录头当自己说过的话学回来（线上连发多条，还被群友跟着玩梗）；
+    出站已拦截，这里再把库里已经落下的同类行滤掉，免得继续当示例喂回模型。
+    只作用于拼给模型的 messages，库里的原文保留。
+    """
+    lines = [x.strip() for x in str(h.get("content") or "").splitlines() if x.strip()]
+    return bool(lines) and all(is_chat_head_line(x) for x in lines)
 
 
 def sender_label(m: dict) -> str:
@@ -298,6 +310,8 @@ class ContextBuilder:
         messages = [{"role": "system", "content": self.system_prompt}]
 
         def add_line(h: dict) -> None:
+            if _is_junk_history(h):
+                return
             if h.get("role") == "assistant":
                 # 自己的历史回复只放正文：带 `会话|我|` 会让模型把输入格式当输出格式
                 messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
@@ -358,6 +372,8 @@ class ContextBuilder:
         messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
 
         def add_line(h: dict) -> None:
+            if _is_junk_history(h):
+                return
             if h.get("role") == "assistant":
                 messages.append({"role": "assistant", "content": _one_line(h.get("content"))})
                 return
